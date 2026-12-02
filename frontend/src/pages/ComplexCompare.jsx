@@ -221,10 +221,10 @@ function PriceHistoryChart({ data }) {
 
 function RadarCompareChart({ items }) {
   const radarData = [
-    { subject: '예측(30)' },
+    { subject: '예측(35)' },
     { subject: '뉴스(20)' },
-    { subject: '저평가(20)' },
-    { subject: '예산(15)' },
+    { subject: '저평가(25)' },
+    { subject: '예산(20)' },
   ]
   items.forEach((item, i) => {
     const s = item.recommend_score

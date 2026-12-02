@@ -732,10 +732,10 @@ function ScoreCard({ score, onReload, loading }) {
     'text-gray-400 border-gray-700 bg-gray-800/40'
 
   const radarData = [
-    { axis: '가격예측', value: score.prediction_score / 30 * 100, max: 30 },
+    { axis: '가격예측', value: score.prediction_score / 35 * 100, max: 35 },
     { axis: '호재뉴스', value: score.news_score / 20 * 100, max: 20 },
-    { axis: '저평가도', value: score.peak_score / 20 * 100, max: 20 },
-    { axis: '예산적합', value: score.budget_score / 15 * 100, max: 15 },
+    { axis: '저평가도', value: score.peak_score / 25 * 100, max: 25 },
+    { axis: '예산적합', value: score.budget_score / 20 * 100, max: 20 },
   ]
 
   return (
@@ -782,10 +782,10 @@ function ScoreCard({ score, onReload, loading }) {
         {/* 항목별 점수 */}
         <div className="space-y-2 min-w-[140px]">
           {[
-            { label: '가격 예측', value: score.prediction_score, max: 30 },
+            { label: '가격 예측', value: score.prediction_score, max: 35 },
             { label: '호재 뉴스', value: score.news_score, max: 20 },
-            { label: '저평가도', value: score.peak_score, max: 20 },
-            { label: '예산 적합', value: score.budget_score, max: 15 },
+            { label: '저평가도', value: score.peak_score, max: 25 },
+            { label: '예산 적합', value: score.budget_score, max: 20 },
           ].map(({ label, value, max }) => (
             <div key={label}>
               <div className="flex justify-between text-xs text-gray-500 mb-0.5">

@@ -94,7 +94,7 @@ def compute_score(
     region_obj = db.query(Region).filter(Region.dong_code == dong_code).first()
     sigungu = region_obj.sigungu if region_obj else None
 
-    # A. 가격 예측 점수 (30점)
+    # A. 가격 예측 점수 (35점)
     pred_score = 0.0
     pred_pct = None
     confidence = None
@@ -111,13 +111,13 @@ def compute_score(
         confidence = pred.confidence
         pred_pct = (pred.pred_12m - current_price) / current_price * 100
         if pred_pct >= 15:
-            pred_score = 30.0
+            pred_score = 35.0
         elif pred_pct >= 10:
-            pred_score = 24.0
+            pred_score = 28.0
         elif pred_pct >= 5:
-            pred_score = 18.0
+            pred_score = 21.0
         elif pred_pct >= 0:
-            pred_score = 10.0
+            pred_score = 12.0
 
     # B. 호재 뉴스 점수 (20점)
     news_s = 0.0
@@ -136,21 +136,21 @@ def compute_score(
         # net 최대 예상치 50 → 20점으로 정규화
         news_s = max(0.0, min(20.0, net / 50.0 * 20.0))
 
-    # C. 전고점 대비 현재가 점수 (20점)
+    # C. 전고점 대비 현재가 점수 (25점)
     peak_s = 0.0
     from_peak_pct = None
     if max_price and current_price:
         from_peak_pct = (current_price - max_price) / max_price * 100
         if from_peak_pct <= -20:
-            peak_s = 20.0
+            peak_s = 25.0
         elif from_peak_pct <= -10:
-            peak_s = 14.0
+            peak_s = 18.0
         elif from_peak_pct <= -5:
-            peak_s = 8.0
+            peak_s = 11.0
         elif from_peak_pct <= 0:
-            peak_s = 4.0
+            peak_s = 5.0
 
-    # D. 예산 적합도 (15점)
+    # D. 예산 적합도 (20점)
     budget_s = 0.0
     afford = None
     if annual_income and annual_income > 0:
@@ -159,7 +159,7 @@ def compute_score(
             annual_income, cash or 0, is_no_home,
             existing_monthly, interest_rate, loan_period,
         )
-        budget_s = 15.0 if afford == 'ok' else 8.0 if afford == 'tight' else 0.0
+        budget_s = 20.0 if afford == 'ok' else 11.0 if afford == 'tight' else 0.0
 
     # E. 신뢰도 보정
     conf_factor = 0.8 if confidence == '낮음' else 1.0

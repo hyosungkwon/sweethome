@@ -57,12 +57,12 @@ function ScoreInfoModal({ onClose }) {
   const items = [
     {
       label: 'A. 가격 예측',
-      max: '30점',
+      max: '35점',
       rows: [
-        { cond: '+15% 이상', pts: '30점' },
-        { cond: '+10~15%',   pts: '24점' },
-        { cond: '+5~10%',    pts: '18점' },
-        { cond: '0~+5%',     pts: '10점' },
+        { cond: '+15% 이상', pts: '35점' },
+        { cond: '+10~15%',   pts: '28점' },
+        { cond: '+5~10%',    pts: '21점' },
+        { cond: '0~+5%',     pts: '12점' },
         { cond: '하락 예측',  pts: '0점' },
       ],
     },
@@ -76,21 +76,21 @@ function ScoreInfoModal({ onClose }) {
     },
     {
       label: 'C. 전고점 대비',
-      max: '20점',
+      max: '25점',
       rows: [
-        { cond: '전고점 대비 −20% 이하', pts: '20점' },
-        { cond: '−10~−20%',              pts: '14점' },
-        { cond: '−5~−10%',               pts: '8점' },
-        { cond: '0~−5%',                 pts: '4점' },
+        { cond: '전고점 대비 −20% 이하', pts: '25점' },
+        { cond: '−10~−20%',              pts: '18점' },
+        { cond: '−5~−10%',               pts: '11점' },
+        { cond: '0~−5%',                 pts: '5점' },
         { cond: '전고점 초과',            pts: '0점' },
       ],
     },
     {
       label: 'D. 예산 적합도',
-      max: '15점',
+      max: '20점',
       rows: [
-        { cond: '여유 매수 가능 (DSR ≤37%)', pts: '15점' },
-        { cond: '빠듯하게 가능 (DSR ≤40%)', pts: '8점' },
+        { cond: '여유 매수 가능 (DSR ≤37%)', pts: '20점' },
+        { cond: '빠듯하게 가능 (DSR ≤40%)', pts: '11점' },
         { cond: '매수 불가 또는 미입력',      pts: '0점' },
       ],
     },

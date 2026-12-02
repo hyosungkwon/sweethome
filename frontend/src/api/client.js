@@ -45,8 +45,9 @@ export const api = {
   // Alert logs
   getAlertLogs: (limit = 30) => request(`/alert-logs?limit=${limit}`),
 
-  // Simulator
+  // Simulator & Budget
   simulate: (body) => request('/simulator/calculate', { method: 'POST', body: JSON.stringify(body) }),
+  calculateBudget: (body) => request('/simulator/budget', { method: 'POST', body: JSON.stringify(body) }),
   getSimulatorRegions: () => request('/simulator/regions'),
 
   // Prediction
