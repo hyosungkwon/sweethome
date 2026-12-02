@@ -24,7 +24,7 @@ from sqlalchemy.orm import sessionmaker
 
 from models import CollectLog, Complex, News, Prediction, Region, Transaction, UnitType
 from services.district_stats import PYEONG, get_district_stats, get_complex_ids_for_district
-from services.region_rules import DISTRICT_LIST, REGION_RULES, SEED_REGIONS
+from services.region_rules import DEFAULT_BACKFILL_MONTHS, DISTRICT_LIST, REGION_RULES, SEED_REGIONS
 
 
 def _write_json(path: Path, data) -> int:
@@ -260,7 +260,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
         region_summary = sorted(region_summary_map.values(), key=lambda x: -x["total"])
 
         # 5. Backfill status & tx_stats (Analysis 페이지용)
-        months_expected = 24
+        months_expected = DEFAULT_BACKFILL_MONTHS  # 36개월(3년)
         district_rows = []
         total_collected = 0
         for lawd_cd, name in DISTRICT_LIST:

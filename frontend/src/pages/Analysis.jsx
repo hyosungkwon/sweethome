@@ -10,6 +10,9 @@ const DISTRICTS = [
   { lawd_cd: '41465', name: '용인 수지구' },
 ]
 
+// 수집 기준 기간: 36개월(3년). 백엔드 `DEFAULT_BACKFILL_MONTHS`와 값을 맞춘다.
+const EXPECTED_MONTHS = 36
+
 function ProgressBar({ pct, color = 'bg-blue-500' }) {
   const clamped = Math.min(100, Math.max(0, pct))
   const barColor =
@@ -74,7 +77,7 @@ export default function Analysis() {
         <div>
           <h1 className="text-xl font-bold text-gray-100">데이터 수집 현황</h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            6개구 24개월 백필 진행률 · Prophet 예측 가능 단지 확인
+            6개구 {EXPECTED_MONTHS}개월(3년) 백필 진행률 · Prophet 예측 가능 단지 확인
           </p>
         </div>
         <button
@@ -108,7 +111,7 @@ export default function Analysis() {
           <SummaryCard
             label="수집 완료 구"
             value={`${status.districts.filter(d => d.percentage >= 100).length} / ${status.districts.length}개`}
-            sub="24개월 완료 기준"
+            sub={`${EXPECTED_MONTHS}개월 완료 기준`}
           />
           <SummaryCard
             label="마지막 백필"
@@ -136,7 +139,7 @@ export default function Analysis() {
           </div>
           <p className="text-xs text-gray-500 mt-2">
             {status.total_months_collected}개월 완료 / {status.total_months_expected}개월 목표
-            ({status.districts.length}개 구 × 24개월)
+            ({status.districts.length}개 구 × {EXPECTED_MONTHS}개월)
           </p>
         </div>
       )}
@@ -201,8 +204,8 @@ export default function Analysis() {
               <p className="text-gray-300">cd backend</p>
               <p className="text-gray-500 mt-2"># 가상환경 활성화 (Windows)</p>
               <p className="text-gray-300">venv\Scripts\activate</p>
-              <p className="text-gray-500 mt-2"># 24개월 백필 및 정적 스냅샷 갱신</p>
-              <p className="text-green-400">python scripts/backfill_collect.py --months 24</p>
+              <p className="text-gray-500 mt-2"># {EXPECTED_MONTHS}개월(3년) 백필 및 정적 스냅샷 갱신</p>
+              <p className="text-green-400">python scripts/backfill_collect.py --months {EXPECTED_MONTHS}</p>
               <p className="text-blue-400">python scripts/export_static.py</p>
             </div>
             <p className="text-xs text-gray-600 mt-2">

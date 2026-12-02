@@ -52,9 +52,18 @@
 
 ---
 
+### ✅ Phase 11.1 — 3년치(36개월) 수집 전환 · 개선/신규기능 문서화 (`v1.6.1`, 완료)
+1. **수집 기간 기본값 24개월 → 36개월(3년)** — `backend/services/region_rules.py`의 `DEFAULT_BACKFILL_MONTHS = 36` 단일 상수를 `update_snapshot.py`·`backfill_collect.py`·`export_static.py`·`routers/admin.py`가 공통 참조, `.github/workflows/update-snapshot.yml` 입력 기본값도 36
+2. **수집현황 UI·매뉴얼 정합** — `Analysis.jsx`의 24개월 고정 문구를 `EXPECTED_MONTHS = 36` 기준으로 교체, 매뉴얼 기간 안내 갱신
+3. **개선·신규기능 문서** — [`FEATURE_IDEAS_AND_IMPROVEMENTS.md`](FEATURE_IDEAS_AND_IMPROVEMENTS.md) 신규(개선 A 7건·신규 기능 B 8건, 실거주 매수 의사결정 특화), `REVIEW_AND_ROADMAP.md` §7과 이 문서 §4에서 연결
+
+---
+
 ## 4. 향후 확장 아이디어 (Phase 12+) — 상세 실행 계획은 [`REVIEW_AND_ROADMAP.md`](REVIEW_AND_ROADMAP.md) 참조
 
 > 2026-12-03 v1.6.0 실측 리뷰에서 확인된 **배포 상태·데이터 신선도·규제 상수 오류**와 Phase 12(12-0~12-4) 단계별 작업 지시서를 `REVIEW_AND_ROADMAP.md`에 정리했습니다. 다음 작업은 이 문서의 순서를 따릅니다.
+>
+> v1.6.1에서 36개월(3년) 수집으로 전환하며, **기능 개선 7건·신규 기능 8건**을 [`FEATURE_IDEAS_AND_IMPROVEMENTS.md`](FEATURE_IDEAS_AND_IMPROVEMENTS.md)에 정리했습니다. 12-3(매수 의사결정 기능)은 이 문서 B 항목을 정본으로 봅니다.
 
 - ~~GitHub Repository Secret에 `MOLIT_API_KEY` 등록 후 `Update Snapshot Data` 수동 실행~~ → **Phase 12-1** (시크릿 미등록으로 실거래가 2026-07-03에서 정지 중, 처인구 0건)
 - **Phase 12-2**: 기흥구 규제 상수 오류(LTV 70%→40%)·대출한도·스트레스 DSR 정정

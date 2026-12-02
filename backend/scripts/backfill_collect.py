@@ -1,6 +1,6 @@
 """
-6개구 24개월 실거래가 백필 수집 스크립트
-실행: python scripts/backfill_collect.py [--months 24]
+6개구 36개월(3년) 실거래가 백필 수집 스크립트
+실행: python scripts/backfill_collect.py [--months 36]
 
 - 이미 수집된 (lawd_cd, yyyymm) 조합은 자동 스킵
 - 429(Rate Limit) 발생 시 자동 대기 후 재시도
@@ -25,7 +25,7 @@ load_dotenv()
 from database import SessionLocal, engine
 from models import Base, CollectLog, Region, Transaction, UnitType
 from services.molit import fetch_raw, save_transactions
-from services.region_rules import DISTRICT_LIST as DISTRICTS
+from services.region_rules import DEFAULT_BACKFILL_MONTHS, DISTRICT_LIST as DISTRICTS
 
 CALL_DELAY   = 0.7   # 기본 호출 간격 (초)
 RETRY_WAIT   = 30.0  # 429 발생 시 대기 (초)
@@ -203,7 +203,7 @@ async def print_eligible_predictions(db):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="SweetHome 데이터 백필 수집")
-    parser.add_argument("--months", type=int, default=24, help="수집할 개월 수 (기본 24)")
+    parser.add_argument("--months", type=int, default=DEFAULT_BACKFILL_MONTHS, help="수집할 개월 수 (기본 36 = 3년)")
     args = parser.parse_args()
 
     asyncio.run(run_backfill(args.months))

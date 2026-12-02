@@ -11,7 +11,7 @@ GitHub Actions 및 로컬에서 정적 스냅샷(frontend/public/data/*.json)을
 
 실행 예:
     python scripts/update_snapshot.py
-    python scripts/update_snapshot.py --db /tmp/sweethome_snapshot.db --backfill-months 24 --recent-months 2
+    python scripts/update_snapshot.py --db /tmp/sweethome_snapshot.db --backfill-months 36 --recent-months 2
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ from sqlalchemy.orm import sessionmaker
 
 from models import Base, CollectLog, Complex, News, Prediction, Region, Transaction, UnitType
 from scripts.export_static import export_static
-from services.region_rules import DISTRICT_LIST, SEED_REGIONS
+from services.region_rules import DEFAULT_BACKFILL_MONTHS, DISTRICT_LIST, SEED_REGIONS
 
 CALL_DELAY = 0.7
 RETRY_WAIT = 20.0
@@ -356,7 +356,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="SweetHome 정적 스냅샷 증분 갱신 파이프라인")
     parser.add_argument("--db", type=Path, default=BACKEND_DIR / "database.db", help="작업용 SQLite DB 경로")
     parser.add_argument("--out", type=Path, default=BACKEND_DIR.parent / "frontend" / "public" / "data", help="스냅샷 JSON 경로")
-    parser.add_argument("--backfill-months", type=int, default=24, help="미수집 구 자동 백필 개월 수")
+    parser.add_argument("--backfill-months", type=int, default=DEFAULT_BACKFILL_MONTHS, help="미수집 구 자동 백필 개월 수 (기본 36 = 3년)")
     parser.add_argument("--recent-months", type=int, default=2, help="전 구 최근 재조회 개월 수")
     parser.add_argument("--skip-molit", action="store_true", help="실거래가 수집 건너뛰기")
     parser.add_argument("--skip-news", action="store_true", help="RSS 뉴스 수집 건너뛰기")

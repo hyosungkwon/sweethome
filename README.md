@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.6.0)
+## 주요 기능 (v1.6.1)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -22,7 +22,7 @@
 | **뉴스 감성 분석** | `/news` | 네이버·구글 RSS 자동 수집, 교통·개발·학군·규제 키워드 기반 호재/악재/중립 분류 및 영향도(impact) 산출 |
 | **단지 나란히 비교** | `/side-compare` | 최대 3개 단지·평형 시세·등락률·예측가·투자 점수·대출 시뮬레이션 1:1 비교 (모바일 첫 열 고정) |
 | **구별 시장 비교** | `/compare` | 성남·용인 구별 평당가, 3개월/1년 등락률, 거래량 증감, 규제 유형 비교 (모바일 정렬 칩 + 카드 아코디언) |
-| **데이터 수집 현황** | `/analysis` | 구별 24개월 백필 진행률 및 Prophet 예측 가능 단지(12건+) 통계 |
+| **데이터 수집 현황** | `/analysis` | 구별 36개월(3년) 백필 진행률 및 Prophet 예측 가능 단지(12건+) 통계 |
 | **프로필 · 기기 동기화** | `내 정보` 모달 | 재무 프로필 설정 및 JSON 복사/다운로드/복원 (PC↔모바일 관심단지·프로필 이동) |
 | **알림 이력 & 매뉴얼** | `/alerts`, `/manual` | 텔레그램 발송 이력, 사용 가이드, 원클릭 텔레그램 연동 테스트 |
 
@@ -75,11 +75,11 @@ npm install
 npm run dev
 ```
 
-### 4. 24개월 실거래가 초기 백필 (권장)
+### 4. 36개월(3년) 실거래가 초기 백필 (권장)
 
 ```bash
 cd backend
-python scripts/backfill_collect.py --months 24
+python scripts/backfill_collect.py --months 36
 ```
 
 중단해도 이미 수집된 `(구 코드, 월)` 조합은 자동 스킵되며, Rate Limit(429) 발생 시 자동 재시도합니다.
@@ -120,7 +120,7 @@ sweethome/
 │   ├── .env.example           # 환경변수 템플릿
 │   ├── routers/               # API 엔드포인트 (11개 라우터)
 │   ├── services/              # 국토부 API · Prophet · 뉴스 · 점수 · 대출 · 텔레그램
-│   └── scripts/               # 24개월 백필 스크립트
+│   └── scripts/               # 36개월(3년) 백필 · 스냅샷 갱신 스크립트
 └── frontend/
     ├── package.json
     ├── vite.config.js
@@ -135,6 +135,12 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.6.1** (3년치(36개월) 수집 전환 · 수집현황 정합 · 개선/신규기능 문서화):
+  - **수집 기간 기본값 24개월 → 36개월(3년)**: `backend/services/region_rules.py`에 단일 상수 `DEFAULT_BACKFILL_MONTHS = 36`을 두고, `update_snapshot.py`·`backfill_collect.py`·`export_static.py`·`routers/admin.py`가 모두 이 값을 참조하도록 통일 (값 변경 시 한 곳만 수정)
+  - **워크플로 입력 기본값 36**: `.github/workflows/update-snapshot.yml`의 `backfill_months` 기본값·설명 갱신
+  - **수집현황 UI 36개월 정합**: `Analysis.jsx`의 "24개월" 고정 문구를 36개월(3년)로 수정, 매뉴얼의 기간 안내 갱신
+  - **문서**: `FEATURE_IDEAS_AND_IMPROVEMENTS.md`(기능 개선 필요사항 + 실거주 매수 의사결정 신규 기능 추천) 신규, `REVIEW_AND_ROADMAP.md`·`ROADMAP.md` 연결
 
 - **v1.6.0** (Phase 11 — 모바일 전면 개편 · PWA · 자동 스냅샷 파이프라인):
   - **모바일 반응형 UI 전면 개편**: 데스크톱 고정 사이드바를 모바일에서 숨기고 하단 고정 탭바(5개) + 상단 콤팩트 헤더 + 더보기 바텀시트 + 풀스크린 단지 상세 시트로 전환, 전 페이지(지역탐색·구별비교·단지비교·예산계산·수집현황·알림이력·모달) 모바일 카드/스크롤 최적화

@@ -6,7 +6,7 @@ export default function Manual() {
     <div className="max-w-3xl space-y-8">
       <div>
         <h1 className="text-lg sm:text-xl font-bold text-gray-100">사용 매뉴얼</h1>
-        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">SweetHome 부동산 AI 분석 플랫폼 · v1.6.0 (모바일/PWA 지원)</p>
+        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">SweetHome 부동산 AI 분석 플랫폼 · v1.6.1 (모바일/PWA 지원 · 3년치 수집)</p>
       </div>
 
       {/* 빠른 시작 */}
@@ -52,7 +52,7 @@ export default function Manual() {
               시·도 → 구·군 → 동 순서로 드롭다운 선택. 동 선택 후 <Kbd>데이터 수집</Kbd> 클릭.
             </Row>
             <Row label="기간 설정">
-              수집 기간(1·3·6·12·24개월) 선택 가능. 처음엔 12개월 이상 추천.
+              수집 기간(3·6·12·24·36개월) 선택 가능. 처음엔 12개월 이상 추천.
             </Row>
             <Row label="검색">
               단지명 검색창에 한 글자 이상 입력하면 실시간 드롭다운 표시.
@@ -260,7 +260,7 @@ export default function Manual() {
         </div>
       </Section>
 
-      <p className="text-xs text-gray-600 pb-6">SweetHome v1.6.0 · 개인 사용 목적의 비상업용 도구입니다.</p>
+      <p className="text-xs text-gray-600 pb-6">SweetHome v1.6.1 · 개인 사용 목적의 비상업용 도구입니다.</p>
     </div>
   )
 }

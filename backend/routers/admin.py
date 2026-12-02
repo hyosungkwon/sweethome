@@ -3,11 +3,11 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 from database import get_db
 from models import CollectLog, Transaction, Complex, UnitType, Region
-from services.region_rules import DISTRICT_LIST as DISTRICTS
+from services.region_rules import DEFAULT_BACKFILL_MONTHS, DISTRICT_LIST as DISTRICTS
 
 router = APIRouter()
 
-MONTHS_EXPECTED = 24
+MONTHS_EXPECTED = DEFAULT_BACKFILL_MONTHS  # 36개월(3년) 기준
 
 
 @router.get("/admin/backfill-status")
