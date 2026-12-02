@@ -98,6 +98,25 @@ class Transaction(Base):
     unit_type = relationship("UnitType", back_populates="transactions")
 
 
+class Rent(Base):
+    """국토부 아파트 전월세 실거래 (B-1 전세가율·갭 분석용)."""
+    __tablename__ = "rents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    complex_id = Column(Integer, ForeignKey("complexes.id"), nullable=False, index=True)
+    unit_type_id = Column(Integer, ForeignKey("unit_types.id"), nullable=True, index=True)
+    deposit = Column(Integer, nullable=False)        # 보증금 (만원)
+    monthly_rent = Column(Integer, default=0)        # 월세 (만원, 0=전세)
+    deal_date = Column(String(10), index=True)       # YYYY-MM-DD
+    floor = Column(Integer)
+    area = Column(Float)
+    contract_type = Column(String(20), nullable=True)  # 신규 / 갱신
+    is_canceled = Column(Integer, default=0, nullable=True)
+
+    complex = relationship("Complex")
+    unit_type = relationship("UnitType")
+
+
 class Watchlist(Base):
     __tablename__ = "watchlist"
 

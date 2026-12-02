@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.9.0)
+## 주요 기능 (v1.10.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -135,6 +135,10 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.10.0** (Phase 12-3 / B-1 — 전세가율 & 갭(매매−전세) 동시 분석):
+  - **전월세 실거래 수집·모델 (`models.py::Rent`, `molit_rent.py`, `scripts/collect_rent.py`, `update_snapshot.py`)**: 국토부 `RTMSDataSvcAptRent` 페이지네이션 수집기 및 `update_snapshot.py --rent-months` 연동, `rent_<lawd>.json` 스냅샷 익스포트
+  - **전세가율·갭 파생 지표 (`GET /api/prices/{id}/rent`, `ComplexDetail.jsx`)**: 최근 6개월 전세 중위가·전세가율·갭·취득세/중개보수 포함 갭 매수 필요현금·월세 환산보증금 3-스탯 카드 및 시세 차트 전세 라인 오버레이 (미수집 시 추정 없이 `전세 실거래 없음` 명시)
 
 - **v1.9.0** (Phase 12-3 / B-2 급매 탐지 배지 · B-3 층수 구간별 시세 분리):
   - **급매 탐지 & 할인율 배지 (`market_analytics.py`, `marketAnalytics.js`, `export_static.py`, `Dashboard.jsx`, `ComplexCard.jsx`, `ComplexDetail.jsx`)**: 동일 단지·평형 직전 3개월 중위가(표본 3건+) 대비 할인율(`🔥 급매 ≥5%` / `저렴 ≥2%` / `신고가 ≤-5%`) 산출, 대시보드 최근 30일 급매 TOP 5(구별 필터) · 탐색 카드 배지 · 단지 상세 실거래 테이블 할인율 열 추가

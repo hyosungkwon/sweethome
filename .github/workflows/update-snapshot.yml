@@ -18,6 +18,10 @@ on:
         description: "경량 시세 예측 배치 대상 수 (기본 250)"
         required: false
         default: "250"
+      rent_months:
+        description: "전월세 실거래 수집 개월 수 (활용신청 완료 시 12 입력, 기본 0)"
+        required: false
+        default: "0"
       skip_molit:
         description: "실거래가 수집 건너뛰기 (true/false)"
         required: false
@@ -59,6 +63,7 @@ jobs:
           ARGS="$ARGS --backfill-months ${{ inputs.backfill_months || '36' }}"
           ARGS="$ARGS --recent-months ${{ inputs.recent_months || '2' }}"
           ARGS="$ARGS --predict-top ${{ inputs.predict_top || '250' }}"
+          ARGS="$ARGS --rent-months ${{ inputs.rent_months || '0' }}"
           if [ "${{ inputs.skip_molit }}" = "true" ]; then ARGS="$ARGS --skip-molit"; fi
           if [ "${{ inputs.skip_news }}" = "true" ]; then ARGS="$ARGS --skip-news"; fi
           python backend/scripts/update_snapshot.py $ARGS

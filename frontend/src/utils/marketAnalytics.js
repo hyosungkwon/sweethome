@@ -137,3 +137,100 @@ export function getSameFloorRecent(txs, targetFloor, tolerance = 0) {
     .sort((a, b) => (b.deal_date || '').localeCompare(a.deal_date || ''))
     .slice(0, 5)
 }
+
+/**
+ * 1주택 취득세(지방교육세 포함) + 중개보수 추정 (만원).
+ * 정본: backend/services/molit_rent.py::estimate_acquisition_and_brokerage
+ */
+export function estimateAcquisitionAndBrokerage(salePriceManwon) {
+  if (!salePriceManwon || salePriceManwon <= 0) return 0
+  let taxRate = 0.033
+  if (salePriceManwon <= 60000) {
+    taxRate = 0.011
+  } else if (salePriceManwon <= 90000) {
+    const basePct = (salePriceManwon / 10000) * (2 / 3) - 3
+    taxRate = (basePct / 100) * 1.1
+  }
+  const brokerRate =
+    salePriceManwon < 90000 ? 0.004 :
+    salePriceManwon < 120000 ? 0.005 :
+    salePriceManwon < 150000 ? 0.006 : 0.007
+  return Math.round(salePriceManwon * (taxRate + brokerRate))
+}
+
+/**
+ * 최근 6개월 중위가 기반 전세가율·갭·갭매수 필요현금·월세 환산보증금·전세 추이 산출.
+ * 정본: backend/services/molit_rent.py::compute_rent_metrics
+ * 전세 실거래가 없으면 추정하지 않고 null 반환.
+ */
+export function computeRentMetrics(salePrice, rentRows, refDate = null, windowDays = 180) {
+  const valid = (rentRows || []).filter(r => !r.is_canceled && r.deal_date)
+  if (!valid.length) {
+    return {
+      jeonse_price: null,
+      jeonse_ratio: null,
+      gap: null,
+      gap_cash: null,
+      closing_cost: null,
+      monthly_convert: null,
+      jeonse_count: 0,
+      wolse_count: 0,
+      jeonse_trend: [],
+      recent_rents: [],
+    }
+  }
+  const latestStr = refDate || valid.reduce((m, r) => (r.deal_date > m ? r.deal_date : m), '')
+  const cutStr = shiftDaysStr(latestStr, windowDays)
+  const scoped = valid.filter(r => (r.deal_date || '') >= cutStr)
+
+  const jeonseDeposits = scoped
+    .filter(r => (r.monthly_rent || 0) === 0 && (r.deposit || 0) > 0)
+    .map(r => Number(r.deposit))
+  const wolseConverts = scoped
+    .filter(r => (r.monthly_rent || 0) > 0)
+    .map(r => Number(r.deposit || 0) + Number(r.monthly_rent) * 100)
+
+  const jeonse_price = jeonseDeposits.length ? Math.round(medianNum(jeonseDeposits)) : null
+  const monthly_convert = wolseConverts.length ? Math.round(medianNum(wolseConverts)) : null
+
+  let jeonse_ratio = null
+  let gap = null
+  let gap_cash = null
+  let closing_cost = null
+  if (salePrice > 0 && jeonse_price > 0) {
+    jeonse_ratio = Number(((jeonse_price / salePrice) * 100).toFixed(1))
+    gap = Math.round(salePrice - jeonse_price)
+    closing_cost = estimateAcquisitionAndBrokerage(salePrice)
+    gap_cash = gap + closing_cost
+  }
+
+  const monthlyJ = new Map()
+  for (const r of valid) {
+    if ((r.monthly_rent || 0) === 0 && (r.deposit || 0) > 0) {
+      const ym = r.deal_date.slice(0, 7)
+      if (!monthlyJ.has(ym)) monthlyJ.set(ym, [])
+      monthlyJ.get(ym).push(Number(r.deposit))
+    }
+  }
+  const jeonse_trend = [...monthlyJ.keys()].sort().map(ym => ({
+    deal_date: `${ym}-15`,
+    jeonse_price: Math.round(medianNum(monthlyJ.get(ym))),
+  }))
+
+  const recent_rents = [...valid]
+    .sort((a, b) => (b.deal_date || '').localeCompare(a.deal_date || ''))
+    .slice(0, 15)
+
+  return {
+    jeonse_price,
+    jeonse_ratio,
+    gap,
+    gap_cash,
+    closing_cost,
+    monthly_convert,
+    jeonse_count: jeonseDeposits.length,
+    wolse_count: wolseConverts.length,
+    jeonse_trend,
+    recent_rents,
+  }
+}

@@ -64,6 +64,12 @@ const httpApi = {
     if (includeDirect) p.set('include_direct', 'true')
     return request(`/prices/${complexId}/floors?${p}`)
   },
+  getRentMetrics: (complexId, { unitTypeId } = {}) => {
+    const p = new URLSearchParams()
+    if (unitTypeId != null) p.set('unit_type_id', unitTypeId)
+    const qs = p.toString()
+    return request(`/prices/${complexId}/rent${qs ? `?${qs}` : ''}`)
+  },
 
   // Watchlist
   getWatchlist: () => request('/watchlist'),

@@ -32,7 +32,7 @@ load_dotenv(BACKEND_DIR / ".env")
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from models import Base, CollectLog, Complex, News, Prediction, Region, Transaction, UnitType, ensure_schema_migrations
+from models import Base, CollectLog, Complex, News, Prediction, Region, Rent, Transaction, UnitType, ensure_schema_migrations
 from scripts.export_static import export_static
 from services.region_rules import DEFAULT_BACKFILL_MONTHS, DISTRICT_LIST, SEED_REGIONS
 
@@ -231,6 +231,33 @@ def hydrate_db_from_snapshot(db, snapshot_dir: Path) -> None:
         db.commit()
         print(f"[Hydrate] 예측 {len(pred_map):,}건 복원")
 
+    # 7. Rents (전월세 스냅샷 rent_<lawd>.json 존재 시 복원)
+    rent_total = 0
+    for rent_file in sorted(snapshot_dir.glob("rent_*.json")):
+        bucket = json.loads(rent_file.read_text(encoding="utf-8"))
+        batch = []
+        for cid_str, rows in bucket.items():
+            cid = int(cid_str)
+            for r in rows:
+                # [id, unit_type_id, deal_date, deposit, monthly_rent, floor, area]
+                batch.append(Rent(
+                    id=r[0],
+                    complex_id=cid,
+                    unit_type_id=r[1],
+                    deal_date=r[2],
+                    deposit=r[3],
+                    monthly_rent=r[4] or 0,
+                    floor=r[5],
+                    area=r[6] if len(r) > 6 else None,
+                    is_canceled=0,
+                ))
+        if batch:
+            db.bulk_save_objects(batch)
+            db.commit()
+            rent_total += len(batch)
+    if rent_total:
+        print(f"[Hydrate] 전월세 {rent_total:,}건 복원")
+
 
 async def fetch_with_retry(lawd_cd: str, yyyymm: str, max_pages: int = 10) -> tuple[list, dict | None, str | None]:
     from services.molit import fetch_raw
@@ -334,6 +361,7 @@ async def run_update(
     max_pages: int = 10,
     predict_top: int = 250,
     use_prophet: bool = False,
+    rent_months: int = 0,
 ) -> None:
     existed = db_path.exists() and db_path.stat().st_size > 0
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -354,6 +382,13 @@ async def run_update(
                 recent_months=recent_months,
                 max_pages=max_pages,
             )
+
+        if not skip_molit and rent_months > 0:
+            try:
+                from scripts.collect_rent import collect_rent_months
+                await collect_rent_months(db, months=rent_months, max_pages=max_pages)
+            except Exception as e:
+                print(f"[RENT] 경고: 전월세 수집 실패 (계속 진행): {e}")
 
         if not skip_news:
             try:
@@ -384,6 +419,7 @@ if __name__ == "__main__":
     parser.add_argument("--recent-months", type=int, default=2, help="전 구 최근 재조회 개월 수")
     parser.add_argument("--max-pages", type=int, default=10, help="월별 API 최대 페이지 수 (기본 10)")
     parser.add_argument("--predict-top", type=int, default=250, help="상위 N개 (단지·평형) 경량 예측 생성 (0이면 건너뜀)")
+    parser.add_argument("--rent-months", type=int, default=0, help="전월세 실거래 수집 개월 수 (활용신청 후 12 권장, 0이면 건너뜀)")
     parser.add_argument("--use-prophet", action="store_true", help="로컬 전용: 경량 모델 대신 Prophet 사용")
     parser.add_argument("--skip-molit", action="store_true", help="실거래가 수집 건너뛰기")
     parser.add_argument("--skip-news", action="store_true", help="RSS 뉴스 수집 건너뛰기")
@@ -400,5 +436,6 @@ if __name__ == "__main__":
             max_pages=args.max_pages,
             predict_top=args.predict_top,
             use_prophet=args.use_prophet,
+            rent_months=args.rent_months,
         )
     )

@@ -22,13 +22,14 @@ sys.path.insert(0, str(BACKEND_DIR))
 from sqlalchemy import create_engine, func, or_
 from sqlalchemy.orm import sessionmaker
 
-from models import CollectLog, Complex, News, Prediction, Region, Transaction, UnitType, ensure_schema_migrations
+from models import Base, CollectLog, Complex, News, Prediction, Region, Rent, Transaction, UnitType, ensure_schema_migrations
 from services.district_stats import PYEONG, get_district_stats, get_complex_ids_for_district
 from services.market_analytics import (
     BARGAIN_MIN_SAMPLES,
     classify_discount_badge,
     compute_recent_bargains,
 )
+from services.molit_rent import compute_rent_metrics
 from services.region_rules import DEFAULT_BACKFILL_MONTHS, DISTRICT_LIST, REGION_RULES, SEED_REGIONS
 
 
@@ -44,6 +45,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
         raise FileNotFoundError(f"DB 파일을 찾을 수 없습니다: {db_path}")
 
     engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
     ensure_schema_migrations(engine)
     Session = sessionmaker(bind=engine)
     db = Session()
@@ -188,8 +190,50 @@ def export_static(db_path: Path, out_dir: Path) -> None:
 
         from statistics import median as _median
 
+        # 전월세 데이터 로드 (B-1)
+        all_rents = (
+            db.query(
+                Rent.id,
+                Rent.complex_id,
+                Rent.unit_type_id,
+                Rent.deal_date,
+                Rent.deposit,
+                Rent.monthly_rent,
+                Rent.floor,
+                Rent.area,
+                Rent.contract_type,
+                Rent.is_canceled,
+            )
+            .order_by(Rent.deal_date.desc(), Rent.id.desc())
+            .all()
+        )
+        rent_by_lawd: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
+        rents_by_complex: dict[int, list[dict]] = defaultdict(list)
+        rent_latest_date = None
+        for rid, rcid, rutid, rdate, rdep, rmrent, rfl, rarea, rct, rcanc in all_rents:
+            if rcanc:
+                continue
+            if rdate and (rent_latest_date is None or rdate > rent_latest_date):
+                rent_latest_date = rdate
+            lawd = complex_lawd.get(rcid, "other")
+            rent_by_lawd[lawd][str(rcid)].append([
+                rid, rutid, rdate, rdep, rmrent or 0, rfl,
+                round(rarea, 2) if rarea is not None else None,
+            ])
+            rents_by_complex[rcid].append({
+                "id": rid,
+                "unit_type_id": rutid,
+                "deal_date": rdate,
+                "deposit": rdep,
+                "monthly_rent": rmrent or 0,
+                "floor": rfl,
+                "area": rarea,
+                "is_canceled": 0,
+            })
+
         complexes_index = []
         complex_lookup_dict: dict[int, dict] = {}
+        district_jeonse_ratios: dict[str, list[float]] = defaultdict(list)
         for c in complexes:
             latest_info = complex_latest.get(c.id)
             latest_price = latest_info[0] if latest_info else None
@@ -200,6 +244,19 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             peak_date = peak_info[1] if peak_info else None
             recovery_pct = round(latest_price / peak_price * 100, 1) if (latest_price and peak_price) else None
             drawdown_from_peak = round((latest_price - peak_price) / peak_price * 100, 1) if (latest_price and peak_price) else None
+
+            # 전세가율·갭 (B-1) — 전세 실거래가 없으면 None 유지(추정 금지)
+            c_rents = rents_by_complex.get(c.id, [])
+            if c_rents and latest_utid:
+                ut_rents = [r for r in c_rents if r["unit_type_id"] == latest_utid] or c_rents
+            else:
+                ut_rents = c_rents
+            rm = compute_rent_metrics(latest_price, ut_rents) if ut_rents else {}
+            jeonse_price = rm.get("jeonse_price")
+            jeonse_ratio = rm.get("jeonse_ratio")
+            gap_val = rm.get("gap")
+            if jeonse_ratio is not None:
+                district_jeonse_ratios[(c.dong_code or "")[:5]].append(jeonse_ratio)
 
             # 최신 거래 기준 직전 90일 중위가 대비 할인율 (B-2)
             discount_pct = None
@@ -241,6 +298,9 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 "discount_ref_price": discount_ref_price,
                 "discount_sample_count": discount_sample_count,
                 "discount_badge": discount_badge,
+                "jeonse_price": jeonse_price,
+                "jeonse_ratio": jeonse_ratio,
+                "gap": gap_val,
                 "tx_count": complex_tx_count.get(c.id, 0),
                 "unit_type_count": len(uts),
                 "unit_types": uts,
@@ -294,6 +354,9 @@ def export_static(db_path: Path, out_dir: Path) -> None:
 
         # 3. Districts compare + top complexes
         district_compare = get_district_stats(db)
+        for row in district_compare:
+            ratios = district_jeonse_ratios.get(row["district_code"], [])
+            row["avg_jeonse_ratio"] = round(sum(ratios) / len(ratios), 1) if ratios else None
         district_top: dict[str, list[dict]] = {}
         for lawd_cd, _ in DISTRICT_LIST:
             cids = get_complex_ids_for_district(db, lawd_cd)
@@ -492,6 +555,8 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             "last_dong_code": last_log.dong_code if last_log else None,
             "data_latest_deal_date": latest_deal_date,
             "data_latest_news_date": latest_news_date,
+            "rent_latest_date": rent_latest_date,
+            "total_rents": len(all_rents),
             "data_stale_days": data_stale_days,
             "molit_enabled": bool((os.getenv("MOLIT_API_KEY") or "").strip()),
             "total_complexes": len(complexes_index),
@@ -528,6 +593,8 @@ def export_static(db_path: Path, out_dir: Path) -> None:
 
         for lawd, c_txs in tx_by_lawd.items():
             total_bytes += _write_json(out_dir / f"tx_{lawd}.json", c_txs)
+        for lawd, c_rents in rent_by_lawd.items():
+            total_bytes += _write_json(out_dir / f"rent_{lawd}.json", c_rents)
 
         print(
             f"[Export] 완료 → {out_dir}\n"

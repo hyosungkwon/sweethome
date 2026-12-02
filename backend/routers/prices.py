@@ -4,9 +4,10 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import date, timedelta
 from database import get_db
-from models import Complex, Transaction, CollectLog, UnitType
+from models import Complex, Transaction, CollectLog, UnitType, Rent
 from schemas import PricePoint, PriceSummary, CollectStatus
 from services.market_analytics import compute_floor_stats, compute_recent_bargains
+from services.molit_rent import compute_rent_metrics
 
 router = APIRouter()
 
@@ -190,6 +191,45 @@ def get_floor_stats(
         for t in q.all()
     ]
     return compute_floor_stats(txs)
+
+
+@router.get("/prices/{complex_id}/rent")
+def get_rent_metrics(
+    complex_id: int,
+    unit_type_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+):
+    if not db.query(Complex).filter(Complex.id == complex_id).first():
+        raise HTTPException(status_code=404, detail="단지를 찾을 수 없습니다.")
+
+    tx_q = db.query(Transaction).filter(
+        Transaction.complex_id == complex_id,
+        _not_canceled(),
+        _not_direct(),
+    )
+    if unit_type_id is not None:
+        tx_q = tx_q.filter(Transaction.unit_type_id == unit_type_id)
+    latest_tx = tx_q.order_by(Transaction.deal_date.desc(), Transaction.id.desc()).first()
+    sale_price = latest_tx.price if latest_tx else None
+
+    r_q = db.query(Rent).filter(Rent.complex_id == complex_id)
+    if unit_type_id is not None:
+        r_q = r_q.filter(Rent.unit_type_id == unit_type_id)
+    rent_rows = [
+        {
+            "id": r.id,
+            "unit_type_id": r.unit_type_id,
+            "deal_date": r.deal_date,
+            "deposit": r.deposit,
+            "monthly_rent": r.monthly_rent,
+            "floor": r.floor,
+            "area": r.area,
+            "contract_type": r.contract_type,
+            "is_canceled": r.is_canceled or 0,
+        }
+        for r in r_q.all()
+    ]
+    return compute_rent_metrics(sale_price, rent_rows)
 
 
 @router.get("/market/bargains")

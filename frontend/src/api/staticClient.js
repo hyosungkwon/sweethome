@@ -10,7 +10,7 @@ import {
   PRED_CONF_MID_MONTHS,
   simulateLoan,
 } from '../constants/regionRules'
-import { computeFloorStats } from '../utils/marketAnalytics'
+import { computeFloorStats, computeRentMetrics } from '../utils/marketAnalytics'
 
 const PYEONG = 3.3058
 const WL_STORAGE_KEY = 'sweethome_static_watchlist_v1'
@@ -509,6 +509,30 @@ export const staticApi = {
     const refDate = meta.data_latest_deal_date || txs[0]?.deal_date
     const scoped = filterTxs(txs, { unitTypeId, period, includeDirect, refDate })
     return computeFloorStats(scoped)
+  },
+  async getRentMetrics(complexId, { unitTypeId, salePrice = null } = {}) {
+    const complexes = await fetchJson('complexes.json')
+    const c = complexes.find(x => x.id === Number(complexId))
+    if (!c) return computeRentMetrics(null, [])
+    const lawd = (c.dong_code || '').slice(0, 5)
+    try {
+      const bucket = await fetchJson(`rent_${lawd}.json`)
+      const rows = (bucket[String(c.id)] || []).map(r => ({
+        id: r[0],
+        unit_type_id: r[1],
+        deal_date: r[2],
+        deposit: r[3],
+        monthly_rent: r[4] || 0,
+        floor: r[5],
+        area: r[6],
+        is_canceled: 0,
+      }))
+      const scoped = unitTypeId != null ? rows.filter(r => r.unit_type_id === Number(unitTypeId)) : rows
+      const price = salePrice ?? c.recent_price
+      return computeRentMetrics(price, scoped)
+    } catch {
+      return computeRentMetrics(salePrice ?? c.recent_price, [])
+    }
   },
 
   // Watchlist (localStorage)

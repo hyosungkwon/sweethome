@@ -105,6 +105,7 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
   const [prices, setPrices] = useState([])
   const [summary, setSummary] = useState(null)
   const [floorStats, setFloorStats] = useState(null)
+  const [rentMetrics, setRentMetrics] = useState(null)
   const [selectedFloor, setSelectedFloor] = useState('')
   const [page, setPage] = useState(1)
   const [showWatchlistModal, setShowWatchlistModal] = useState(false)
@@ -141,6 +142,9 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
         setPrices(p)
         setSummary(s)
         setFloorStats(fs || computeFloorStats(p))
+        api.getRentMetrics(complexId, { unitTypeId: selectedUnitTypeId, salePrice: s?.recent_price })
+          .then(setRentMetrics)
+          .catch(() => setRentMetrics(null))
       })
       .catch(e => setError(e.message))
       .finally(() => setLoadingPrices(false))
@@ -224,11 +228,22 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
     return getSameFloorRecent(prices, Number(selectedFloor), 0)
   }, [prices, selectedFloor])
 
-  // 예측 포함 차트 데이터
+  // 예측 + 전세 추이 포함 차트 데이터
   const chartWithPred = useMemo(() => {
     const base = prices.map(p => ({
-      deal_date: p.deal_date, price: p.price, pred: null, pred_low: null, pred_diff: null,
+      deal_date: p.deal_date, price: p.price, jeonse: null, pred: null, pred_low: null, pred_diff: null,
     }))
+    if (rentMetrics?.jeonse_trend?.length) {
+      const minDate = prices[0]?.deal_date || ''
+      for (const jt of rentMetrics.jeonse_trend) {
+        if (!minDate || jt.deal_date >= minDate) {
+          base.push({
+            deal_date: jt.deal_date, price: null, jeonse: jt.jeonse_price, pred: null, pred_low: null, pred_diff: null,
+          })
+        }
+      }
+      base.sort((a, b) => (a.deal_date || '').localeCompare(b.deal_date || ''))
+    }
     if (!prediction?.pred_3m || prediction.confidence === '불가' || prediction.confidence === '미실행') {
       return base
     }
@@ -239,13 +254,13 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
     }
     const lastPrice = prices.length ? prices[prices.length - 1].price : 0
     base.push(
-      { deal_date: addM(0),  price: null, pred: lastPrice,            pred_low: null, pred_diff: null },
-      { deal_date: addM(3),  price: null, pred: prediction.pred_3m,   pred_low: prediction.pred_3m_low,  pred_diff: (prediction.pred_3m_high  - prediction.pred_3m_low)  },
-      { deal_date: addM(6),  price: null, pred: prediction.pred_6m,   pred_low: prediction.pred_6m_low,  pred_diff: (prediction.pred_6m_high  - prediction.pred_6m_low)  },
-      { deal_date: addM(12), price: null, pred: prediction.pred_12m,  pred_low: prediction.pred_12m_low, pred_diff: (prediction.pred_12m_high - prediction.pred_12m_low) },
+      { deal_date: addM(0),  price: null, jeonse: null, pred: lastPrice,            pred_low: null, pred_diff: null },
+      { deal_date: addM(3),  price: null, jeonse: null, pred: prediction.pred_3m,   pred_low: prediction.pred_3m_low,  pred_diff: (prediction.pred_3m_high  - prediction.pred_3m_low)  },
+      { deal_date: addM(6),  price: null, jeonse: null, pred: prediction.pred_6m,   pred_low: prediction.pred_6m_low,  pred_diff: (prediction.pred_6m_high  - prediction.pred_6m_low)  },
+      { deal_date: addM(12), price: null, jeonse: null, pred: prediction.pred_12m,  pred_low: prediction.pred_12m_low, pred_diff: (prediction.pred_12m_high - prediction.pred_12m_low) },
     )
     return base
-  }, [prices, prediction])
+  }, [prices, prediction, rentMetrics])
 
   const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), [])
 
@@ -446,6 +461,45 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
         </div>
       )}
 
+      {/* 전세가율 · 갭(매매−전세) 3-스탯 카드 (B-1) */}
+      {rentMetrics && (
+        rentMetrics.jeonse_price != null ? (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="rounded-xl p-3.5 bg-emerald-950/20 border border-emerald-800/60">
+              <p className="text-xs text-gray-400">전세가율 (최근 6개월 중위)</p>
+              <p className="text-lg font-bold text-emerald-400 mt-0.5">
+                {rentMetrics.jeonse_ratio != null ? `${rentMetrics.jeonse_ratio}%` : '-'}
+              </p>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                전세 {formatPrice(rentMetrics.jeonse_price)} ({rentMetrics.jeonse_count}건)
+              </p>
+            </div>
+            <div className="rounded-xl p-3.5 bg-gray-900 border border-gray-800">
+              <p className="text-xs text-gray-400">갭 (매매 − 전세)</p>
+              <p className="text-lg font-bold text-gray-100 mt-0.5">
+                {formatPrice(rentMetrics.gap)}
+              </p>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                {rentMetrics.monthly_convert ? `월세 환산보증금 ${formatPrice(rentMetrics.monthly_convert)}` : '실거래 매매·전세 차액'}
+              </p>
+            </div>
+            <div className="rounded-xl p-3.5 bg-gray-900 border border-gray-800">
+              <p className="text-xs text-gray-400">갭 매수 필요현금</p>
+              <p className="text-lg font-bold text-orange-400 mt-0.5">
+                {formatPrice(rentMetrics.gap_cash)}
+              </p>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                취득세·중개보수 약 {formatPrice(rentMetrics.closing_cost)} 포함
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="px-3.5 py-2.5 rounded-xl bg-gray-900/60 border border-gray-800/80 flex items-center justify-between gap-2 text-xs text-gray-500">
+            <span>전세 실거래 없음 — 국토부 아파트 전월세 API(RTMSDataSvcAptRent) 수집 후 전세가율·갭이 자동 표시됩니다.</span>
+          </div>
+        )
+      )}
+
       {/* 시세 차트 */}
       <div className="card">
         <h2 className="text-sm font-semibold text-gray-300 mb-4">시세 추이</h2>
@@ -467,6 +521,11 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
               <Line type="monotone" dataKey="price" stroke="#3b82f6" strokeWidth={1.5}
                 dot={(props) => <PriceDot {...props} maxPrice={maxPrice} minPrice={minPrice} />}
                 activeDot={{ r: 5, fill: '#60a5fa', strokeWidth: 0 }} isAnimationActive={false} />
+              {/* 전세 시세 라인 (B-1) */}
+              {rentMetrics?.jeonse_trend?.length > 0 && (
+                <Line type="monotone" dataKey="jeonse" name="전세 중위가" stroke="#10b981" strokeWidth={1.5}
+                  strokeDasharray="4 2" dot={{ r: 3, fill: '#10b981', strokeWidth: 0 }} connectNulls isAnimationActive={false} />
+              )}
               {/* 예측 라인 */}
               {prediction?.pred_3m && prediction.confidence !== '불가' && (
                 <Line type="linear" dataKey="pred" stroke="#f97316" strokeWidth={1.5} strokeDasharray="5 3"
