@@ -291,12 +291,15 @@ export default function Explorer() {
     const jeonseNum = jeonseMin ? Number(jeonseMin) : null
 
     if (areaRange) {
-      list = list.filter(c =>
-        (c.unit_types || []).some(u => {
+      list = list.filter(c => {
+        if (Array.isArray(c.areas) && c.areas.length > 0) {
+          return c.areas.some(ea => Number(ea) >= areaRange.min && Number(ea) <= areaRange.max)
+        }
+        return (c.unit_types || []).some(u => {
           const ea = Number(u.exclusive_area || 0)
           return ea >= areaRange.min && ea <= areaRange.max
         })
-      )
+      })
     }
     if (pMaxNum && pMaxNum > 0) {
       list = list.filter(c => c.recent_price != null && c.recent_price <= pMaxNum)

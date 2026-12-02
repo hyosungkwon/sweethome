@@ -1,0 +1,68 @@
+name: SweetHome CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements-snapshot.txt
+
+      - name: Install backend test dependencies
+        run: |
+          pip install -r backend/requirements-snapshot.txt
+          pip install pytest fastapi pydantic
+
+      - name: Python syntax check (py_compile)
+        run: |
+          python -m py_compile backend/main.py backend/models.py backend/schemas.py backend/database.py backend/routers/*.py backend/services/*.py backend/scripts/*.py
+
+      - name: Run backend unit & snapshot regression tests
+        run: pytest -v backend/tests/
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: JS parity check (LTV / Hold-vs-Buy / Rent)
+        run: |
+          node --input-type=module -e "
+            import { simulateLoan, calcHoldVsBuy } from './frontend/src/constants/regionRules.js';
+            import { computeRentMetrics } from './frontend/src/utils/marketAnalytics.js';
+            const sim = simulateLoan({ property_price: 97000, cash: 45000, annual_income: 20000, existing_monthly: 0, is_no_home: true, interest_rate: 5.1, loan_period: 30, region_code: '41463' });
+            if (sim.ltv_pct !== 40 || sim.max_loan !== 38800 || sim.required_cash !== 58200) throw new Error('LTV parity fail');
+            const hvb = calcHoldVsBuy({ property_price: 97000, cash: 45000, loan_rate: 5.1, deposit_rate: 3.5, monthly_rent: 170, rent_deposit: 10000, years: 2, acq_tax_rate: 3.8 });
+            if (Math.abs(hvb.primary.breakeven_pretax_ex_acq - 100670) > 50) throw new Error('HoldVsBuy parity fail');
+            const rent = computeRentMetrics(97000, [{ id: 1, deal_date: '2026-11-24', deposit: 68000, monthly_rent: 0, floor: 12, area: 84.95, is_canceled: 0 }], '2026-12-03');
+            if (rent.jeonse_ratio !== 70.1 || rent.gap !== 29000) throw new Error('Rent parity fail');
+            console.log('ALL JS PARITY CHECKS PASSED');
+          "
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build

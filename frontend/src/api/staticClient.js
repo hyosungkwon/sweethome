@@ -147,24 +147,39 @@ async function getPredictionMerged(complexId, unitTypeId) {
 }
 
 async function computeScoreLocal(complexId, unitTypeId, params = {}) {
-  const [complexes, newsData] = await Promise.all([
+  const [complexes, newsData, latestIdx] = await Promise.all([
     fetchJson('complexes.json'),
     fetchJson('news.json'),
+    fetchJson('latest.json').catch(() => null),
   ])
   const c = complexes.find(x => x.id === Number(complexId))
-  const allTxs = await getTxForComplex(complexId)
-  const txs = unitTypeId ? allTxs.filter(t => t.unit_type_id === Number(unitTypeId)) : allTxs
 
-  if (!txs.length) {
-    return {
-      total: 0, prediction_score: 0, news_score: 0, peak_score: 0, budget_score: 0,
-      confidence_factor: 1, prediction_pct: null, from_peak_pct: null, affordability: null,
-      positives: [], negatives: ['거래 데이터 없음'], verdict: '관망 권장',
+  let current_price = null
+  let max_price = null
+  const latEntry = latestIdx?.[String(complexId)]
+  if (latEntry) {
+    const uEntry = unitTypeId ? latEntry.u?.[String(unitTypeId)] : null
+    if (uEntry) {
+      current_price = uEntry[0]
+      max_price = uEntry[2] || uEntry[0]
+    } else if (!unitTypeId) {
+      current_price = latEntry.p
+      max_price = latEntry.m || latEntry.p
     }
   }
-
-  const current_price = txs[0].price
-  const max_price = Math.max(...txs.map(t => t.price))
+  if (current_price == null) {
+    const allTxs = await getTxForComplex(complexId)
+    const txs = unitTypeId ? allTxs.filter(t => t.unit_type_id === Number(unitTypeId)) : allTxs
+    if (!txs.length) {
+      return {
+        total: 0, prediction_score: 0, news_score: 0, peak_score: 0, budget_score: 0,
+        confidence_factor: 1, prediction_pct: null, from_peak_pct: null, affordability: null,
+        positives: [], negatives: ['거래 데이터 없음'], verdict: '관망 권장',
+      }
+    }
+    current_price = txs[0].price
+    max_price = Math.max(...txs.map(t => t.price))
+  }
   const dong_code = c?.dong_code || ''
   const rule = REGION_RULES[dong_code.slice(0, 5)] || DEFAULT_RULE
   const sigungu = rule.sigungu
@@ -314,18 +329,33 @@ function saveRawWatchlist(list) {
 }
 
 async function hydrateWatchlist(rawList) {
-  const complexes = await fetchJson('complexes.json')
+  const [complexes, latestIdx] = await Promise.all([
+    fetchJson('complexes.json'),
+    fetchJson('latest.json').catch(() => null),
+  ])
   const cMap = new Map(complexes.map(c => [c.id, c]))
   const out = []
   for (const w of rawList) {
     const c = cMap.get(Number(w.complex_id))
     if (!c) continue
     const ut = w.unit_type_id ? c.unit_types.find(u => u.id === Number(w.unit_type_id)) : null
-    const txs = await getTxForComplex(c.id)
-    const filtered = w.unit_type_id ? txs.filter(t => t.unit_type_id === Number(w.unit_type_id)) : txs
-    const latest = filtered[0] || null
-    const current_price = latest ? latest.price : c.recent_price
-    const current_date = latest ? latest.deal_date : c.recent_date
+    const latEntry = latestIdx?.[String(c.id)]
+    const uLat = w.unit_type_id ? latEntry?.u?.[String(w.unit_type_id)] : null
+    let current_price = null
+    let current_date = null
+    if (uLat) {
+      current_price = uLat[0]
+      current_date = uLat[1]
+    } else if (latEntry && !w.unit_type_id) {
+      current_price = latEntry.p
+      current_date = latEntry.d
+    } else {
+      const txs = await getTxForComplex(c.id)
+      const filtered = w.unit_type_id ? txs.filter(t => t.unit_type_id === Number(w.unit_type_id)) : txs
+      const latest = filtered[0] || null
+      current_price = latest ? latest.price : c.recent_price
+      current_date = latest ? latest.deal_date : c.recent_date
+    }
     let achievement_rate = null
     if (w.target_price && current_price) {
       achievement_rate = Number(((w.target_price / current_price) * 100).toFixed(1))
@@ -371,7 +401,7 @@ export const staticApi = {
       .sort((a, b) => (b.recent_price || 0) - (a.recent_price || 0))
   },
   async searchComplexes({ q = '', lawd_cd = '', max_price, limit = 60 } = {}) {
-    const complexes = await fetchJson('complexes.json')
+    const complexes = await fetchJson('search_index.json').catch(() => fetchJson('complexes.json'))
     const query = (q || '').trim().toLowerCase()
     const lawd = (lawd_cd || '').slice(0, 5)
     let list = complexes

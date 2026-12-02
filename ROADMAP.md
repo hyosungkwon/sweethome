@@ -74,4 +74,4 @@
 - **✅ B-1 (`v1.10.0`, 완료)**: 전월세 실거래 모델(`Rent`)·수집기(`molit_rent.py`, `collect_rent.py`)·`GET /api/prices/{id}/rent`·전세가율/갭/갭매수 필요현금 3-스탯 카드 및 전세 추이 차트 오버레이 구현(미수집 시 추정 금지 명시)
 - **✅ B-5 · B-4 (`v1.11.0`, 완료)**: 기흥역세권 6단지 메타 큐레이션(`complex_profiles.json`) 및 URL 쿼리 DSL 기반 내 조건 맞춤 필터(구·면적·최대가·LTV자동·할인율·준공연도·역도보·전세가율·저장/공유) 구현
 - **✅ B-6 · B-7 · B-8 · 12-3-F · 12-3-G (`v1.12.0`, 완료)**: 36개월 거래량 히트맵(216셀), 매수 vs 보유 손익분기(`/hold-vs-buy`), 매물(호실) 트래커(`/deals` + JSON 백업 통합), 서버리스 알림(`watch_targets.json` → `alerts.json`), 내 정보 3단계 온보딩 위저드 구현
-- **Phase 12-4 / A-7**: 경량 인덱스(`latest.json`, `search_index.json`)·에러 바운더리·CI 테스트
+- **✅ Phase 12-4 / A-7 (`v1.13.0`, 완료)**: 경량 인덱스(`latest.json`, `search_index.json`), 라우트별 `ErrorBoundary`, `predictor.py` 플랫폼 가드, `test_scorer.py`·`test_export_static.py` 및 `.github/workflows/ci.yml` CI 파이프라인 구축

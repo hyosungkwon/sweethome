@@ -3,6 +3,7 @@ import { BrowserRouter, HashRouter, Routes, Route, NavLink, useLocation, useNavi
 import { api, IS_STATIC_MODE } from './api/client'
 import { ProfileProvider, useProfile } from './context/ProfileContext'
 import ProfileModal from './components/ProfileModal'
+import ErrorBoundary from './components/ErrorBoundary'
 import Dashboard from './pages/Dashboard'
 import Explorer from './pages/Explorer'
 import ComplexDetail from './pages/ComplexDetail'
@@ -18,7 +19,7 @@ import ComplexCompare from './pages/ComplexCompare'
 import HoldVsBuy from './pages/HoldVsBuy'
 import Deals from './pages/Deals'
 
-const APP_VERSION = 'v1.12.0'
+const APP_VERSION = 'v1.13.0'
 
 const NAV_ITEMS = [
   {
@@ -449,22 +450,24 @@ function AppShell() {
         {/* 콘텐츠 */}
         <div className="flex-1 overflow-y-auto overflow-x-hidden">
           <div className="p-4 sm:p-5 lg:p-6 pb-24 lg:pb-8">
-            <Routes>
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/explorer" element={<Explorer />} />
-              <Route path="/complex/:id" element={<ComplexDetail />} />
-              <Route path="/watchlist" element={<Watchlist />} />
-              <Route path="/simulator" element={<Simulator />} />
-              <Route path="/calculator" element={<Calculator />} />
-              <Route path="/hold-vs-buy" element={<HoldVsBuy />} />
-              <Route path="/deals" element={<Deals />} />
-              <Route path="/news" element={<News />} />
-              <Route path="/side-compare" element={<ComplexCompare />} />
-              <Route path="/compare" element={<DistrictCompare />} />
-              <Route path="/analysis" element={<Analysis />} />
-              <Route path="/alerts" element={<AlertLog />} />
-              <Route path="/manual" element={<Manual />} />
-            </Routes>
+            <ErrorBoundary>
+              <Routes>
+                <Route path="/" element={<Dashboard />} />
+                <Route path="/explorer" element={<Explorer />} />
+                <Route path="/complex/:id" element={<ComplexDetail />} />
+                <Route path="/watchlist" element={<Watchlist />} />
+                <Route path="/simulator" element={<Simulator />} />
+                <Route path="/calculator" element={<Calculator />} />
+                <Route path="/hold-vs-buy" element={<HoldVsBuy />} />
+                <Route path="/deals" element={<Deals />} />
+                <Route path="/news" element={<News />} />
+                <Route path="/side-compare" element={<ComplexCompare />} />
+                <Route path="/compare" element={<DistrictCompare />} />
+                <Route path="/analysis" element={<Analysis />} />
+                <Route path="/alerts" element={<AlertLog />} />
+                <Route path="/manual" element={<Manual />} />
+              </Routes>
+            </ErrorBoundary>
           </div>
         </div>
       </main>

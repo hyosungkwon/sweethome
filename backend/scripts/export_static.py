@@ -651,11 +651,63 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             except Exception as e:
                 print(f"[Alerts] watch_targets.json 평가 경고: {e}")
 
+        # 경량 인덱스: latest.json (대시보드·관심단지 초기 로딩 최소화용) & search_index.json (전역 검색용)
+        latest_index: dict[str, dict] = {}
+        unit_latest_map: dict[tuple[int, int], tuple[int, str]] = {}
+        unit_max_map: dict[tuple[int, int], int] = {}
+        for t in valid_tx_dicts:
+            cid = t["complex_id"]
+            utid = t["unit_type_id"]
+            if utid is None:
+                continue
+            key = (cid, utid)
+            if key not in unit_latest_map:
+                unit_latest_map[key] = (t["price"], t["deal_date"])
+            if t["price"] > unit_max_map.get(key, 0):
+                unit_max_map[key] = t["price"]
+
+        search_index = []
+        for entry in complexes_index:
+            cid = entry["id"]
+            u_dict = {}
+            for ut in entry.get("unit_types") or []:
+                utid = ut["id"]
+                u_lat = unit_latest_map.get((cid, utid))
+                if u_lat:
+                    u_dict[str(utid)] = [u_lat[0], u_lat[1], unit_max_map.get((cid, utid), u_lat[0])]
+            if entry["recent_price"] is not None:
+                latest_index[str(cid)] = {
+                    "p": entry["recent_price"],
+                    "d": entry["recent_date"],
+                    "m": entry["peak_price"] or entry["recent_price"],
+                    "u": u_dict,
+                }
+            search_index.append({
+                "id": cid,
+                "name": entry["name"],
+                "dong_code": entry["dong_code"],
+                "address": entry["address"],
+                "total_units": entry["total_units"],
+                "build_year": entry["build_year"],
+                "recent_price": entry["recent_price"],
+                "recent_date": entry["recent_date"],
+                "discount_pct": entry["discount_pct"],
+                "discount_ref_price": entry["discount_ref_price"],
+                "discount_sample_count": entry["discount_sample_count"],
+                "discount_badge": entry["discount_badge"],
+                "jeonse_ratio": entry["jeonse_ratio"],
+                "tx_count": entry["tx_count"],
+                "unit_type_count": entry["unit_type_count"],
+                "areas": sorted({round(u["exclusive_area"], 1) for u in (entry.get("unit_types") or []) if u.get("exclusive_area")}),
+            })
+
         # 파일 쓰기
         total_bytes = 0
         total_bytes += _write_json(out_dir / "meta.json", meta)
         total_bytes += _write_json(out_dir / "regions.json", regions)
         total_bytes += _write_json(out_dir / "complexes.json", complexes_index)
+        total_bytes += _write_json(out_dir / "latest.json", latest_index)
+        total_bytes += _write_json(out_dir / "search_index.json", search_index)
         total_bytes += _write_json(out_dir / "predictions.json", pred_map)
         total_bytes += _write_json(out_dir / "districts.json", {
             "compare": district_compare,

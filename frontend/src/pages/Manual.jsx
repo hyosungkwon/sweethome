@@ -6,7 +6,7 @@ export default function Manual() {
     <div className="max-w-3xl space-y-8">
       <div>
         <h1 className="text-lg sm:text-xl font-bold text-gray-100">사용 매뉴얼</h1>
-        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">SweetHome 부동산 AI 분석 플랫폼 · v1.8.0 (모바일/PWA 지원 · 3년치 수집 · 경량 예측 배치)</p>
+        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">SweetHome 부동산 AI 분석 플랫폼 · v1.13.0 (3년치 수집 · 실거주 의사결정 스위트)</p>
       </div>
 
       {/* 빠른 시작 */}
