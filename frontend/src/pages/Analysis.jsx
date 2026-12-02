@@ -134,9 +134,9 @@ export default function Analysis() {
               style={{ width: `${Math.min(100, status.percentage)}%` }}
             />
           </div>
-          <p className="text-xs text-gray-600 mt-2">
+          <p className="text-xs text-gray-500 mt-2">
             {status.total_months_collected}개월 완료 / {status.total_months_expected}개월 목표
-            (5개 구 × 24개월)
+            ({status.districts.length}개 구 × 24개월)
           </p>
         </div>
       )}
@@ -154,21 +154,28 @@ export default function Analysis() {
         ) : status ? (
           <div className="divide-y divide-gray-800">
             {status.districts.map(d => (
-              <div key={d.lawd_cd} className="py-3 grid grid-cols-12 gap-3 items-center">
-                <div className="col-span-3">
-                  <p className="text-xs font-medium text-gray-200">{d.name}</p>
-                  <p className="text-xs text-gray-600 font-mono">{d.lawd_cd}</p>
+              <div key={d.lawd_cd} className="py-3 flex flex-col gap-2 sm:grid sm:grid-cols-12 sm:gap-3 sm:items-center">
+                <div className="flex items-center justify-between sm:block sm:col-span-3">
+                  <div>
+                    <p className="text-xs font-medium text-gray-200">{d.name}</p>
+                    <p className="text-[11px] text-gray-500 font-mono">{d.lawd_cd}</p>
+                  </div>
+                  <div className="sm:hidden">
+                    <StatusBadge pct={d.percentage} />
+                  </div>
                 </div>
-                <div className="col-span-5">
+                <div className="sm:col-span-5">
                   <ProgressBar pct={d.percentage} />
                 </div>
-                <div className="col-span-2 text-center">
-                  <p className="text-xs text-gray-400">{d.months_collected}<span className="text-gray-600">/{d.months_expected}개월</span></p>
+                <div className="flex items-center justify-between text-xs text-gray-400 sm:contents">
+                  <div className="sm:col-span-2 sm:text-center">
+                    <p className="text-xs text-gray-400">{d.months_collected}<span className="text-gray-600">/{d.months_expected}개월</span></p>
+                  </div>
+                  <div className="sm:col-span-1 sm:text-right">
+                    <p className="text-xs text-gray-400">{d.tx_count.toLocaleString()}건</p>
+                  </div>
                 </div>
-                <div className="col-span-1 text-right">
-                  <p className="text-xs text-gray-500">{d.tx_count.toLocaleString()}건</p>
-                </div>
-                <div className="col-span-1 flex justify-end">
+                <div className="hidden sm:flex sm:col-span-1 justify-end">
                   <StatusBadge pct={d.percentage} />
                 </div>
               </div>
@@ -189,13 +196,14 @@ export default function Analysis() {
           </p>
           <div className="space-y-2">
             <p className="text-xs text-gray-600 mb-1">터미널에서 실행:</p>
-            <div className="bg-gray-900 border border-gray-700 rounded-lg p-3 font-mono text-xs space-y-1">
-              <p className="text-gray-500"># backend 폴더로 이동</p>
-              <p className="text-gray-300">cd E:\project\SweetHome\realestate-tool\backend</p>
-              <p className="text-gray-500 mt-2"># 가상환경 활성화</p>
+            <div className="bg-gray-900 border border-gray-700 rounded-lg p-3 font-mono text-xs space-y-1 overflow-x-auto">
+              <p className="text-gray-500"># 저장소 루트에서 backend 폴더로 이동</p>
+              <p className="text-gray-300">cd backend</p>
+              <p className="text-gray-500 mt-2"># 가상환경 활성화 (Windows)</p>
               <p className="text-gray-300">venv\Scripts\activate</p>
-              <p className="text-gray-500 mt-2"># 24개월 백필 실행</p>
+              <p className="text-gray-500 mt-2"># 24개월 백필 및 정적 스냅샷 갱신</p>
               <p className="text-green-400">python scripts/backfill_collect.py --months 24</p>
+              <p className="text-blue-400">python scripts/export_static.py</p>
             </div>
             <p className="text-xs text-gray-600 mt-2">
               예상 소요시간: 약{' '}

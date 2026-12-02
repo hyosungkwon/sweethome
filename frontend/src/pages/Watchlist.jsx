@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { useProfile } from '../context/ProfileContext'
 import ComplexDetailModal from '../components/ComplexDetailModal'
+import { formatPrice, getAffordability } from '../constants/regionRules'
 
 const ALERT_LABELS = {
   BELOW_TARGET: '목표가 이하',
@@ -11,72 +12,10 @@ const ALERT_LABELS = {
   VOLUME_SPIKE:  '거래량 급증',
 }
 
-const REGION_LTV = {
-  "41131": { ltv_no_home: 70, ltv_1home: 50 },
-  "41133": { ltv_no_home: 70, ltv_1home: 50 },
-  "41135": { ltv_no_home: 50, ltv_1home: 30 },
-  "41461": { ltv_no_home: 70, ltv_1home: 50 },
-  "41463": { ltv_no_home: 70, ltv_1home: 60 },
-  "41465": { ltv_no_home: 80, ltv_1home: 70 },
-}
-
-function calcMonthlyPayment(loan, rate, years) {
-  if (!loan || loan <= 0) return 0
-  const r = rate / 100 / 12
-  const n = years * 12
-  if (r === 0) return loan / n
-  const factor = Math.pow(1 + r, n)
-  return loan * r * factor / (factor - 1)
-}
-
-function calcMaxLoanFromPayment(monthly, rate, years) {
-  if (monthly <= 0) return 0
-  const r = rate / 100 / 12
-  const n = years * 12
-  if (r === 0) return monthly * n
-  const factor = Math.pow(1 + r, n)
-  return monthly * (factor - 1) / (r * factor)
-}
-
-function getAffordability(currentPrice, dongCode, profile) {
-  if (!currentPrice || !profile.annual_income) return null
-  const regionCode = (dongCode || '').slice(0, 5)
-  const rule = REGION_LTV[regionCode] || { ltv_no_home: 70, ltv_1home: 60 }
-  const ltvPct = profile.is_no_home ? rule.ltv_no_home : rule.ltv_1home
-  const ltvLimit = currentPrice * ltvPct / 100
-
-  const monthlyIncome = profile.annual_income / 12
-  const existing = profile.existing_monthly || 0
-  const maxMonthlyNew = monthlyIncome * 0.4 - existing
-  const dsrLimit = calcMaxLoanFromPayment(maxMonthlyNew, profile.interest_rate || 3.5, profile.loan_period || 30)
-
-  const maxLoan = Math.min(ltvLimit, Math.max(0, dsrLimit))
-  const requiredCash = currentPrice - maxLoan
-  const monthly = calcMonthlyPayment(maxLoan, profile.interest_rate || 3.5, profile.loan_period || 30)
-  const dsr = (monthly + existing) / monthlyIncome * 100
-  const userCash = profile.cash || 0
-
-  if (userCash >= requiredCash && dsr <= 40) {
-    return dsr <= 37 ? 'ok' : 'tight'
-  }
-  if (userCash >= requiredCash * 0.92 && dsr <= 40) return 'tight'
-  return 'no'
-}
-
 const BADGE = {
   ok:   { label: '✅ 가능',   cls: 'bg-green-900/30 border-green-700 text-green-400' },
   tight:{ label: '⚠️ 빠듯',   cls: 'bg-yellow-900/30 border-yellow-700 text-yellow-400' },
   no:   { label: '❌ 불가',   cls: 'bg-red-900/30 border-red-700 text-red-400' },
-}
-
-function formatPrice(manwon) {
-  if (manwon == null) return '-'
-  if (manwon >= 10000) {
-    const eok = Math.floor(manwon / 10000)
-    const rem = manwon % 10000
-    return rem > 0 ? `${eok}억 ${rem.toLocaleString()}만` : `${eok}억`
-  }
-  return `${manwon.toLocaleString()}만`
 }
 
 function parseManwon(raw) {
@@ -396,7 +335,7 @@ export default function Watchlist() {
   const [selectedComplexId, setSelectedComplexId] = useState(null)
   const [compareMode, setCompareMode] = useState(false)
   const [compareSelected, setCompareSelected] = useState(new Set())
-  const { profile } = useProfile()
+  const { profile, openProfileModal } = useProfile()
   const navigate = useNavigate()
 
   function load() {
@@ -463,27 +402,27 @@ export default function Watchlist() {
       />
     )}
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-start sm:items-center justify-between gap-2 flex-wrap">
         <div>
-          <h1 className="text-xl font-bold text-gray-100">즐겨찾기</h1>
-          <p className="text-sm text-gray-500 mt-0.5">단지 상세에서 별표 버튼으로 추가하세요</p>
+          <h1 className="text-lg sm:text-xl font-bold text-gray-100">즐겨찾기</h1>
+          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">단지 상세에서 관심 버튼으로 추가하세요</p>
         </div>
         {items.length >= 2 && (
           <div className="flex items-center gap-2">
             {compareMode && compareSelected.size >= 2 && (
               <button
                 onClick={handleCompare}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors font-medium"
+                className="flex items-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors font-medium"
               >
                 {compareSelected.size}개 비교하기 →
               </button>
             )}
             <button
               onClick={() => { setCompareMode(v => !v); setCompareSelected(new Set()) }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs rounded-lg border transition-colors ${
                 compareMode
                   ? 'border-blue-600 text-blue-400 bg-blue-900/20'
-                  : 'border-gray-700 text-gray-400 hover:border-gray-600 hover:text-gray-300'
+                  : 'border-gray-700 text-gray-300 hover:border-gray-600'
               }`}
             >
               {compareMode ? '취소' : '비교 선택'}
@@ -501,12 +440,15 @@ export default function Watchlist() {
       )}
 
       {items.length > 0 && !hasProfile && (
-        <div className="flex items-center gap-2 px-3 py-2 bg-gray-800/60 border border-gray-700 rounded-lg text-xs text-gray-500">
-          <svg className="w-3.5 h-3.5 text-gray-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8}
-              d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          우측 상단 <strong className="text-gray-400">내 정보</strong>를 등록하면 매입 가능 여부 뱃지가 표시됩니다.
+        <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-gray-800/60 border border-gray-700 rounded-lg text-xs text-gray-400">
+          <span>내 정보를 등록하면 매입 가능 여부 뱃지가 표시됩니다.</span>
+          <button
+            type="button"
+            onClick={openProfileModal}
+            className="flex-shrink-0 px-2.5 py-1 rounded bg-blue-600 text-white font-medium"
+          >
+            등록하기
+          </button>
         </div>
       )}
 

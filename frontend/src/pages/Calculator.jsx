@@ -1,83 +1,16 @@
 import { useState, useMemo, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useProfile } from '../context/ProfileContext'
-
-const REGION_RULES = [
-  { code: '41135', name: '성남시 분당구', shortName: '분당구', reg: '투기과열', ltvNoHome: 50, ltv1Home: 30 },
-  { code: '41131', name: '성남시 수정구', shortName: '수정구', reg: '조정지역', ltvNoHome: 70, ltv1Home: 50 },
-  { code: '41133', name: '성남시 중원구', shortName: '중원구', reg: '조정지역', ltvNoHome: 70, ltv1Home: 50 },
-  { code: '41465', name: '용인시 수지구', shortName: '수지구', reg: '조정지역', ltvNoHome: 70, ltv1Home: 50 },
-  { code: '41463', name: '용인시 기흥구', shortName: '기흥구', reg: '일반',     ltvNoHome: 70, ltv1Home: 60 },
-  { code: '41461', name: '용인시 처인구', shortName: '처인구', reg: '일반',     ltvNoHome: 80, ltv1Home: 70 },
-]
+import {
+  REGION_RULE_LIST,
+  calcBudgetForRule,
+  formatPrice as fmtPrice,
+} from '../constants/regionRules'
 
 const REG_BADGE = {
   '투기과열': 'text-red-400 bg-red-900/30 border-red-800',
   '조정지역': 'text-yellow-400 bg-yellow-900/30 border-yellow-800',
   '일반':     'text-green-400 bg-green-900/30 border-green-800',
-}
-
-function fmtPrice(manwon) {
-  if (manwon == null || isNaN(manwon)) return '-'
-  const v = Math.round(manwon)
-  if (v >= 10000) {
-    const eok = Math.floor(v / 10000)
-    const rem = v % 10000
-    return rem > 0 ? `${eok}억 ${rem.toLocaleString()}만` : `${eok}억`
-  }
-  return `${v.toLocaleString()}만`
-}
-
-function calcMaxLoanFromMonthly(monthly, annualRate, years) {
-  if (monthly <= 0) return 0
-  const r = annualRate / 100 / 12
-  const n = years * 12
-  if (r === 0) return Math.floor(monthly * n)
-  const factor = Math.pow(1 + r, n)
-  return Math.floor(monthly * (factor - 1) / (r * factor))
-}
-
-function calcMonthlyPayment(loan, annualRate, years) {
-  if (loan <= 0) return 0
-  const r = annualRate / 100 / 12
-  const n = years * 12
-  if (r === 0) return loan / n
-  const factor = Math.pow(1 + r, n)
-  return loan * r * factor / (factor - 1)
-}
-
-function calcBudgetForRule({ cash, annualIncome, existingMonthly, isNoHome, interestRate, loanPeriod, rule, dsrCap, includeClosingCost }) {
-  const ltvPct = isNoHome ? rule.ltvNoHome : rule.ltv1Home
-  const ltvRatio = ltvPct / 100
-  const effectiveCash = includeClosingCost && cash > 0 ? Math.floor(cash / 1.035) : Math.max(0, cash)
-
-  const monthlyIncome = annualIncome > 0 ? annualIncome / 12 : 0
-  const maxMonthlyNew = Math.max(0, monthlyIncome * dsrCap - existingMonthly)
-  const dsrMaxLoan = calcMaxLoanFromMonthly(maxMonthlyNew, interestRate, loanPeriod)
-
-  const ltvMaxPrice = ltvRatio < 1 ? Math.floor(effectiveCash / (1 - ltvRatio)) : effectiveCash
-  const dsrMaxPrice = effectiveCash + dsrMaxLoan
-
-  const bindingFactor = ltvMaxPrice <= dsrMaxPrice ? 'LTV' : 'DSR'
-  const maxPrice = Math.min(ltvMaxPrice, dsrMaxPrice)
-  const maxLoan = Math.max(0, maxPrice - effectiveCash)
-  const closingCost = includeClosingCost ? Math.floor(maxPrice * 0.035) : 0
-  const monthlyPayment = calcMonthlyPayment(maxLoan, interestRate, loanPeriod)
-  const totalMonthly = monthlyPayment + existingMonthly
-  const dsr = monthlyIncome > 0 ? Number((totalMonthly / monthlyIncome * 100).toFixed(1)) : 0
-
-  return {
-    maxPrice,
-    maxLoan,
-    effectiveCash,
-    closingCost,
-    ltvPct,
-    dsrMaxLoan,
-    monthlyPayment: Math.round(monthlyPayment),
-    totalMonthly: Math.round(totalMonthly),
-    dsr,
-    bindingFactor,
-  }
 }
 
 export default function Calculator() {
@@ -104,7 +37,7 @@ export default function Calculator() {
     }
   }, [profile])
 
-  const selectedRule = REGION_RULES.find(r => r.code === regionCode) || REGION_RULES[0]
+  const selectedRule = REGION_RULE_LIST.find(r => r.code === regionCode) || REGION_RULE_LIST[0]
 
   const scenarios = useMemo(() => {
     const base = { cash, annualIncome, existingMonthly, isNoHome, interestRate, loanPeriod, rule: selectedRule, includeClosingCost }
@@ -116,7 +49,7 @@ export default function Calculator() {
   }, [cash, annualIncome, existingMonthly, isNoHome, interestRate, loanPeriod, selectedRule, includeClosingCost])
 
   const regionComparisons = useMemo(() => {
-    return REGION_RULES.map(rule => ({
+    return REGION_RULE_LIST.map(rule => ({
       rule,
       ...calcBudgetForRule({
         cash, annualIncome, existingMonthly, isNoHome, interestRate, loanPeriod,
@@ -139,27 +72,41 @@ export default function Calculator() {
   }
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-5 sm:space-y-6 max-w-4xl">
+      {/* 모바일/공용 계산기 전환 탭 */}
+      <div className="grid grid-cols-2 gap-1 p-1 bg-gray-900 border border-gray-800 rounded-xl sm:max-w-xs">
+        <span className="text-center py-2 sm:py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white">
+          예산 역산 계산기
+        </span>
+        <Link
+          to="/simulator"
+          className="text-center py-2 sm:py-1.5 text-xs font-medium rounded-lg text-gray-400 hover:text-gray-200 transition-colors"
+        >
+          대출 시뮬레이터
+        </Link>
+      </div>
+
       {/* 헤더 */}
-      <div className="flex items-start justify-between gap-4 flex-wrap">
+      <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-xl font-bold text-gray-100">예산 계산기</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            보유 현금과 연소득으로 지역별 LTV · DSR 40% 기준 최대 매수 가능 금액을 역산합니다
+          <h1 className="text-lg sm:text-xl font-bold text-gray-100">예산 계산기</h1>
+          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+            보유 현금·연소득 기준 LTV · DSR 40% 최대 매수 가능가 역산
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
           <button
+            type="button"
             onClick={handleSaveToProfile}
-            className="px-3 py-1.5 text-xs rounded-lg border border-blue-700 bg-blue-900/20 text-blue-400 hover:bg-blue-900/40 transition-colors"
+            className="flex-1 sm:flex-none px-3 py-2 sm:py-1.5 text-xs rounded-lg border border-blue-700 bg-blue-900/20 text-blue-400 hover:bg-blue-900/40 transition-colors"
           >
-            {savedNotice ? '✓ 내 정보에 저장됨' : '현재 값을 내 정보에 저장'}
+            {savedNotice ? '✓ 내 정보 저장됨' : '내 정보에 저장'}
           </button>
           <Link
-            to="/explorer"
-            className="px-3 py-1.5 text-xs rounded-lg border border-gray-700 text-gray-300 hover:border-gray-500 hover:text-gray-100 transition-colors"
+            to="/explorer?budget=1"
+            className="flex-1 sm:flex-none text-center px-3 py-2 sm:py-1.5 text-xs rounded-lg border border-gray-700 text-gray-300 hover:border-gray-500 hover:text-gray-100 transition-colors"
           >
-            지역탐색 →
+            예산 맞춤 단지 →
           </Link>
         </div>
       </div>
@@ -175,11 +122,12 @@ export default function Calculator() {
             </div>
             <input
               type="number"
+              inputMode="numeric"
               min={0}
               step={1000}
               value={cash}
               onChange={e => setCash(Math.max(0, Number(e.target.value) || 0))}
-              className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-100 focus:outline-none focus:border-blue-500"
+              className="w-full px-3 py-2.5 sm:py-2 bg-gray-800 border border-gray-700 rounded-lg text-base sm:text-sm text-gray-100 focus:outline-none focus:border-blue-500"
             />
             <input
               type="range"
@@ -188,7 +136,7 @@ export default function Calculator() {
               step={1000}
               value={Math.min(150000, cash)}
               onChange={e => setCash(Number(e.target.value))}
-              className="w-full mt-2 accent-blue-500"
+              className="w-full mt-2.5 accent-blue-500"
             />
           </div>
 
@@ -200,11 +148,12 @@ export default function Calculator() {
             </div>
             <input
               type="number"
+              inputMode="numeric"
               min={0}
               step={500}
               value={annualIncome}
               onChange={e => setAnnualIncome(Math.max(0, Number(e.target.value) || 0))}
-              className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-100 focus:outline-none focus:border-blue-500"
+              className="w-full px-3 py-2.5 sm:py-2 bg-gray-800 border border-gray-700 rounded-lg text-base sm:text-sm text-gray-100 focus:outline-none focus:border-blue-500"
             />
             <input
               type="range"
@@ -213,22 +162,23 @@ export default function Calculator() {
               step={500}
               value={Math.min(30000, annualIncome)}
               onChange={e => setAnnualIncome(Number(e.target.value))}
-              className="w-full mt-2 accent-blue-500"
+              className="w-full mt-2.5 accent-blue-500"
             />
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
           {/* 기존 대출 월 상환액 */}
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">기존 월 상환액 (만원)</label>
+            <label className="block text-xs font-medium text-gray-400 mb-1">기존 월 상환 (만)</label>
             <input
               type="number"
+              inputMode="numeric"
               min={0}
               step={10}
               value={existingMonthly}
               onChange={e => setExistingMonthly(Math.max(0, Number(e.target.value) || 0))}
-              className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-100 focus:outline-none focus:border-blue-500"
+              className="w-full px-3 py-2.5 sm:py-2 bg-gray-800 border border-gray-700 rounded-lg text-base sm:text-sm text-gray-100 focus:outline-none focus:border-blue-500"
             />
           </div>
 
@@ -237,12 +187,13 @@ export default function Calculator() {
             <label className="block text-xs font-medium text-gray-400 mb-1">예상 금리 (%)</label>
             <input
               type="number"
+              inputMode="decimal"
               min={1}
               max={10}
               step={0.1}
               value={interestRate}
               onChange={e => setInterestRate(Math.max(0.1, Number(e.target.value) || 3.5))}
-              className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-100 focus:outline-none focus:border-blue-500"
+              className="w-full px-3 py-2.5 sm:py-2 bg-gray-800 border border-gray-700 rounded-lg text-base sm:text-sm text-gray-100 focus:outline-none focus:border-blue-500"
             />
           </div>
 
@@ -252,7 +203,7 @@ export default function Calculator() {
             <select
               value={loanPeriod}
               onChange={e => setLoanPeriod(Number(e.target.value))}
-              className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-100 focus:outline-none focus:border-blue-500"
+              className="w-full px-3 py-2.5 sm:py-2 bg-gray-800 border border-gray-700 rounded-lg text-base sm:text-sm text-gray-100 focus:outline-none focus:border-blue-500"
             >
               <option value={20}>20년</option>
               <option value={30}>30년</option>
@@ -263,12 +214,12 @@ export default function Calculator() {
 
           {/* 주택 보유 여부 */}
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">주택 보유 여부</label>
+            <label className="block text-xs font-medium text-gray-400 mb-1">주택 보유</label>
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 onClick={() => setIsNoHome(true)}
-                className={`py-2 text-xs rounded-lg border transition-colors ${
+                className={`py-2.5 sm:py-2 text-xs rounded-lg border transition-colors ${
                   isNoHome
                     ? 'bg-blue-600/20 border-blue-500 text-blue-400 font-medium'
                     : 'bg-gray-800 border-gray-700 text-gray-400 hover:text-gray-200'
@@ -279,7 +230,7 @@ export default function Calculator() {
               <button
                 type="button"
                 onClick={() => setIsNoHome(false)}
-                className={`py-2 text-xs rounded-lg border transition-colors ${
+                className={`py-2.5 sm:py-2 text-xs rounded-lg border transition-colors ${
                   !isNoHome
                     ? 'bg-blue-600/20 border-blue-500 text-blue-400 font-medium'
                     : 'bg-gray-800 border-gray-700 text-gray-400 hover:text-gray-200'
@@ -292,15 +243,15 @@ export default function Calculator() {
         </div>
 
         {/* 희망 지역 & 부대비용 옵션 */}
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-gray-800">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-gray-400 mr-1">기준 지역:</span>
-            {REGION_RULES.map(r => (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-gray-800">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap">
+            <span className="text-xs text-gray-400 mr-1 flex-shrink-0">기준 지역:</span>
+            {REGION_RULE_LIST.map(r => (
               <button
                 key={r.code}
                 type="button"
                 onClick={() => setRegionCode(r.code)}
-                className={`px-2.5 py-1 text-xs rounded-lg border transition-colors ${
+                className={`flex-shrink-0 px-2.5 py-1.5 sm:py-1 text-xs rounded-lg border transition-colors whitespace-nowrap ${
                   regionCode === r.code
                     ? 'bg-blue-600/20 border-blue-500 text-blue-400 font-medium'
                     : 'bg-gray-800/70 border-gray-700 text-gray-400 hover:text-gray-200'
@@ -316,7 +267,7 @@ export default function Calculator() {
               type="checkbox"
               checked={includeClosingCost}
               onChange={e => setIncludeClosingCost(e.target.checked)}
-              className="rounded border-gray-600 bg-gray-800 text-blue-500"
+              className="w-4 h-4 rounded border-gray-600 bg-gray-800 text-blue-500"
             />
             취득세·중개보수 버퍼(3.5%) 제외
           </label>
@@ -324,7 +275,7 @@ export default function Calculator() {
       </div>
 
       {/* 3단계 시나리오 카드 */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
         {[
           {
             key: 'safe',
@@ -353,7 +304,7 @@ export default function Calculator() {
         ].map(({ key, badge, desc, accent, priceColor, data }) => (
           <div key={key} className={`rounded-xl p-4 border space-y-3 ${accent}`}>
             <div>
-              <p className="text-xs font-semibold text-gray-300">{badge}</p>
+              <p className="text-xs font-semibold text-gray-200">{badge}</p>
               <p className="text-xs text-gray-500 mt-0.5">{desc}</p>
             </div>
             <div>
@@ -388,15 +339,48 @@ export default function Calculator() {
         ))}
       </div>
 
-      {/* 6개 구별 최대 매수 가능가 비교표 */}
+      {/* 6개 구별 최대 매수 가능가 비교 */}
       <div className="card">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <h2 className="text-sm font-semibold text-gray-200">성남·용인 6개 구별 최대 매수 가능가 비교</h2>
-            <p className="text-xs text-gray-500 mt-0.5">DSR 40% 상한 · 현재 입력한 현금과 연소득 기준</p>
-          </div>
+        <div className="mb-3">
+          <h2 className="text-sm font-semibold text-gray-200">성남·용인 6개 구별 최대 매수 가능가 비교</h2>
+          <p className="text-xs text-gray-500 mt-0.5">DSR 40% 상한 · 지역을 선택하면 위 시나리오에 반영됩니다</p>
         </div>
-        <div className="overflow-x-auto">
+
+        {/* 모바일 카드 리스트 */}
+        <div className="space-y-2 md:hidden">
+          {regionComparisons.map(row => {
+            const isSelected = row.rule.code === regionCode
+            return (
+              <button
+                type="button"
+                key={row.rule.code}
+                onClick={() => setRegionCode(row.rule.code)}
+                className={`w-full text-left p-3 rounded-xl border transition-colors ${
+                  isSelected
+                    ? 'bg-blue-900/20 border-blue-600'
+                    : 'bg-gray-800/40 border-gray-800 active:bg-gray-800'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-xs font-semibold text-gray-100">{row.rule.name}</span>
+                    <span className={`px-1.5 py-0.5 rounded border text-[10px] ${REG_BADGE[row.rule.regulationType]}`}>
+                      {row.rule.regulationType}
+                    </span>
+                  </div>
+                  <span className="text-sm font-bold text-blue-400 flex-shrink-0">{fmtPrice(row.maxPrice)}</span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-gray-400">
+                  <span>LTV {row.ltvPct}% · 대출 {fmtPrice(row.maxLoan)}</span>
+                  <span>월 {row.monthlyPayment.toLocaleString()}만 · {row.bindingFactor}</span>
+                </div>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* 데스크톱 테이블 */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-gray-800 text-gray-500">
@@ -425,8 +409,8 @@ export default function Calculator() {
                       {isSelected && <span className="ml-1.5 text-[10px] text-blue-400">● 선택</span>}
                     </td>
                     <td className="py-2.5 px-2 text-center">
-                      <span className={`px-1.5 py-0.5 rounded border text-[11px] ${REG_BADGE[row.rule.reg]}`}>
-                        {row.rule.reg}
+                      <span className={`px-1.5 py-0.5 rounded border text-[11px] ${REG_BADGE[row.rule.regulationType]}`}>
+                        {row.rule.regulationType}
                       </span>
                     </td>
                     <td className="py-2.5 px-2 text-center text-gray-300">{row.ltvPct}%</td>

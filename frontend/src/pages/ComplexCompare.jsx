@@ -115,9 +115,9 @@ function Cell({ children, highlight }) {
 
 function RowLabel({ label, sub }) {
   return (
-    <td className="py-2.5 px-3 text-xs text-gray-500 border-b border-gray-800/60 align-middle whitespace-nowrap">
+    <td className="sticky left-0 z-10 bg-gray-900 py-2.5 px-3 text-xs text-gray-400 border-b border-r border-gray-800/80 align-middle whitespace-nowrap">
       <span className="font-medium">{label}</span>
-      {sub && <span className="block text-gray-700 text-xs">{sub}</span>}
+      {sub && <span className="block text-gray-600 text-[11px]">{sub}</span>}
     </td>
   )
 }
@@ -311,7 +311,7 @@ function countWins(items) {
 export default function ComplexCompare() {
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
-  const { profile } = useProfile()
+  const { profile, openProfileModal } = useProfile()
 
   const [watchlistItems, setWatchlistItems] = useState([])
   const [selected, setSelected] = useState(new Set())
@@ -375,16 +375,16 @@ export default function ComplexCompare() {
   return (
     <div className="space-y-6 max-w-5xl">
       {/* 헤더 */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-start sm:items-center justify-between gap-2 flex-wrap">
         <div>
-          <h1 className="text-xl font-bold text-gray-100">단지 비교</h1>
-          <p className="text-sm text-gray-500 mt-0.5">즐겨찾기 단지 2~3개 나란히 비교</p>
+          <h1 className="text-lg sm:text-xl font-bold text-gray-100">단지 비교</h1>
+          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">즐겨찾기 단지 2~3개 나란히 비교</p>
         </div>
         <div className="flex items-center gap-2">
           {items.length > 0 && (
             <button
               onClick={() => setShowPicker(v => !v)}
-              className="text-xs px-3 py-1.5 rounded-lg border border-gray-700 text-gray-400 hover:border-blue-600 hover:text-blue-400 transition-colors"
+              className="text-xs px-3 py-2 sm:py-1.5 rounded-lg border border-gray-700 text-gray-300 hover:border-blue-600 hover:text-blue-400 transition-colors"
             >
               {showPicker ? '닫기' : '단지 변경'}
             </button>
@@ -392,7 +392,7 @@ export default function ComplexCompare() {
           {selected.size >= 2 && (
             <button
               onClick={applySelection}
-              className="text-xs px-3 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+              className="text-xs px-3 py-2 sm:py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors"
             >
               {selected.size}개 비교하기
             </button>
@@ -424,12 +424,12 @@ export default function ComplexCompare() {
         <>
           {/* 승자 집계 배너 */}
           {wins.length > 0 && (
-            <div className="flex items-center gap-3 px-4 py-2.5 rounded-lg bg-gray-800/60 border border-gray-700">
+            <div className="flex items-center gap-2.5 flex-wrap px-3.5 py-2.5 rounded-lg bg-gray-800/60 border border-gray-700">
               <span className="text-xs text-gray-500 font-medium">항목별 우위:</span>
               {wins.map((w, i) => (
                 <span key={i} className="flex items-center gap-1.5 text-xs">
                   <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: COLORS[i] }} />
-                  <span className="text-gray-400 max-w-[80px] truncate">
+                  <span className="text-gray-300 max-w-[90px] truncate">
                     {items[i].complex_name}
                   </span>
                   <span style={{ color: COLORS[i] }} className="font-semibold">{w}승</span>
@@ -438,11 +438,13 @@ export default function ComplexCompare() {
             </div>
           )}
 
+          <p className="text-[11px] text-gray-500 sm:hidden">← 표를 좌우로 스크롤해 비교하세요 (항목명 고정)</p>
+
           <div className="card overflow-x-auto p-0">
-            <table className="w-full min-w-[500px]">
+            <table className="w-full min-w-[460px]">
               <thead>
                 <tr className="border-b border-gray-700">
-                  <th className="py-3 px-3 text-left text-xs text-gray-600 font-medium w-28" />
+                  <th className="sticky left-0 z-10 bg-gray-900 py-3 px-3 text-left text-xs text-gray-500 font-medium w-28 border-r border-gray-800/80">항목</th>
                   {items.map((item, i) => (
                     <th key={i} className="py-3 px-3 text-center">
                       <div className="flex flex-col items-center gap-0.5">
@@ -711,9 +713,9 @@ export default function ComplexCompare() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="card">
               <p className="text-xs font-semibold text-gray-400 mb-3">가격 추이 (18개월)</p>
-              <div className="flex gap-3 mb-2">
+              <div className="flex gap-3 flex-wrap mb-2">
                 {items.map((item, i) => (
-                  <span key={i} className="flex items-center gap-1 text-xs text-gray-500">
+                  <span key={i} className="flex items-center gap-1 text-xs text-gray-400">
                     <span className="w-3 h-0.5 inline-block" style={{ backgroundColor: COLORS[i] }} />
                     {item.complex_name}
                   </span>
@@ -723,9 +725,9 @@ export default function ComplexCompare() {
             </div>
             <div className="card">
               <p className="text-xs font-semibold text-gray-400 mb-1">종합점수 레이더 비교</p>
-              <div className="flex gap-3 mb-1">
+              <div className="flex gap-3 flex-wrap mb-1">
                 {items.map((item, i) => (
-                  <span key={i} className="flex items-center gap-1 text-xs text-gray-500">
+                  <span key={i} className="flex items-center gap-1 text-xs text-gray-400">
                     <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: COLORS[i] }} />
                     {item.complex_name}
                   </span>
@@ -740,9 +742,18 @@ export default function ComplexCompare() {
             <p className="text-xs font-semibold text-blue-400 mb-2">비교 요약</p>
             <p className="text-xs text-gray-400 leading-relaxed whitespace-pre-line">{summary}</p>
             {!profile.annual_income && (
-              <p className="text-xs text-gray-600 mt-2">
-                ⚠️ 우측 상단 <strong className="text-gray-500">내 정보</strong>를 입력하면 대출 시뮬레이션이 추가됩니다.
-              </p>
+              <div className="flex items-center justify-between gap-2 mt-3 pt-2 border-t border-gray-800">
+                <p className="text-xs text-gray-500">
+                  내 정보를 입력하면 대출 시뮬레이션이 추가됩니다.
+                </p>
+                <button
+                  type="button"
+                  onClick={openProfileModal}
+                  className="flex-shrink-0 px-2.5 py-1 rounded bg-blue-600 text-white text-xs font-medium"
+                >
+                  내 정보 입력
+                </button>
+              </div>
             )}
           </div>
         </>

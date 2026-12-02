@@ -5,23 +5,23 @@ export default function Manual() {
   return (
     <div className="max-w-3xl space-y-8">
       <div>
-        <h1 className="text-xl font-bold text-gray-100">사용 매뉴얼</h1>
-        <p className="text-sm text-gray-500 mt-0.5">SweetHome 부동산 AI 분석 플랫폼 · Phase 7</p>
+        <h1 className="text-lg sm:text-xl font-bold text-gray-100">사용 매뉴얼</h1>
+        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">SweetHome 부동산 AI 분석 플랫폼 · v1.6.0 (모바일/PWA 지원)</p>
       </div>
 
       {/* 빠른 시작 */}
       <Section title="🚀 빠른 시작 (3단계)">
         <ol className="space-y-3">
           <Step n={1} title="내 정보 등록">
-            우측 상단 <Kbd>내 정보</Kbd> 버튼 → 보유 현금, 연소득, 기존 대출 상환액, 무주택 여부 입력.
-            이 정보가 있어야 <b>예산 적합도</b>와 <b>종합 점수</b>의 D항목(예산 15점)이 계산됩니다.
+            상단 <Kbd>내 정보</Kbd> 버튼 → 보유 현금, 연소득, 기존 대출 상환액, 무주택 여부 입력.
+            이 정보가 있어야 <b>예산 적합도</b>, <b>예산 맞춤 단지 필터</b>, <b>종합 점수 D항목(20점)</b>이 계산됩니다.
           </Step>
-          <Step n={2} title="데이터 수집">
-            <b>지역탐색</b> → 시·구·동 선택 → <Kbd>데이터 수집</Kbd> 클릭.
-            국토부 실거래 API에서 해당 동의 거래 데이터를 내려받습니다. 최초 1회 필요.
+          <Step n={2} title="모바일 홈 화면 추가 & 기기 동기화">
+            모바일 브라우저 메뉴에서 <Kbd>홈 화면에 추가</Kbd>를 누르면 앱처럼 풀스크린으로 사용할 수 있습니다.
+            PC와 모바일 간 관심 단지·프로필 이동은 <Kbd>내 정보 → 백업 · 기기 동기화</Kbd> 탭을 이용하세요.
           </Step>
           <Step n={3} title="단지 분석">
-            수집된 아파트 클릭 → 상세 팝업 → 평형 선택 → <Kbd>예측 실행</Kbd> → <Kbd>지금 살까요?</Kbd> 클릭.
+            대시보드 빠른 검색 또는 지역탐색에서 아파트 클릭 → 평형 선택 → <Kbd>AI 시세 예측</Kbd> · <Kbd>지금 살까요?</Kbd> 확인.
           </Step>
         </ol>
       </Section>
@@ -82,7 +82,7 @@ export default function Manual() {
             </Row>
             <Row label="종합 투자 점수">
               평형 선택 → <Kbd>지금 살까요?</Kbd> 클릭. 100점 만점 레이더 차트와 판정 표시.
-              내 정보 등록 시 예산 적합도 15점이 추가 반영됨.
+              내 정보 등록 시 예산 적합도 20점이 추가 반영됨.
             </Row>
             <Row label="즐겨찾기 추가">
               상단 <Kbd>☆ 즐겨찾기</Kbd> 버튼. 목표가·알림 유형을 설정할 수 있는 모달이 뜸.
@@ -190,8 +190,8 @@ export default function Manual() {
             { time: '매주 일요일 02:00', job: 'AI 예측 배치', desc: '즐겨찾기 단지 및 거래 12건+ 단지 예측 갱신' },
             { time: '매주 월요일 08:00', job: '주간 리포트', desc: '텔레그램으로 TOP3 단지·목표가 근접·호재 뉴스 발송' },
           ].map(r => (
-            <div key={r.time} className="flex items-start gap-3 px-4 py-3">
-              <span className="text-xs text-blue-400 font-mono w-36 flex-shrink-0 mt-0.5">{r.time}</span>
+            <div key={r.time} className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3 px-4 py-3">
+              <span className="text-xs text-blue-400 font-mono sm:w-36 flex-shrink-0">{r.time}</span>
               <div>
                 <p className="text-xs font-medium text-gray-200">{r.job}</p>
                 <p className="text-xs text-gray-500 mt-0.5">{r.desc}</p>
@@ -205,7 +205,7 @@ export default function Manual() {
       <Section title="💡 활용 팁">
         <ul className="space-y-2">
           {[
-            '처음 사용 시 내 정보를 먼저 등록하세요. 예산 점수 15점이 추가되고 즐겨찾기 카드에 ✅/⚠️/❌ 뱃지가 표시됩니다.',
+            '처음 사용 시 내 정보를 먼저 등록하세요. 예산 점수 20점이 추가되고 즐겨찾기·탐색 카드에 매수가능 뱃지가 표시됩니다.',
             '데이터가 없는 단지는 지역탐색에서 해당 동의 데이터를 수집해야 합니다. 기간은 12개월 이상 권장합니다.',
             '예측 실행 후 "지금 살까요?" 버튼을 누르면 예측 점수(30점)도 반영된 종합 점수를 확인할 수 있습니다.',
             '텔레그램 알림을 받으려면 .env 파일에 BOT_TOKEN과 CHAT_ID를 설정하고 /telegram/test API로 연결을 확인하세요.',
@@ -260,7 +260,7 @@ export default function Manual() {
         </div>
       </Section>
 
-      <p className="text-xs text-gray-700 pb-6">SweetHome v7 · 개인 사용 목적의 비상업용 도구입니다.</p>
+      <p className="text-xs text-gray-600 pb-6">SweetHome v1.6.0 · 개인 사용 목적의 비상업용 도구입니다.</p>
     </div>
   )
 }
@@ -305,8 +305,8 @@ function PageBlock({ icon, name, path, children }) {
 
 function Row({ label, children }) {
   return (
-    <div className="flex gap-2">
-      <span className="text-xs text-blue-400 font-medium w-24 flex-shrink-0 leading-relaxed">{label}</span>
+    <div className="flex flex-col sm:flex-row gap-0.5 sm:gap-2">
+      <span className="text-xs text-blue-400 font-medium sm:w-24 flex-shrink-0 leading-relaxed">{label}</span>
       <p className="text-xs text-gray-400 leading-relaxed flex-1">{children}</p>
     </div>
   )

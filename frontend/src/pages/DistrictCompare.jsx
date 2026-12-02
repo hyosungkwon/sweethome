@@ -42,7 +42,7 @@ function RegBadge({ type }) {
 
 function SortIcon({ active, dir }) {
   if (!active) return <span className="text-gray-700 ml-0.5">↕</span>
-  return <span className={`ml-0.5 ${dir === 'desc' ? 'text-blue-400' : 'text-blue-400'}`}>{dir === 'desc' ? '↓' : '↑'}</span>
+  return <span className="ml-0.5 text-blue-400">{dir === 'desc' ? '↓' : '↑'}</span>
 }
 
 function HighlightCard({ label, value, sub, color = 'text-gray-100' }) {
@@ -50,25 +50,90 @@ function HighlightCard({ label, value, sub, color = 'text-gray-100' }) {
     <div className="card">
       <p className="text-xs text-gray-500 mb-1">{label}</p>
       <p className={`text-lg font-bold ${color}`}>{value}</p>
-      {sub && <p className="text-xs text-gray-600 mt-0.5 leading-snug">{sub}</p>}
+      {sub && <p className="text-xs text-gray-500 mt-0.5 leading-snug">{sub}</p>}
     </div>
   )
 }
 
 function TopComplexRow({ cplx, i }) {
   return (
-    <div className="flex items-center gap-3 py-1.5 border-b border-gray-800/50 last:border-0">
-      <span className="text-xs text-gray-600 w-4 text-center">{i + 1}</span>
-      <Link
-        to={`/complex/${cplx.complex_id}`}
-        className="flex-1 text-xs text-blue-400 hover:text-blue-300 truncate transition-colors"
-      >
-        {cplx.complex_name}
-      </Link>
-      <span className="text-xs text-gray-500">{cplx.build_year ? `${cplx.build_year}년` : '-'}</span>
-      <span className="text-xs text-gray-400">{fmtPyeong(cplx.avg_price_per_pyeong)}/평</span>
-      <span className="text-xs text-gray-400">{fmt만(cplx.avg_price)}</span>
-      <span className="text-xs text-gray-600">{cplx.tx_count.toLocaleString()}건</span>
+    <div className="flex items-center justify-between gap-2 py-2 border-b border-gray-800/50 last:border-0">
+      <div className="flex items-center gap-2 min-w-0 flex-1">
+        <span className="text-xs text-gray-600 w-4 text-center flex-shrink-0">{i + 1}</span>
+        <div className="min-w-0">
+          <Link
+            to={`/complex/${cplx.complex_id}`}
+            className="block text-xs text-blue-400 hover:text-blue-300 truncate font-medium transition-colors"
+          >
+            {cplx.complex_name}
+          </Link>
+          <p className="text-[11px] text-gray-500">
+            {cplx.build_year ? `${cplx.build_year}년 · ` : ''}{cplx.tx_count.toLocaleString()}건
+          </p>
+        </div>
+      </div>
+      <div className="text-right flex-shrink-0">
+        <p className="text-xs font-semibold text-gray-200">{fmt만(cplx.avg_price)}</p>
+        <p className="text-[11px] text-gray-500">{fmtPyeong(cplx.avg_price_per_pyeong)}/평</p>
+      </div>
+    </div>
+  )
+}
+
+function DistrictMobileCard({ row, expanded, onToggle, topComplexes, loadingTop }) {
+  return (
+    <div className="card p-3.5 space-y-2.5">
+      <button type="button" onClick={onToggle} className="w-full text-left space-y-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-sm font-semibold text-gray-100">{row.district_name}</span>
+              <RegBadge type={row.regulation_type} />
+              <SentimentBadge score={row.news_sentiment_7d} />
+            </div>
+            <p className="text-[11px] text-gray-500 mt-0.5">
+              무주택 LTV {row.ltv_no_home}% · 3개월 거래 {row.deal_count_3m.toLocaleString()}건
+            </p>
+          </div>
+          <div className="text-right flex-shrink-0">
+            <p className="text-sm font-bold text-gray-100">{fmtPyeong(row.avg_price_per_pyeong)}</p>
+            <p className="text-[11px] text-gray-500">평당 평균</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-gray-800/80 text-center">
+          <div>
+            <p className="text-[11px] text-gray-500 mb-0.5">3개월 변동</p>
+            <ChangeBadge pct={row.price_change_3m} />
+          </div>
+          <div>
+            <p className="text-[11px] text-gray-500 mb-0.5">1년 변동</p>
+            <ChangeBadge pct={row.price_change_1y} />
+          </div>
+          <div>
+            <p className="text-[11px] text-gray-500 mb-0.5">거래량 증감</p>
+            <ChangeBadge pct={row.deal_count_change} />
+          </div>
+        </div>
+
+        <p className="text-[11px] text-blue-400 text-right">
+          {expanded ? '상위 단지 접기 ▴' : '거래량 TOP 5 단지 보기 ▾'}
+        </p>
+      </button>
+
+      {expanded && (
+        <div className="pt-2 border-t border-gray-800">
+          {loadingTop ? (
+            <p className="text-xs text-gray-500 py-2">불러오는 중...</p>
+          ) : topComplexes && topComplexes.length > 0 ? (
+            <div>
+              {topComplexes.map((c, i) => <TopComplexRow key={c.complex_id} cplx={c} i={i} />)}
+            </div>
+          ) : (
+            <p className="text-xs text-gray-500 py-2">수집된 단지 데이터가 없습니다.</p>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -122,14 +187,6 @@ function DistrictRow({ row, expanded, onToggle, topComplexes, loadingTop }) {
               <p className="text-xs text-gray-600 py-2">불러오는 중...</p>
             ) : topComplexes && topComplexes.length > 0 ? (
               <div>
-                <div className="flex items-center gap-3 pb-1 border-b border-gray-700 mb-1">
-                  <span className="w-4" />
-                  <span className="flex-1 text-xs text-gray-600">단지명</span>
-                  <span className="text-xs text-gray-600 w-10">건축년</span>
-                  <span className="text-xs text-gray-600 w-20 text-right">평당가</span>
-                  <span className="text-xs text-gray-600 w-16 text-right">평균가</span>
-                  <span className="text-xs text-gray-600 w-10 text-right">거래수</span>
-                </div>
                 {topComplexes.map((c, i) => <TopComplexRow key={c.complex_id} cplx={c} i={i} />)}
               </div>
             ) : (
@@ -144,9 +201,9 @@ function DistrictRow({ row, expanded, onToggle, topComplexes, loadingTop }) {
 
 const SORT_COLS = [
   { key: 'avg_price_per_pyeong', label: '평당가' },
-  { key: 'price_change_3m', label: '3개월 변동' },
-  { key: 'price_change_1y', label: '1년 변동' },
-  { key: 'deal_count_3m', label: '3개월 거래' },
+  { key: 'price_change_3m', label: '3개월' },
+  { key: 'price_change_1y', label: '1년' },
+  { key: 'deal_count_3m', label: '거래량' },
   { key: 'ltv_no_home', label: 'LTV' },
 ]
 
@@ -209,17 +266,17 @@ export default function DistrictCompare() {
     (d.deal_count_3m ?? 0) > (m?.deal_count_3m ?? 0) ? d : m, data[0]) : null
 
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="space-y-5 sm:space-y-6 max-w-5xl">
       {/* 헤더 */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-start sm:items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-bold text-gray-100">구별 비교</h1>
-          <p className="text-sm text-gray-500 mt-0.5">6개 구 실거래 평균가 · 가격 추이 · 규제 현황 비교</p>
+          <h1 className="text-lg sm:text-xl font-bold text-gray-100">구별 비교</h1>
+          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">6개 구 평당가 · 가격 추이 · 규제 현황 비교</p>
         </div>
         <button
           onClick={load}
           disabled={loading}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-gray-700 text-gray-400 hover:border-blue-600 hover:text-blue-400 disabled:opacity-40 transition-colors"
+          className="flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-gray-700 text-gray-300 hover:border-blue-600 hover:text-blue-400 disabled:opacity-40 transition-colors"
         >
           {loading
             ? <svg className="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
@@ -231,7 +288,7 @@ export default function DistrictCompare() {
 
       {/* 하이라이트 카드 */}
       {!loading && data.length > 0 && (
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
           <HighlightCard
             label="최고 평당가"
             value={fmtPyeong(maxPrice?.avg_price_per_pyeong)}
@@ -240,7 +297,7 @@ export default function DistrictCompare() {
           />
           <HighlightCard
             label="3개월 최다 상승"
-            value={maxGain?.price_change_3m != null ? `+${maxGain.price_change_3m}%` : '-'}
+            value={maxGain?.price_change_3m != null ? `${maxGain.price_change_3m > 0 ? '+' : ''}${maxGain.price_change_3m}%` : '-'}
             sub={maxGain?.district_name}
             color="text-red-400"
           />
@@ -253,8 +310,52 @@ export default function DistrictCompare() {
         </div>
       )}
 
-      {/* 메인 테이블 */}
-      <div className="card overflow-hidden">
+      {/* 모바일: 정렬 칩 + 카드 리스트 */}
+      <div className="md:hidden space-y-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+          <span className="text-xs text-gray-500 flex-shrink-0">정렬:</span>
+          {SORT_COLS.map(col => (
+            <button
+              type="button"
+              key={col.key}
+              onClick={() => handleSort(col.key)}
+              className={`flex-shrink-0 px-2.5 py-1.5 rounded-lg text-xs border transition-colors ${
+                sortBy === col.key
+                  ? 'bg-blue-600/20 border-blue-500 text-blue-400 font-medium'
+                  : 'bg-gray-900 border-gray-800 text-gray-400'
+              }`}
+            >
+              {col.label}
+              <SortIcon active={sortBy === col.key} dir={sortDir} />
+            </button>
+          ))}
+        </div>
+
+        {loading ? (
+          <div className="flex justify-center py-12">
+            <svg className="w-6 h-6 animate-spin text-blue-500" fill="none" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+            </svg>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {sorted.map(row => (
+              <DistrictMobileCard
+                key={row.district_code}
+                row={row}
+                expanded={expanded === row.district_code}
+                onToggle={() => handleToggle(row.district_code)}
+                topComplexes={topComplexes[row.district_code]}
+                loadingTop={loadingTop[row.district_code]}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 데스크톱 메인 테이블 */}
+      <div className="hidden md:block card overflow-hidden">
         <div className="flex items-center gap-2 mb-4">
           <h2 className="text-sm font-semibold text-gray-300 flex-1">구별 현황 비교</h2>
           <p className="text-xs text-gray-600">행 클릭 → 상위 단지 보기</p>
@@ -327,7 +428,7 @@ export default function DistrictCompare() {
       {/* 범례 */}
       <div className="card bg-gray-900/30 border-dashed border-gray-800">
         <h3 className="text-xs font-semibold text-gray-500 mb-3">범례</h3>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs text-gray-600">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs text-gray-500">
           <div>
             <p className="text-gray-400 font-medium mb-1">가격 변동</p>
             <p><span className="text-red-400">▲</span> 상승 &nbsp; <span className="text-blue-400">▼</span> 하락</p>
@@ -336,7 +437,7 @@ export default function DistrictCompare() {
             <p className="text-gray-400 font-medium mb-1">규제</p>
             <p><span className="text-red-400">투기과열</span> LTV 50/30%</p>
             <p><span className="text-yellow-400">조정지역</span> LTV 70/50%</p>
-            <p><span className="text-gray-400">일반</span> LTV 80/70%</p>
+            <p><span className="text-gray-400">일반</span> LTV 70~80%</p>
           </div>
           <div>
             <p className="text-gray-400 font-medium mb-1">LTV</p>

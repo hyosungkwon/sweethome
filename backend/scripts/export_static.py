@@ -24,7 +24,7 @@ from sqlalchemy.orm import sessionmaker
 
 from models import CollectLog, Complex, News, Prediction, Region, Transaction, UnitType
 from services.district_stats import PYEONG, get_district_stats, get_complex_ids_for_district
-from services.region_rules import DISTRICT_LIST, REGION_RULES
+from services.region_rules import DISTRICT_LIST, REGION_RULES, SEED_REGIONS
 
 
 def _write_json(path: Path, data) -> int:
@@ -62,7 +62,6 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             })
 
         # 처인구 정식 코드가 DB에 없으면 기본 시드 보충
-        from main import SEED_REGIONS
         next_id = max((r["id"] for r in regions), default=0) + 1
         for sido, sigungu, dong, dong_code in SEED_REGIONS:
             if dong_code not in seen_codes:
@@ -266,14 +265,16 @@ def export_static(db_path: Path, out_dir: Path) -> None:
         total_collected = 0
         for lawd_cd, name in DISTRICT_LIST:
             months_done = (
-                db.query(func.count())
+                db.query(func.count(func.distinct(CollectLog.yyyymm)))
                 .filter(
                     CollectLog.dong_code == lawd_cd,
                     CollectLog.source == "backfill",
                     CollectLog.status == "ok",
+                    CollectLog.yyyymm.isnot(None),
                 )
                 .scalar() or 0
             )
+            months_done = min(months_done, months_expected)
             cids = get_complex_ids_for_district(db, lawd_cd)
             tx_cnt = (
                 db.query(func.count(Transaction.id))
@@ -368,6 +369,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
         )
     finally:
         db.close()
+        engine.dispose()
 
 
 if __name__ == "__main__":

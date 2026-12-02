@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react'
-import { api } from '../api/client'
+import { api, IS_STATIC_MODE } from '../api/client'
 
 // onViewDong(dong | null)       - 단지 조회용 단일 동
-// onSelectionChange(dongs[])    - 수집 대상 다중 동 목록
+// onSelectionChange(dongs[])    - 수집 대상 다중 동 목록 (로컬 API 모드용)
 export default function RegionSelector({ onViewDong, onSelectionChange }) {
   const [cities, setCities] = useState([])
   const [districts, setDistricts] = useState([])
@@ -12,6 +12,7 @@ export default function RegionSelector({ onViewDong, onSelectionChange }) {
   const [selectedDistrict, setSelectedDistrict] = useState('')
   const [checkedCodes, setCheckedCodes] = useState(new Set())
   const [viewCode, setViewCode] = useState('')
+  const [multiMode, setMultiMode] = useState(false)
 
   const [loading, setLoading] = useState({ cities: false, districts: false, dongs: false })
   const [error, setError] = useState(null)
@@ -69,7 +70,6 @@ export default function RegionSelector({ onViewDong, onSelectionChange }) {
     setCheckedCodes(next)
     onSelectionChange(dongs.filter(d => next.has(d.dong_code)))
 
-    // 처음 선택하거나 이미 view 중인 동 해제 시 view 동 업데이트
     if (!viewCode || !next.has(viewCode)) {
       const firstChecked = dongs.find(d => next.has(d.dong_code)) || null
       setViewCode(firstChecked?.dong_code || '')
@@ -78,10 +78,13 @@ export default function RegionSelector({ onViewDong, onSelectionChange }) {
   }
 
   function setView(dong) {
+    if (!IS_STATIC_MODE && multiMode) {
+      toggleDong(dong)
+      return
+    }
     setViewCode(dong.dong_code)
     onViewDong(dong)
-    // 조회 클릭 시 해당 동 자동 체크
-    if (!checkedCodes.has(dong.dong_code)) {
+    if (!IS_STATIC_MODE && !checkedCodes.has(dong.dong_code)) {
       const next = new Set(checkedCodes)
       next.add(dong.dong_code)
       setCheckedCodes(next)
@@ -146,65 +149,90 @@ export default function RegionSelector({ onViewDong, onSelectionChange }) {
       )}
       {!loading.dongs && dongs.length > 0 && (
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <label className="text-xs text-gray-400">
               동 선택
-              {checkedCodes.size > 0 && (
+              {!IS_STATIC_MODE && checkedCodes.size > 0 && (
                 <span className="ml-1.5 text-blue-400 font-medium">{checkedCodes.size}개 선택됨</span>
               )}
             </label>
-            <div className="flex gap-2">
-              {!allSelected ? (
+            {!IS_STATIC_MODE && (
+              <div className="flex items-center gap-2.5">
                 <button
-                  className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
-                  onClick={selectAll}
+                  type="button"
+                  onClick={() => setMultiMode(v => !v)}
+                  className={`text-xs px-2 py-0.5 rounded border transition-colors ${
+                    multiMode
+                      ? 'border-blue-600 bg-blue-900/30 text-blue-400'
+                      : 'border-gray-700 text-gray-400 hover:text-gray-200'
+                  }`}
                 >
-                  전체 선택
+                  {multiMode ? '다중선택 ON' : '수집 다중선택'}
                 </button>
-              ) : (
-                <button
-                  className="text-xs text-gray-500 hover:text-gray-300 transition-colors"
-                  onClick={clearAll}
-                >
-                  전체 해제
-                </button>
-              )}
-            </div>
+                {!allSelected ? (
+                  <button
+                    type="button"
+                    className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
+                    onClick={selectAll}
+                  >
+                    전체 선택
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="text-xs text-gray-500 hover:text-gray-300 transition-colors"
+                    onClick={clearAll}
+                  >
+                    전체 해제
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pr-1">
+          <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto pr-1">
             {dongs.map(dong => {
               const isChecked = checkedCodes.has(dong.dong_code)
               const isView = viewCode === dong.dong_code
               return (
                 <button
+                  type="button"
                   key={dong.dong_code}
                   onClick={() => setView(dong)}
-                  onContextMenu={e => { e.preventDefault(); toggleDong(dong) }}
-                  title="클릭: 단지 조회 / 우클릭: 수집 선택 토글"
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs border transition-colors ${
+                  onContextMenu={e => {
+                    if (IS_STATIC_MODE) return
+                    e.preventDefault()
+                    toggleDong(dong)
+                  }}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs border transition-colors ${
                     isView
-                      ? 'bg-blue-600 border-blue-600 text-white'
-                      : isChecked
+                      ? 'bg-blue-600 border-blue-600 text-white font-medium'
+                      : !IS_STATIC_MODE && isChecked
                         ? 'bg-blue-900/40 border-blue-700 text-blue-300'
-                        : 'bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-500 hover:text-gray-200'
+                        : 'bg-gray-800 border-gray-700 text-gray-300 hover:border-gray-500 hover:text-gray-100'
                   }`}
                 >
-                  <span className={`w-3 h-3 rounded-sm border flex items-center justify-center flex-shrink-0 ${
-                    isChecked ? 'bg-blue-500 border-blue-500' : 'border-gray-600'
-                  }`}>
-                    {isChecked && (
-                      <svg className="w-2.5 h-2.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                      </svg>
-                    )}
-                  </span>
+                  {!IS_STATIC_MODE && (
+                    <span className={`w-3 h-3 rounded-sm border flex items-center justify-center flex-shrink-0 ${
+                      isChecked ? 'bg-blue-500 border-blue-500' : 'border-gray-600'
+                    }`}>
+                      {isChecked && (
+                        <svg className="w-2.5 h-2.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+                        </svg>
+                      )}
+                    </span>
+                  )}
                   {dong.dong}
                 </button>
               )
             })}
           </div>
-          <p className="text-xs text-gray-700">클릭: 단지 조회 / 우클릭: 수집 선택 토글</p>
+          {!IS_STATIC_MODE && (
+            <p className="text-[11px] text-gray-600">
+              동 탭하여 조회 · 여러 동을 한 번에 수집하려면 상단 &quot;수집 다중선택&quot;을 켜세요.
+            </p>
+          )}
         </div>
       )}
     </div>

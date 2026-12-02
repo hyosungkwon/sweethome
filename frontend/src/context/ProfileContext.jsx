@@ -1,6 +1,8 @@
 import { createContext, useContext, useState } from 'react'
 
 const STORAGE_KEY = 'sweethome_profile'
+const WL_STORAGE_KEY = 'sweethome_static_watchlist_v1'
+const PRED_STORAGE_KEY = 'sweethome_static_predictions_v1'
 
 const DEFAULT_PROFILE = {
   cash: 0,
@@ -25,6 +27,7 @@ const ProfileContext = createContext(null)
 
 export function ProfileProvider({ children }) {
   const [profile, setProfile] = useState(loadProfile)
+  const [profileModalOpen, setProfileModalOpen] = useState(false)
 
   function updateProfile(next) {
     const merged = { ...profile, ...next }
@@ -32,8 +35,60 @@ export function ProfileProvider({ children }) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(merged))
   }
 
+  function exportSyncData() {
+    let watchlist = []
+    try {
+      watchlist = JSON.parse(localStorage.getItem(WL_STORAGE_KEY) || '[]')
+    } catch {
+      watchlist = []
+    }
+    return JSON.stringify(
+      {
+        app: 'SweetHome',
+        version: 1,
+        exported_at: new Date().toISOString(),
+        profile,
+        watchlist,
+      },
+      null,
+      2
+    )
+  }
+
+  function importSyncData(rawJson) {
+    const parsed = JSON.parse(rawJson)
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('올바른 JSON 형식이 아닙니다.')
+    }
+    if (parsed.profile && typeof parsed.profile === 'object') {
+      const merged = { ...DEFAULT_PROFILE, ...parsed.profile }
+      setProfile(merged)
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(merged))
+    }
+    if (Array.isArray(parsed.watchlist)) {
+      localStorage.setItem(WL_STORAGE_KEY, JSON.stringify(parsed.watchlist))
+    }
+    if (parsed.predictions && typeof parsed.predictions === 'object') {
+      localStorage.setItem(PRED_STORAGE_KEY, JSON.stringify(parsed.predictions))
+    }
+    return {
+      hasProfile: Boolean(parsed.profile),
+      watchlistCount: Array.isArray(parsed.watchlist) ? parsed.watchlist.length : 0,
+    }
+  }
+
   return (
-    <ProfileContext.Provider value={{ profile, updateProfile }}>
+    <ProfileContext.Provider
+      value={{
+        profile,
+        updateProfile,
+        profileModalOpen,
+        openProfileModal: () => setProfileModalOpen(true),
+        closeProfileModal: () => setProfileModalOpen(false),
+        exportSyncData,
+        importSyncData,
+      }}
+    >
       {children}
     </ProfileContext.Provider>
   )

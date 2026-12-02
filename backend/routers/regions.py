@@ -40,6 +40,68 @@ def get_dongs(district: str, db: Session = Depends(get_db)):
     return [{"dong": r.dong, "dong_code": r.dong_code} for r in regions]
 
 
+@router.get("/complexes/search", response_model=List[ComplexSummary])
+def search_complexes(
+    q: str = "",
+    lawd_cd: str = "",
+    max_price: int | None = None,
+    limit: int = 60,
+    db: Session = Depends(get_db),
+):
+    """성남·용인 전체 단지 검색 및 예산 상한 필터."""
+    query = db.query(Complex)
+    q_clean = (q or "").strip()
+    if q_clean:
+        like_pat = f"%{q_clean}%"
+        query = query.filter(
+            (Complex.name.ilike(like_pat)) | (Complex.address.ilike(like_pat))
+        )
+    if lawd_cd:
+        query = query.filter(Complex.dong_code.like(f"{lawd_cd[:5]}%"))
+
+    complexes = query.all()
+    if not complexes:
+        return []
+
+    cids = [c.id for c in complexes]
+    # 단지별 최근 거래일/가격 & 평형 수 집계
+    unit_counts = dict(
+        db.query(UnitType.complex_id, func.count(UnitType.id))
+        .filter(UnitType.complex_id.in_(cids))
+        .group_by(UnitType.complex_id)
+        .all()
+    )
+
+    result = []
+    for c in complexes:
+        latest = (
+            db.query(Transaction)
+            .filter(Transaction.complex_id == c.id)
+            .order_by(Transaction.deal_date.desc(), Transaction.id.desc())
+            .first()
+        )
+        recent_price = latest.price if latest else None
+        if max_price is not None and (recent_price is None or recent_price > max_price):
+            continue
+        result.append(
+            ComplexSummary(
+                id=c.id,
+                name=c.name,
+                dong_code=c.dong_code,
+                address=c.address,
+                total_units=c.total_units,
+                build_year=c.build_year,
+                builder=c.builder,
+                recent_price=recent_price,
+                recent_date=latest.deal_date if latest else None,
+                unit_type_count=unit_counts.get(c.id, 0),
+            )
+        )
+
+    result.sort(key=lambda x: (x.recent_date or "", x.recent_price or 0), reverse=True)
+    return result[: max(1, min(limit, 200))]
+
+
 @router.get("/complexes/dong/{dong_code}", response_model=List[ComplexSummary])
 def get_complexes_by_dong(dong_code: str, db: Session = Depends(get_db)):
     complexes = (

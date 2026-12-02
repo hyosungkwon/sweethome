@@ -1,0 +1,72 @@
+name: Update Snapshot Data
+
+on:
+  schedule:
+    # 매일 한국시간 오전 07:00 (UTC 22:00) 자동 스냅샷 갱신
+    - cron: "0 22 * * *"
+  workflow_dispatch:
+    inputs:
+      backfill_months:
+        description: "미수집 구(처인구 등) 백필 개월 수"
+        required: false
+        default: "24"
+      recent_months:
+        description: "전 6개 구 최신 재조회 개월 수"
+        required: false
+        default: "2"
+      skip_molit:
+        description: "실거래가 수집 건너뛰기 (true/false)"
+        required: false
+        default: "false"
+      skip_news:
+        description: "RSS 뉴스 수집 건너뛰기 (true/false)"
+        required: false
+        default: "false"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: snapshot-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements-snapshot.txt
+
+      - name: Install lightweight snapshot dependencies
+        run: pip install -r backend/requirements-snapshot.txt
+
+      - name: Hydrate snapshot, collect MOLIT & RSS news, re-export JSON
+        env:
+          MOLIT_API_KEY: ${{ secrets.MOLIT_API_KEY }}
+        run: |
+          ARGS="--db /tmp/sweethome_snapshot.db --out frontend/public/data"
+          ARGS="$ARGS --backfill-months ${{ inputs.backfill_months || '24' }}"
+          ARGS="$ARGS --recent-months ${{ inputs.recent_months || '2' }}"
+          if [ "${{ inputs.skip_molit }}" = "true" ]; then ARGS="$ARGS --skip-molit"; fi
+          if [ "${{ inputs.skip_news }}" = "true" ]; then ARGS="$ARGS --skip-news"; fi
+          python backend/scripts/update_snapshot.py $ARGS
+
+      - name: Commit & push updated snapshot if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add frontend/public/data
+          if git diff --cached --quiet; then
+            echo "변경된 스냅샷 데이터가 없습니다."
+            exit 0
+          fi
+          DATE_KST=$(TZ=Asia/Seoul date +"%Y-%m-%d %H:%M")
+          git commit -m "chore(data): 자동 스냅샷 갱신 (${DATE_KST} KST)"
+          git push origin main

@@ -3,19 +3,35 @@
  * 모든 계산 공식(LTV/DSR, 100점 종합 투자 점수, 기간별 시세 요약)은 백엔드와 동일합니다.
  */
 
+import { REGION_RULES as FRONT_REGION_RULES, DEFAULT_REGION_RULE } from '../constants/regionRules'
+
 const PYEONG = 3.3058
 const WL_STORAGE_KEY = 'sweethome_static_watchlist_v1'
 const PRED_STORAGE_KEY = 'sweethome_static_predictions_v1'
 
-const REGION_RULES = {
-  '41131': { name: '성남시 수정구', short_name: '성남 수정구', sigungu: '수정구', type: '조정', regulation_type: '조정지역', ltv_no_home: 70, ltv_1home: 50 },
-  '41133': { name: '성남시 중원구', short_name: '성남 중원구', sigungu: '중원구', type: '조정', regulation_type: '조정지역', ltv_no_home: 70, ltv_1home: 50 },
-  '41135': { name: '성남시 분당구', short_name: '성남 분당구', sigungu: '분당구', type: '투기과열', regulation_type: '투기과열', ltv_no_home: 50, ltv_1home: 30 },
-  '41461': { name: '용인시 처인구', short_name: '용인 처인구', sigungu: '처인구', type: '일반', regulation_type: '일반', ltv_no_home: 80, ltv_1home: 70 },
-  '41463': { name: '용인시 기흥구', short_name: '용인 기흥구', sigungu: '기흥구', type: '일반', regulation_type: '일반', ltv_no_home: 70, ltv_1home: 60 },
-  '41465': { name: '용인시 수지구', short_name: '용인 수지구', sigungu: '수지구', type: '조정', regulation_type: '조정지역', ltv_no_home: 70, ltv_1home: 50 },
+const REGION_RULES = Object.fromEntries(
+  Object.entries(FRONT_REGION_RULES).map(([code, r]) => [
+    code,
+    {
+      name: r.name,
+      short_name: r.shortFullName,
+      sigungu: r.sigungu,
+      type: r.type,
+      regulation_type: r.regulationType,
+      ltv_no_home: r.ltvNoHome,
+      ltv_1home: r.ltv1Home,
+    },
+  ])
+)
+const DEFAULT_RULE = {
+  name: DEFAULT_REGION_RULE.name,
+  short_name: DEFAULT_REGION_RULE.shortFullName,
+  sigungu: DEFAULT_REGION_RULE.sigungu,
+  type: DEFAULT_REGION_RULE.type,
+  regulation_type: DEFAULT_REGION_RULE.regulationType,
+  ltv_no_home: DEFAULT_REGION_RULE.ltvNoHome,
+  ltv_1home: DEFAULT_REGION_RULE.ltv1Home,
 }
-const DEFAULT_RULE = { name: '기타', short_name: '기타', sigungu: '', type: '일반', regulation_type: '일반', ltv_no_home: 70, ltv_1home: 60 }
 
 const cache = new Map()
 
@@ -378,6 +394,28 @@ export const staticApi = {
     return complexes
       .filter(c => c.dong_code === dongCode)
       .sort((a, b) => (b.recent_price || 0) - (a.recent_price || 0))
+  },
+  async searchComplexes({ q = '', lawd_cd = '', max_price, limit = 60 } = {}) {
+    const complexes = await fetchJson('complexes.json')
+    const query = (q || '').trim().toLowerCase()
+    const lawd = (lawd_cd || '').slice(0, 5)
+    let list = complexes
+    if (query) {
+      list = list.filter(c =>
+        (c.name || '').toLowerCase().includes(query) ||
+        (c.address || '').toLowerCase().includes(query)
+      )
+    }
+    if (lawd) {
+      list = list.filter(c => (c.dong_code || '').startsWith(lawd))
+    }
+    if (max_price != null && max_price > 0) {
+      list = list.filter(c => c.recent_price != null && c.recent_price <= max_price)
+    }
+    return list
+      .slice()
+      .sort((a, b) => (b.tx_count || 0) - (a.tx_count || 0) || (b.recent_price || 0) - (a.recent_price || 0))
+      .slice(0, limit)
   },
   async getComplexDetail(id) {
     const complexes = await fetchJson('complexes.json')

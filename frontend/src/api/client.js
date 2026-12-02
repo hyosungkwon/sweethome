@@ -23,6 +23,14 @@ const httpApi = {
   getDistricts: (city) => request(`/regions/${encodeURIComponent(city)}/districts`),
   getDongs: (district) => request(`/regions/${encodeURIComponent(district)}/dongs`),
   getComplexesByDong: (dongCode) => request(`/complexes/dong/${dongCode}`),
+  searchComplexes: ({ q = '', lawd_cd = '', max_price, limit = 60 } = {}) => {
+    const p = new URLSearchParams()
+    if (q) p.set('q', q)
+    if (lawd_cd) p.set('lawd_cd', lawd_cd)
+    if (max_price != null && max_price > 0) p.set('max_price', max_price)
+    if (limit) p.set('limit', limit)
+    return request(`/complexes/search?${p}`)
+  },
   getComplexDetail: (id) => request(`/complexes/${id}`),
   collectTransactions: (dongCode, months = 12) =>
     request(`/collect/${dongCode}?months=${months}`, { method: 'POST' }),

@@ -1,21 +1,12 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api } from '../api/client'
+import { api, IS_STATIC_MODE } from '../api/client'
 import { useProfile } from '../context/ProfileContext'
 import ComplexDetailModal from '../components/ComplexDetailModal'
-
-function formatPrice(manwon) {
-  if (manwon == null) return '-'
-  if (manwon >= 10000) {
-    const eok = Math.floor(manwon / 10000)
-    const rem = manwon % 10000
-    return rem > 0 ? `${eok}억 ${rem.toLocaleString()}만` : `${eok}억`
-  }
-  return `${manwon.toLocaleString()}만`
-}
+import { formatPrice, getProfileMaxBudget, getRegionRule } from '../constants/regionRules'
 
 // ─── 원형 점수 게이지 ──────────────────────────────────────────────────────────
-function ScoreGauge({ score, size = 72 }) {
+function ScoreGauge({ score, size = 68 }) {
   const r = size / 2 - 8
   const circ = 2 * Math.PI * r
   const fill = circ * Math.min(1, score / 100)
@@ -42,12 +33,118 @@ function ScoreGauge({ score, size = 72 }) {
   )
 }
 
-function StatCard({ label, value, sub, accent }) {
+function StatCard({ label, value, sub, accent, onClick }) {
   return (
-    <div className="card flex-1 min-w-0">
+    <div
+      onClick={onClick}
+      className={`card flex-1 min-w-0 ${onClick ? 'cursor-pointer hover:border-blue-600/60 active:bg-gray-800/70 transition-colors' : ''}`}
+    >
       <p className="text-xs text-gray-500 mb-1">{label}</p>
-      <p className={`text-lg font-bold truncate ${accent || 'text-gray-100'}`}>{value}</p>
-      {sub && <p className="text-xs text-gray-600 mt-0.5 leading-snug">{sub}</p>}
+      <p className={`text-base sm:text-lg font-bold truncate ${accent || 'text-gray-100'}`}>{value}</p>
+      {sub && <p className="text-[11px] sm:text-xs text-gray-500 mt-0.5 leading-snug truncate">{sub}</p>}
+    </div>
+  )
+}
+
+// ─── 전역 빠른 단지 검색 바 ────────────────────────────────────────────────────
+function QuickComplexSearch({ onSelect }) {
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState([])
+  const [searching, setSearching] = useState(false)
+  const [open, setOpen] = useState(false)
+
+  useEffect(() => {
+    const q = query.trim()
+    if (!q) {
+      setResults([])
+      setOpen(false)
+      return
+    }
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      setSearching(true)
+      try {
+        const list = await api.searchComplexes({ q, limit: 8 })
+        if (!cancelled) {
+          setResults(list)
+          setOpen(true)
+        }
+      } catch {
+        if (!cancelled) setResults([])
+      } finally {
+        if (!cancelled) setSearching(false)
+      }
+    }, 180)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [query])
+
+  return (
+    <div className="relative">
+      <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-gray-700 bg-gray-900 focus-within:border-blue-500 transition-colors">
+        <svg className="w-4 h-4 text-gray-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+            d="M21 21l-4.35-4.35M17 11A6 6 0 111 11a6 6 0 0116 0z" />
+        </svg>
+        <input
+          type="search"
+          value={query}
+          onChange={e => setQuery(e.target.value)}
+          onFocus={() => results.length > 0 && setOpen(true)}
+          placeholder="성남·용인 아파트 빠른 검색 (예: 판교, 성복, 래미안)"
+          className="flex-1 bg-transparent text-base sm:text-sm text-gray-100 placeholder-gray-500 outline-none"
+        />
+        {searching && (
+          <svg className="w-4 h-4 animate-spin text-blue-400 flex-shrink-0" fill="none" viewBox="0 0 24 24">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+          </svg>
+        )}
+        {query && !searching && (
+          <button
+            type="button"
+            onClick={() => { setQuery(''); setResults([]); setOpen(false) }}
+            className="text-xs text-gray-400 hover:text-gray-200 px-1.5 py-0.5 rounded bg-gray-800"
+          >
+            ✕
+          </button>
+        )}
+      </div>
+
+      {open && (
+        <div className="absolute z-30 mt-1.5 w-full bg-gray-900 border border-gray-700 rounded-xl shadow-2xl overflow-hidden">
+          {results.length === 0 ? (
+            <p className="px-4 py-3 text-xs text-gray-500">검색 결과가 없습니다.</p>
+          ) : (
+            <ul className="divide-y divide-gray-800 max-h-72 overflow-y-auto">
+              {results.map(c => {
+                const rule = getRegionRule(c.dong_code)
+                return (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false)
+                        onSelect(c.id)
+                      }}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-gray-800 active:bg-gray-800 flex items-center justify-between gap-2 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-gray-100 truncate">{c.name}</p>
+                        <p className="text-xs text-gray-500 truncate">
+                          {rule.shortFullName}{c.build_year ? ` · ${c.build_year}년` : ''}
+                        </p>
+                      </div>
+                      <span className="text-sm font-bold text-blue-400 flex-shrink-0">
+                        {formatPrice(c.recent_price)}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -97,18 +194,18 @@ function ScoreInfoModal({ onClose }) {
   ]
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-sm sm:px-4" onClick={onClose}>
       <div
-        className="bg-gray-900 border border-gray-700 rounded-xl shadow-2xl w-full max-w-lg p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+        className="bg-gray-900 border-t sm:border border-gray-700 rounded-t-2xl sm:rounded-xl shadow-2xl w-full sm:max-w-lg p-5 pb-safe space-y-4 max-h-[90dvh] overflow-y-auto"
         onClick={e => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-gray-100">추천 점수 계산 기준</h2>
-          <button className="text-gray-500 hover:text-gray-300 text-lg leading-none" onClick={onClose}>✕</button>
+          <button className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-200 hover:bg-gray-800" onClick={onClose}>✕</button>
         </div>
 
-        <p className="text-xs text-gray-500 leading-relaxed">
-          총점 = (A + B + C + D) × 신뢰도 보정 · 최대 85점 → 100점 환산 표시
+        <p className="text-xs text-gray-400 leading-relaxed">
+          총점 = (A 35 + B 20 + C 25 + D 20) × 신뢰도 보정 · 100점 만점
         </p>
 
         <div className="space-y-3">
@@ -140,7 +237,7 @@ function ScoreInfoModal({ onClose }) {
           <p className="text-xs font-semibold text-gray-200 mb-2">종합 판정</p>
           <div className="flex justify-between"><span className="text-xs text-green-400">80점 이상</span><span className="text-xs text-gray-300">매수 적극 검토</span></div>
           <div className="flex justify-between"><span className="text-xs text-yellow-400">60~79점</span><span className="text-xs text-gray-300">조건부 검토</span></div>
-          <div className="flex justify-between"><span className="text-xs text-gray-500">60점 미만</span><span className="text-xs text-gray-300">관망 권장</span></div>
+          <div className="flex justify-between"><span className="text-xs text-gray-400">60점 미만</span><span className="text-xs text-gray-300">관망 권장</span></div>
         </div>
       </div>
     </div>
@@ -157,7 +254,7 @@ function TopRecommendCard({ item, rank, onSelect }) {
   const verdictStyle =
     score.total >= 80 ? 'bg-green-900/30 text-green-400' :
     score.total >= 60 ? 'bg-yellow-900/30 text-yellow-400' :
-    'bg-gray-800 text-gray-500'
+    'bg-gray-800 text-gray-400'
 
   const verdictLabel =
     score.total >= 80 ? '✅ 매수 적극 검토' :
@@ -165,13 +262,13 @@ function TopRecommendCard({ item, rank, onSelect }) {
 
   return (
     <div
-      className="card cursor-pointer hover:border-gray-600 transition-all space-y-3"
+      className="card cursor-pointer hover:border-gray-600 active:bg-gray-800/70 transition-all space-y-3"
       onClick={() => onSelect(item.complex_id)}
     >
       <div className="flex items-start gap-3">
         <div className="relative flex-shrink-0">
-          <ScoreGauge score={score.total} size={68} />
-          <span className="absolute -top-1 -left-1 w-5 h-5 rounded-full bg-gray-700 text-xs text-gray-300 flex items-center justify-center font-bold">
+          <ScoreGauge score={score.total} size={64} />
+          <span className="absolute -top-1 -left-1 w-5 h-5 rounded-full bg-gray-700 text-xs text-gray-200 flex items-center justify-center font-bold">
             {rank}
           </span>
         </div>
@@ -185,18 +282,18 @@ function TopRecommendCard({ item, rank, onSelect }) {
           )}
           <div className="flex items-end gap-3 mt-2 flex-wrap">
             <div>
-              <p className="text-xs text-gray-600">현재가</p>
+              <p className="text-[11px] text-gray-500">현재가</p>
               <p className="text-sm font-bold text-blue-400">{formatPrice(item.current_price)}</p>
             </div>
             {item.pred_12m && (
               <div>
-                <p className="text-xs text-gray-600">12개월 예측</p>
+                <p className="text-[11px] text-gray-500">12개월 예측</p>
                 <p className="text-sm font-bold text-orange-400">{formatPrice(item.pred_12m)}</p>
               </div>
             )}
             {pred12pct !== null && (
               <div>
-                <p className="text-xs text-gray-600">예측 등락</p>
+                <p className="text-[11px] text-gray-500">예측 등락</p>
                 <p className={`text-sm font-bold ${parseFloat(pred12pct) >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                   {parseFloat(pred12pct) >= 0 ? '+' : ''}{pred12pct}%
                 </p>
@@ -205,7 +302,7 @@ function TopRecommendCard({ item, rank, onSelect }) {
           </div>
         </div>
       </div>
-      <span className={`inline-block px-2 py-0.5 text-xs rounded-full font-medium ${verdictStyle}`}>
+      <span className={`inline-block px-2.5 py-0.5 text-xs rounded-full font-medium ${verdictStyle}`}>
         {verdictLabel}
       </span>
     </div>
@@ -219,14 +316,14 @@ function WatchlistMiniCard({ item, onSelect }) {
 
   return (
     <div
-      className="card cursor-pointer hover:border-gray-600 transition-colors"
+      className="card cursor-pointer hover:border-gray-600 active:bg-gray-800/70 transition-colors"
       onClick={() => onSelect(item.complex_id)}
     >
       <div className="flex items-start justify-between gap-2 mb-2">
         <div className="min-w-0">
           <p className="text-xs font-semibold text-gray-200 line-clamp-1">{item.complex_name}</p>
           {item.unit_type_label && (
-            <p className="text-xs text-gray-600">{item.unit_type_label}</p>
+            <p className="text-xs text-gray-500">{item.unit_type_label}</p>
           )}
         </div>
         <p className="text-xs font-bold text-blue-400 flex-shrink-0">{formatPrice(item.current_price)}</p>
@@ -234,13 +331,13 @@ function WatchlistMiniCard({ item, onSelect }) {
 
       {pct !== null ? (
         <div>
-          <div className="flex justify-between text-xs text-gray-600 mb-1">
+          <div className="flex justify-between text-xs text-gray-500 mb-1">
             <span>목표가 달성률</span>
             <span className={achieved ? 'text-blue-400 font-bold' : ''}>
               {achieved ? '🎉 달성!' : `${item.achievement_rate.toFixed(0)}%`}
             </span>
           </div>
-          <div className="h-1 bg-gray-800 rounded-full overflow-hidden">
+          <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
             <div
               className={`h-full rounded-full ${achieved ? 'bg-blue-500' : pct >= 80 ? 'bg-green-500' : pct >= 50 ? 'bg-orange-500' : 'bg-red-500'}`}
               style={{ width: `${pct}%` }}
@@ -272,19 +369,19 @@ function NewsHighlightCard({ item }) {
     >
       <div className="flex items-center gap-2 mb-1">
         <span className={`text-xs font-medium ${s.text}`}>{item.sentiment}</span>
-        {item.region && <span className="text-xs text-gray-600">{item.region}</span>}
+        {item.region && <span className="text-xs text-gray-500">{item.region}</span>}
         {item.impact_score != null && (
-          <span className="text-xs text-gray-600">impact {item.impact_score}</span>
+          <span className="text-xs text-gray-500">impact {item.impact_score}</span>
         )}
       </div>
-      <p className="text-xs text-gray-300 line-clamp-2 leading-snug">{item.title}</p>
+      <p className="text-xs text-gray-200 line-clamp-2 leading-snug">{item.title}</p>
     </a>
   )
 }
 
 // ─── 메인 대시보드 ─────────────────────────────────────────────────────────────
 export default function Dashboard() {
-  const { profile } = useProfile()
+  const { profile, openProfileModal } = useProfile()
   const navigate = useNavigate()
 
   const [topItems, setTopItems] = useState([])
@@ -325,6 +422,7 @@ export default function Dashboard() {
   }, [profileParams])
 
   const hasProfile = profile.annual_income > 0
+  const maxBudget = useMemo(() => getProfileMaxBudget(profile), [profile])
   const budgetSuitable = topItems.filter(i => ['ok', 'tight'].includes(i.score?.affordability)).length
 
   return (
@@ -333,12 +431,12 @@ export default function Dashboard() {
         <ComplexDetailModal complexId={selectedComplexId} onClose={() => setSelectedComplexId(null)} />
       )}
 
-      <div className="space-y-6">
+      <div className="space-y-5 sm:space-y-6">
         {/* 헤더 */}
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <h1 className="text-xl font-bold text-gray-100">대시보드</h1>
-            <p className="text-sm text-gray-500 mt-0.5">즐겨찾기 단지 종합 분석 리포트</p>
+            <h1 className="text-lg sm:text-xl font-bold text-gray-100">대시보드</h1>
+            <p className="text-xs sm:text-sm text-gray-500 mt-0.5">성남·용인 내 집 마련 분석 리포트</p>
           </div>
           {loading && (
             <svg className="w-5 h-5 animate-spin text-blue-500" fill="none" viewBox="0 0 24 24">
@@ -348,60 +446,99 @@ export default function Dashboard() {
           )}
         </div>
 
+        {/* 전역 빠른 단지 검색 */}
+        <QuickComplexSearch onSelect={setSelectedComplexId} />
+
+        {/* 프로필 미등록 안내 배너 */}
+        {!hasProfile && (
+          <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-blue-800/60 bg-blue-950/30">
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-semibold text-blue-300">내 현금·연소득을 입력해보세요</p>
+              <p className="text-xs text-gray-400 mt-0.5">예산 상한, 매수 가능 단지 필터, 100점 종합점수가 자동 계산됩니다.</p>
+            </div>
+            <button
+              type="button"
+              onClick={openProfileModal}
+              className="flex-shrink-0 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition-colors"
+            >
+              내 정보 입력
+            </button>
+          </div>
+        )}
+
         {/* 상단 요약 바 */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3">
           <StatCard
             label="보유 현금"
             value={hasProfile ? formatPrice(profile.cash) : '미등록'}
-            sub={hasProfile ? '프로필 기준' : '내 정보 등록 필요'}
-            accent={hasProfile ? 'text-blue-400' : 'text-gray-600'}
+            sub={hasProfile ? '탭하여 수정' : '탭하여 등록'}
+            accent={hasProfile ? 'text-blue-400' : 'text-gray-500'}
+            onClick={openProfileModal}
           />
           <StatCard
             label="관심 단지"
             value={`${watchlist.length}개`}
             sub="즐겨찾기 등록"
+            onClick={() => navigate('/watchlist')}
           />
-          <StatCard
-            label="이달 알림"
-            value={`${alerts.length}건`}
-            sub={`${new Date().getMonth() + 1}월 수신`}
-          />
+          {IS_STATIC_MODE ? (
+            <StatCard
+              label="최대 매수 예산"
+              value={hasProfile && maxBudget > 0 ? formatPrice(maxBudget) : '-'}
+              sub={hasProfile ? '내 예산 단지 보기 →' : '예산계산기 확인'}
+              accent={hasProfile && maxBudget > 0 ? 'text-orange-400' : 'text-gray-500'}
+              onClick={() => navigate(hasProfile ? '/explorer?budget=1' : '/calculator')}
+            />
+          ) : (
+            <StatCard
+              label="이달 알림"
+              value={`${alerts.length}건`}
+              sub={`${new Date().getMonth() + 1}월 수신`}
+              onClick={() => navigate('/alerts')}
+            />
+          )}
           <StatCard
             label="예산 적합"
             value={hasProfile ? `${budgetSuitable}개` : '-'}
-            sub={hasProfile ? '매입 가능 단지' : '프로필 등록 후 확인'}
+            sub={hasProfile ? '관심 중 매입 가능' : '프로필 등록 후 확인'}
             accent={hasProfile && budgetSuitable > 0 ? 'text-green-400' : undefined}
+            onClick={() => navigate(hasProfile ? '/explorer?budget=1' : '/calculator')}
           />
         </div>
 
         {/* 섹션 1: 추천 단지 TOP 5 */}
         <section>
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-gray-300">추천 단지 TOP 5</h2>
+              <h2 className="text-sm font-semibold text-gray-200">추천 단지 TOP 5</h2>
               <button
                 onClick={() => setShowScoreInfo(true)}
-                className="w-4 h-4 rounded-full bg-gray-700 hover:bg-gray-600 text-gray-400 hover:text-gray-200 text-xs flex items-center justify-center transition-colors flex-shrink-0"
+                className="w-5 h-5 rounded-full bg-gray-800 hover:bg-gray-700 text-gray-400 hover:text-gray-200 text-xs flex items-center justify-center transition-colors flex-shrink-0"
                 title="점수 계산 기준 보기"
               >
                 ?
               </button>
             </div>
-            {!hasProfile && (
-              <span className="text-xs text-gray-600">※ 내 정보 등록 시 예산 적합도 반영</span>
+            {hasProfile && (
+              <button
+                onClick={() => navigate('/explorer?budget=1')}
+                className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
+              >
+                내 예산 맞춤 단지 찾기 →
+              </button>
             )}
           </div>
           {showScoreInfo && <ScoreInfoModal onClose={() => setShowScoreInfo(false)} />}
 
           {topItems.length === 0 && !loading ? (
             <div className="card text-center py-8 space-y-2">
-              <p className="text-sm text-gray-500">즐겨찾기 단지가 없습니다.</p>
-              <p className="text-xs text-gray-600">지역탐색에서 단지를 즐겨찾기에 추가하세요.</p>
+              <p className="text-sm text-gray-400">즐겨찾기 단지가 없습니다.</p>
+              <p className="text-xs text-gray-500">지역탐색에서 단지를 즐겨찾기에 추가하세요.</p>
               <button
-                className="mt-2 text-xs text-blue-400 hover:text-blue-300 transition-colors"
+                className="mt-2 px-3 py-1.5 text-xs bg-blue-600/20 border border-blue-700 text-blue-400 rounded-lg hover:bg-blue-600/30 transition-colors"
                 onClick={() => navigate('/explorer')}
               >
-                지역탐색 →
+                지역탐색 가기 →
               </button>
             </div>
           ) : (
@@ -422,7 +559,7 @@ export default function Dashboard() {
         {watchlist.length > 0 && (
           <section>
             <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-semibold text-gray-300">관심 단지 모니터링</h2>
+              <h2 className="text-sm font-semibold text-gray-200">관심 단지 모니터링</h2>
               <button
                 className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
                 onClick={() => navigate('/watchlist')}
@@ -441,7 +578,7 @@ export default function Dashboard() {
         {/* 섹션 3: 뉴스 하이라이트 */}
         <section>
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold text-gray-300">뉴스 하이라이트 (impact 7+)</h2>
+            <h2 className="text-sm font-semibold text-gray-200">뉴스 하이라이트 (impact 7+)</h2>
             <button
               className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
               onClick={() => navigate('/news')}
@@ -451,16 +588,16 @@ export default function Dashboard() {
           </div>
           {news.length === 0 ? (
             <div className="card text-center py-6">
-              <p className="text-sm text-gray-600">impact 7점 이상 뉴스가 없습니다.</p>
+              <p className="text-sm text-gray-500">impact 7점 이상 뉴스가 없습니다.</p>
               <button
                 className="mt-2 text-xs text-blue-400 hover:text-blue-300 transition-colors"
                 onClick={() => navigate('/news')}
               >
-                뉴스 수집하기 →
+                뉴스 보기 →
               </button>
             </div>
           ) : (
-            <div className="card space-y-3">
+            <div className="card space-y-2.5">
               {news.map(item => (
                 <NewsHighlightCard key={item.id} item={item} />
               ))}

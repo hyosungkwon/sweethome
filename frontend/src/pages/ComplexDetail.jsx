@@ -95,7 +95,7 @@ const PAGE_SIZE = 20
 
 // ─── 공유 콘텐츠 컴포넌트 (페이지 & 모달 공용) ────────────────────────────────
 
-export function ComplexDetailContent({ complexId, onClose }) {
+export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
   const { profile } = useProfile()
   const [complex, setComplex] = useState(null)
   const [selectedUnitTypeId, setSelectedUnitTypeId] = useState(null)
@@ -239,7 +239,7 @@ export function ComplexDetailContent({ complexId, onClose }) {
   if (!complex) return null
 
   return (
-    <div className="space-y-5 p-6">
+    <div className="space-y-4 sm:space-y-5 pb-8 sm:pb-6">
       {showWatchlistModal && (
         <WatchlistModal
           complex={complex}
@@ -248,21 +248,21 @@ export function ComplexDetailContent({ complexId, onClose }) {
         />
       )}
 
-      {/* 헤더 */}
-      <div>
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold text-gray-100 leading-tight">{complex.name}</h1>
+      {/* 헤더 (모달에서는 모바일 스크롤 시 상단 고정) */}
+      <div className={`${isModal ? 'sticky top-0 z-20 bg-gray-950/95 sm:bg-gray-900/95 backdrop-blur-md border-b border-gray-800 px-4 py-3 sm:px-6 sm:py-4' : 'px-0 pt-0 pb-2'}`}>
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-lg sm:text-xl font-bold text-gray-100 leading-tight break-keep">{complex.name}</h1>
             {complex.address && (
-              <p className="text-sm text-gray-500 mt-0.5 truncate">{complex.address}</p>
+              <p className="text-xs sm:text-sm text-gray-500 mt-0.5 truncate">{complex.address}</p>
             )}
           </div>
-          <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="flex items-center gap-1.5 flex-shrink-0">
             <button
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition-all ${
                 watchlistSaved
                   ? 'bg-yellow-600/20 border border-yellow-600 text-yellow-400'
-                  : 'bg-gray-800 border border-gray-700 text-gray-400 hover:border-yellow-600 hover:text-yellow-400'
+                  : 'bg-gray-800 border border-gray-700 text-gray-300 hover:border-yellow-600 hover:text-yellow-400'
               }`}
               onClick={() => setShowWatchlistModal(true)}
             >
@@ -270,12 +270,13 @@ export function ComplexDetailContent({ complexId, onClose }) {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8}
                   d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
               </svg>
-              {watchlistSaved ? '즐겨찾기됨' : '즐겨찾기'}
+              {watchlistSaved ? '저장됨' : '관심'}
             </button>
             <button
-              className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 hover:text-gray-200 hover:bg-gray-800 transition-colors"
+              className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-200 hover:bg-gray-800 transition-colors"
               onClick={onClose}
               title="닫기 (Esc)"
+              aria-label="닫기"
             >
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -285,8 +286,9 @@ export function ComplexDetailContent({ complexId, onClose }) {
         </div>
       </div>
 
+      <div className={`${isModal ? 'px-4 sm:px-6' : ''} space-y-4 sm:space-y-5`}>
       {/* 기본 정보 */}
-      <div className="card grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="card grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
         <InfoItem label="준공연도" value={complex.build_year ? `${complex.build_year}년` : '-'} />
         <InfoItem label="세대수" value={complex.total_units ? `${complex.total_units.toLocaleString()}세대` : '-'} />
         <InfoItem label="시공사" value={complex.builder || '-'} />
@@ -295,55 +297,58 @@ export function ComplexDetailContent({ complexId, onClose }) {
 
       {/* 평형 탭 + 예측 실행 */}
       {complex.unit_types.length > 0 && (
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              selectedUnitTypeId === null
-                ? 'bg-blue-600 text-white'
-                : 'bg-gray-800 text-gray-400 hover:bg-gray-700 hover:text-gray-200'
-            }`}
-            onClick={() => setSelectedUnitTypeId(null)}
-          >
-            전체
-          </button>
-          {[...complex.unit_types]
-            .sort((a, b) => (a.exclusive_area ?? 0) - (b.exclusive_area ?? 0))
-            .map(ut => (
-              <button
-                key={ut.id}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                  selectedUnitTypeId === ut.id
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-800 text-gray-400 hover:bg-gray-700 hover:text-gray-200'
-                }`}
-                onClick={() => setSelectedUnitTypeId(ut.id)}
-              >
-                {ut.area_type ?? '-'}
-                <span className="ml-1 opacity-60">({ut.exclusive_area?.toFixed(0)}㎡)</span>
-              </button>
-            ))}
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap sm:overflow-visible">
+            <button
+              className={`flex-shrink-0 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                selectedUnitTypeId === null
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-gray-800 text-gray-400 hover:bg-gray-700 hover:text-gray-200'
+              }`}
+              onClick={() => setSelectedUnitTypeId(null)}
+            >
+              전체
+            </button>
+            {[...complex.unit_types]
+              .sort((a, b) => (a.exclusive_area ?? 0) - (b.exclusive_area ?? 0))
+              .map(ut => (
+                <button
+                  key={ut.id}
+                  className={`flex-shrink-0 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                    selectedUnitTypeId === ut.id
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-gray-800 text-gray-400 hover:bg-gray-700 hover:text-gray-200'
+                  }`}
+                  onClick={() => setSelectedUnitTypeId(ut.id)}
+                >
+                  {ut.area_type ?? '-'}
+                  <span className="ml-1 opacity-70">({ut.exclusive_area?.toFixed(0)}㎡)</span>
+                </button>
+              ))}
+          </div>
+
           {selectedUnitTypeId && (
-            <div className="ml-auto flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <button
                 onClick={handleRunPrediction}
                 disabled={predRunning}
-                className="flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-gray-700 text-gray-500 hover:border-orange-600 hover:text-orange-400 disabled:opacity-40 transition-colors bg-gray-800"
+                className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs rounded-lg border border-orange-800/70 text-orange-300 hover:border-orange-500 disabled:opacity-40 transition-colors bg-orange-950/30"
               >
                 {predRunning ? (
-                  <svg className="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24">
+                  <svg className="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
                   </svg>
                 ) : '📈'}
-                {predRunning ? '예측 중...' : '예측 실행'}
+                {predRunning ? '예측 중...' : 'AI 시세 예측'}
               </button>
               <button
                 onClick={handleLoadScore}
                 disabled={scoreLoading}
-                className="flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-gray-700 text-gray-500 hover:border-blue-600 hover:text-blue-400 disabled:opacity-40 transition-colors bg-gray-800"
+                className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs rounded-lg border border-blue-800/70 text-blue-300 hover:border-blue-500 disabled:opacity-40 transition-colors bg-blue-950/30"
               >
                 {scoreLoading ? (
-                  <svg className="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24">
+                  <svg className="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
                   </svg>
@@ -420,7 +425,7 @@ export function ComplexDetailContent({ complexId, onClose }) {
           </ResponsiveContainer>
         )}
         {prices.length > 0 && (
-          <div className="flex items-center gap-4 mt-3 text-xs text-gray-500">
+          <div className="flex items-center gap-3 sm:gap-4 flex-wrap mt-3 text-xs text-gray-500">
             <span className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
               전고점 {formatPrice(maxPrice)}
@@ -497,6 +502,7 @@ export function ComplexDetailContent({ complexId, onClose }) {
       <div className="card">
         <h2 className="text-sm font-semibold text-gray-300 mb-3">관련 뉴스</h2>
         <RelatedNews complexId={complexId} />
+      </div>
       </div>
     </div>
   )
@@ -673,7 +679,7 @@ function PredictionSection({ prediction, predRunning, onRun, currentPrice }) {
       )}
 
       {/* 3개월 / 6개월 / 12개월 */}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
         {[
           { label: '3개월 후', mid: prediction.pred_3m, low: prediction.pred_3m_low, high: prediction.pred_3m_high },
           { label: '6개월 후', mid: prediction.pred_6m, low: prediction.pred_6m_low, high: prediction.pred_6m_high },
@@ -755,7 +761,7 @@ function ScoreCard({ score, onReload, loading }) {
       </div>
 
       {/* 점수 + 레이더 */}
-      <div className="flex items-center gap-6 flex-wrap">
+      <div className="flex flex-col sm:flex-row items-center gap-5 sm:gap-6">
         <div className="flex flex-col items-center gap-2">
           <ScoreGaugeLarge score={score.total} />
           <span className={`px-3 py-1 text-xs rounded-full font-medium border ${verdictColor}`}>
@@ -763,9 +769,9 @@ function ScoreCard({ score, onReload, loading }) {
           </span>
         </div>
 
-        <div className="flex-1 min-w-[200px]">
+        <div className="w-full sm:flex-1 min-w-[200px]">
           <ResponsiveContainer width="100%" height={180}>
-            <RadarChart data={radarData} outerRadius={65}>
+            <RadarChart data={radarData} outerRadius={62}>
               <PolarGrid stroke="#374151" />
               <PolarAngleAxis dataKey="axis" tick={{ fill: '#9ca3af', fontSize: 11 }} />
               <Radar
@@ -780,7 +786,7 @@ function ScoreCard({ score, onReload, loading }) {
         </div>
 
         {/* 항목별 점수 */}
-        <div className="space-y-2 min-w-[140px]">
+        <div className="w-full sm:w-auto space-y-2 sm:min-w-[140px]">
           {[
             { label: '가격 예측', value: score.prediction_score, max: 35 },
             { label: '호재 뉴스', value: score.news_score, max: 20 },

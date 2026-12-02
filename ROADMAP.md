@@ -44,10 +44,15 @@
 2. **프론트엔드 듀얼 모드 (`staticClient.js` + `client.js`)** — 로컬 실행 시 FastAPI 백엔드, GitHub Pages 배포 시 정적 JSON + `localStorage` + 클라이언트 실시간 계산으로 서버 없이 전 기능 동작
 3. **GitHub Actions 자동 배포 (`.github/workflows/deploy.yml`)** — `main` 푸시 시 자동 빌드 및 `https://hyosungkwon.github.io/sweethome/` 배포
 
+### ✅ Phase 11 — 모바일 반응형 전면 개편 · PWA · 자동 스냅샷 갱신 (`v1.6.0`, 완료)
+1. **모바일 반응형 앱 셸 & 전 페이지 최적화** — 모바일 하단 고정 탭바(5개) + 상단 콤팩트 헤더 + 더보기 바텀시트 + 풀스크린 단지 상세 시트, 구별비교/예산계산/알림이력/수집현황 모바일 카드 뷰, 단지비교 첫 열 sticky 고정, 전 모달 스크롤/터치 타깃/iOS 확대 방지 정비
+2. **프론트엔드 도메인 규칙 단일화 & 버그 수정** — `frontend/src/constants/regionRules.js` 단일화(`Watchlist.jsx` 처인구/수지구 LTV 뒤바뀜 수정), `Simulator.jsx` 정수 억 입력 버그 수정, 구버전 85점 문구·개인 경로 제거
+3. **PWA · 전역 검색 · 예산 맞춤 필터 · 백업 동기화** — `manifest.webmanifest`/`icon-192,512.png`/`sw.js` 추가, `GET /api/complexes/search` 및 대시보드·지역탐색 전역 단지 검색 + "내 예산 이내만 보기" 필터, `ProfileModal` JSON 내보내기/복원(PC↔모바일 동기화)
+4. **자동 스냅샷 갱신 워크플로우** — `backend/scripts/update_snapshot.py`(JSON 복원 → 용인 처인구 포함 6개 구 자동 백필/증분 수집 → RSS 뉴스 → 재익스포트) 및 `.github/workflows/update-snapshot.yml` 일간 스케줄 + GitHub Pages 연쇄 배포
+
 ---
 
-## 4. 향후 확장 아이디어 (Phase 11+)
-- GitHub Actions 일간 스케줄(`cron`)로 `MOLIT_API_KEY` GitHub Secret을 사용해 정적 스냅샷 자동 갱신
-- 용인 처인구(`41461`) 24개월 백필 데이터 수집 반영
+## 4. 향후 확장 아이디어 (Phase 12+)
+- GitHub Repository Secret에 `MOLIT_API_KEY` 등록 후 `Update Snapshot Data` 수동 실행으로 용인 처인구(`41461`) 24개월 백필 및 최신 월 실거래가 즉시 반영
 - 단지 상세 지하철/학군 도보거리(`walk_to_subway`, `walk_to_school`) 공공 API 연동
 - 수도권(서울·수원·화성 등) 대상 지역 확장

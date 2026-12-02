@@ -18,15 +18,15 @@ export default function ComplexDetailModal({ complexId, onClose }) {
   if (!complexId) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center">
+    <div className="fixed inset-0 z-50 flex items-stretch sm:items-start justify-center">
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+        className="hidden sm:block absolute inset-0 bg-black/70 backdrop-blur-sm"
         onClick={onClose}
       />
-      {/* Panel */}
-      <div className="relative z-10 w-full max-w-3xl mx-4 mt-12 mb-8 max-h-[calc(100vh-5rem)] overflow-y-auto rounded-xl bg-gray-900 border border-gray-700 shadow-2xl">
-        <ComplexDetailContent complexId={complexId} onClose={onClose} />
+      {/* Panel: 모바일 풀스크린 / 데스크톱 중앙 모달 */}
+      <div className="relative z-10 w-full h-full sm:h-auto sm:max-w-3xl sm:mx-4 sm:mt-10 sm:mb-8 sm:max-h-[calc(100dvh-5rem)] overflow-y-auto sm:rounded-xl bg-gray-950 sm:bg-gray-900 sm:border sm:border-gray-700 shadow-2xl">
+        <ComplexDetailContent complexId={complexId} onClose={onClose} isModal />
       </div>
     </div>
   )

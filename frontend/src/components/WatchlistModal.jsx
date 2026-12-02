@@ -72,11 +72,13 @@ export default function WatchlistModal({ complex, onClose, onSaved }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4"
       onClick={e => e.target === e.currentTarget && onClose()}
     >
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-      <div className="relative w-full max-w-md bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl p-6">
+      <div className="absolute inset-0 bg-black/65 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative z-10 w-full sm:max-w-md bg-gray-900 border-t sm:border border-gray-700 rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[90dvh] overflow-y-auto p-5 sm:p-6 pb-safe">
+        <div className="w-10 h-1 bg-gray-700 rounded-full mx-auto sm:hidden -mt-1 mb-3" />
+
         {/* 헤더 */}
         <div className="flex items-start justify-between mb-5">
           <div>
@@ -84,8 +86,9 @@ export default function WatchlistModal({ complex, onClose, onSaved }) {
             <p className="text-xs text-gray-500 mt-0.5">{complex.name}</p>
           </div>
           <button
-            className="text-gray-500 hover:text-gray-200 transition-colors p-1"
+            className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-200 hover:bg-gray-800 transition-colors"
             onClick={onClose}
+            aria-label="닫기"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -103,7 +106,7 @@ export default function WatchlistModal({ complex, onClose, onSaved }) {
                   <button
                     key={ut.id}
                     type="button"
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                    className={`px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition-colors ${
                       unitTypeId === ut.id
                         ? 'bg-blue-600 text-white'
                         : 'bg-gray-800 text-gray-400 hover:bg-gray-700'
@@ -122,10 +125,11 @@ export default function WatchlistModal({ complex, onClose, onSaved }) {
           <div>
             <label className="block text-xs text-gray-400 mb-1.5">
               목표가
-              <span className="ml-1 text-gray-600">(억 단위: 9.5 = 9억5천만 / 만 단위: 95000)</span>
+              <span className="ml-1 text-gray-500">(억: 9.5 / 만원: 95000)</span>
             </label>
             <input
               type="number"
+              inputMode="decimal"
               step="any"
               className="select-field"
               placeholder="예: 9.5 또는 95000"
@@ -152,7 +156,7 @@ export default function WatchlistModal({ complex, onClose, onSaved }) {
                 >
                   <input
                     type="checkbox"
-                    className="mt-0.5 accent-blue-500"
+                    className="mt-0.5 w-4 h-4 accent-blue-500"
                     checked={alertTypes.includes(opt.key)}
                     onChange={() => toggleAlertType(opt.key)}
                   />
