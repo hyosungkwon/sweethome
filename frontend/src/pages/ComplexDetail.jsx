@@ -99,6 +99,7 @@ const PAGE_SIZE = 20
 export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
   const { profile } = useProfile()
   const [complex, setComplex] = useState(null)
+  const [complexProfile, setComplexProfile] = useState(null)
   const [selectedUnitTypeId, setSelectedUnitTypeId] = useState(null)
   const [period, setPeriod] = useState('1y')
   const [includeDirect, setIncludeDirect] = useState(false)
@@ -126,6 +127,9 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
       .then(setComplex)
       .catch(e => setError(e.message))
       .finally(() => setLoadingComplex(false))
+    api.getComplexProfiles()
+      .then(all => setComplexProfile(all?.[String(complexId)] || null))
+      .catch(() => setComplexProfile(null))
   }, [complexId])
 
   useEffect(() => {
@@ -328,12 +332,47 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
       </div>
 
       <div className={`${isModal ? 'px-4 sm:px-6' : ''} space-y-4 sm:space-y-5`}>
-      {/* 기본 정보 */}
-      <div className="card grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-        <InfoItem label="준공연도" value={complex.build_year ? `${complex.build_year}년` : '-'} />
-        <InfoItem label="세대수" value={complex.total_units ? `${complex.total_units.toLocaleString()}세대` : '-'} />
-        <InfoItem label="시공사" value={complex.builder || '-'} />
-        <InfoItem label="평형 종류" value={`${complex.unit_types.length}종`} />
+      {/* 기본 정보 + 단지 메타 태그 (B-5) */}
+      <div className="card space-y-3">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+          <InfoItem label="준공연도" value={complexProfile?.move_in || (complex.build_year ? `${complex.build_year}년` : '-')} />
+          <InfoItem label="세대수" value={(complex.total_units || complexProfile?.units) ? `${(complex.total_units || complexProfile.units).toLocaleString()}세대` : '미등록'} />
+          <InfoItem label="시공사 / 형태" value={complex.builder || complexProfile?.shape || '-'} />
+          <InfoItem label="평형 종류" value={`${complex.unit_types.length}종`} />
+        </div>
+        {complexProfile ? (
+          <div className="pt-2.5 border-t border-gray-800 space-y-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap text-xs">
+              {complexProfile.station && (
+                <span className="px-2 py-0.5 rounded bg-blue-900/30 border border-blue-800 text-blue-300">
+                  🚇 {complexProfile.station}{complexProfile.walk_min != null ? ` 도보 ${complexProfile.walk_min}분` : ''}
+                </span>
+              )}
+              {complexProfile.lines?.length > 0 && (
+                <span className="px-2 py-0.5 rounded bg-gray-800 border border-gray-700 text-gray-300">
+                  {complexProfile.lines.join(' · ')}
+                </span>
+              )}
+              {complexProfile.school && (
+                <span className="px-2 py-0.5 rounded bg-emerald-900/30 border border-emerald-800 text-emerald-300">
+                  🏫 {complexProfile.school}
+                </span>
+              )}
+              {complexProfile.parking && (
+                <span className="px-2 py-0.5 rounded bg-gray-800 border border-gray-700 text-gray-300">
+                  🚗 {complexProfile.parking}
+                </span>
+              )}
+            </div>
+            {complexProfile.note && (
+              <p className="text-[11px] text-gray-500">{complexProfile.note}</p>
+            )}
+          </div>
+        ) : (
+          <p className="text-[11px] text-gray-600 pt-1 border-t border-gray-800/60">
+            역세권·학군·주차 메타 미등록 (기흥역세권 6단지 우선 큐레이션 완료)
+          </p>
+        )}
       </div>
 
       {/* 평형 탭 + 예측 실행 */}

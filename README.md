@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.10.0)
+## 주요 기능 (v1.11.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -135,6 +135,10 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.11.0** (Phase 12-3 / B-5 단지 메타 보강 · B-4 내 조건 맞춤 필터 URL DSL):
+  - **기흥역세권 6단지 메타 큐레이션 (`complex_profiles.json`, `ComplexDetail.jsx`, `ComplexCard.jsx`)**: 더퍼스트푸르지오·센트럴푸르지오·파크푸르지오·롯데캐슬레이시티·더샵·힐스테이트기흥 6개 단지의 역 도보시간·노선·세대수·입주월·배정 초등학교·주차대수(출처 표기, 미확인 `null`) 및 상세/카드 태그 표시
+  - **내 조건 맞춤 필터 (`Explorer.jsx`, `Dashboard.jsx`)**: URL 쿼리 DSL(`?lawd=&area=&priceMax=&ltv=auto&discountMin=&builtAfter=&walkMax=&jeonseMin=&sort=`) 양방향 동기화, 구별 LTV·한도캡·스트레스DSR 반영 최대 매수가 칩, 조건 배지·URL 공유·localStorage 조건 저장 및 대시보드 "내 조건 저장됨" 바로가기 카드
 
 - **v1.10.0** (Phase 12-3 / B-1 — 전세가율 & 갭(매매−전세) 동시 분석):
   - **전월세 실거래 수집·모델 (`models.py::Rent`, `molit_rent.py`, `scripts/collect_rent.py`, `update_snapshot.py`)**: 국토부 `RTMSDataSvcAptRent` 페이지네이션 수집기 및 `update_snapshot.py --rent-months` 연동, `rent_<lawd>.json` 스냅샷 익스포트

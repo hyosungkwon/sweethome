@@ -4,6 +4,7 @@ import { api, IS_STATIC_MODE } from '../api/client'
 import { useProfile } from '../context/ProfileContext'
 import ComplexDetailModal from '../components/ComplexDetailModal'
 import { formatPrice, getProfileMaxBudget, getRegionRule, NEWS_HIGHLIGHT_MIN_IMPACT, REGION_RULE_LIST } from '../constants/regionRules'
+import { SAVED_FILTER_KEY } from './Explorer'
 
 // ─── 원형 점수 게이지 ──────────────────────────────────────────────────────────
 function ScoreGauge({ score, size = 68 }) {
@@ -440,6 +441,13 @@ export default function Dashboard() {
   const hasProfile = profile.annual_income > 0
   const maxBudget = useMemo(() => getProfileMaxBudget(profile), [profile])
   const budgetSuitable = topItems.filter(i => ['ok', 'tight'].includes(i.score?.affordability)).length
+  const savedFilter = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem(SAVED_FILTER_KEY) || 'null')
+    } catch {
+      return null
+    }
+  }, [])
 
   return (
     <>
@@ -494,6 +502,23 @@ export default function Dashboard() {
 
         {/* 전역 빠른 단지 검색 */}
         <QuickComplexSearch onSelect={setSelectedComplexId} />
+
+        {/* 저장된 내 조건 맞춤 필터 카드 (B-4) */}
+        {savedFilter && (
+          <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-indigo-800/60 bg-indigo-950/20">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-indigo-300">🔖 내 조건 저장됨 ({savedFilter.savedAt})</p>
+              <p className="text-xs text-gray-400 truncate mt-0.5">{savedFilter.summary}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate(`/explorer${savedFilter.query ? `?${savedFilter.query}` : ''}`)}
+              className="flex-shrink-0 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium rounded-lg transition-colors"
+            >
+              바로 보기 →
+            </button>
+          </div>
+        )}
 
         {/* 프로필 미등록 안내 배너 */}
         {!hasProfile && (

@@ -6,6 +6,17 @@ export const IS_STATIC_MODE =
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8001/api'
 
+let _profilesPromise = null
+function fetchComplexProfiles() {
+  if (!_profilesPromise) {
+    const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '')
+    _profilesPromise = fetch(`${base}/data/complex_profiles.json`)
+      .then(r => (r.ok ? r.json() : {}))
+      .catch(() => ({}))
+  }
+  return _profilesPromise
+}
+
 async function request(path, options = {}) {
   const res = await fetch(`${BASE_URL}${path}`, {
     headers: { 'Content-Type': 'application/json' },
@@ -32,6 +43,7 @@ const httpApi = {
     return request(`/complexes/search?${p}`)
   },
   getComplexDetail: (id) => request(`/complexes/${id}`),
+  getComplexProfiles: () => fetchComplexProfiles(),
   collectTransactions: (dongCode, months = 12) =>
     request(`/collect/${dongCode}?months=${months}`, { method: 'POST' }),
   getPrices: (complexId, { unitTypeId, period, includeDirect = false } = {}) => {

@@ -7,18 +7,39 @@ import { api, IS_STATIC_MODE } from '../api/client'
 import { useProfile } from '../context/ProfileContext'
 import {
   REGION_RULE_LIST,
+  calcBudgetForRule,
   formatPrice,
   getAffordability,
   getProfileMaxBudget,
+  getRegionRule,
 } from '../constants/regionRules'
 
+export const SAVED_FILTER_KEY = 'sweethome_saved_filter_v1'
+
 const PERIOD_OPTIONS = [
-  { label: '3개월',  months: 3 },
-  { label: '6개월',  months: 6 },
-  { label: '1년',    months: 12 },
-  { label: '2년',    months: 24 },
-  { label: '3년',    months: 36 },
+  { label: '3개월', months: 3 },
+  { label: '6개월', months: 6 },
+  { label: '1년', months: 12 },
+  { label: '2년', months: 24 },
+  { label: '3년', months: 36 },
 ]
+
+const AREA_PRESETS = [
+  { key: '', label: '전체 평형' },
+  { key: '50-65', label: '59㎡대' },
+  { key: '70-80', label: '74㎡대' },
+  { key: '80-90', label: '84㎡대' },
+  { key: '90-140', label: '100㎡+' },
+]
+
+function parseAreaRange(areaStr) {
+  if (!areaStr) return null
+  const [minS, maxS] = String(areaStr).split('-')
+  const min = parseFloat(minS)
+  const max = parseFloat(maxS)
+  if (isNaN(min) && isNaN(max)) return null
+  return { min: isNaN(min) ? 0 : min, max: isNaN(max) ? 9999 : max }
+}
 
 function Spinner({ size = 'md' }) {
   const cls = size === 'sm' ? 'w-4 h-4' : size === 'lg' ? 'w-8 h-8' : 'w-5 h-5'
@@ -35,16 +56,29 @@ export default function Explorer() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { profile, openProfileModal } = useProfile()
 
-  const initialBudgetOnly = searchParams.get('budget') === '1'
-  const [mode, setMode] = useState(initialBudgetOnly ? 'search' : 'region') // 'search' | 'region'
+  const hasInitialQuery = [
+    'budget', 'lawd', 'area', 'priceMax', 'ltv', 'discountMin', 'builtAfter', 'walkMax', 'jeonseMin', 'q', 'sort',
+  ].some(k => searchParams.has(k))
 
-  // 전역 검색 & 예산 필터 상태
-  const [globalQuery, setGlobalQuery] = useState('')
-  const [districtFilter, setDistrictFilter] = useState('')
-  const [budgetOnly, setBudgetOnly] = useState(initialBudgetOnly)
-  const [sortBy, setSortBy] = useState('price_desc') // 'price_desc' | 'price_asc' | 'year_desc'
+  const [mode, setMode] = useState(hasInitialQuery ? 'search' : 'region')
+
+  // B-4 URL 쿼리 DSL 상태
+  const [globalQuery, setGlobalQuery] = useState(searchParams.get('q') || '')
+  const [districtFilter, setDistrictFilter] = useState(searchParams.get('lawd') || '')
+  const [areaFilter, setAreaFilter] = useState(searchParams.get('area') || '')
+  const [priceMax, setPriceMax] = useState(searchParams.get('priceMax') || '')
+  const [budgetOnly, setBudgetOnly] = useState(searchParams.get('budget') === '1' || searchParams.get('ltv') === 'auto')
+  const [discountMin, setDiscountMin] = useState(searchParams.get('discountMin') || '')
+  const [builtAfter, setBuiltAfter] = useState(searchParams.get('builtAfter') || '')
+  const [walkMax, setWalkMax] = useState(searchParams.get('walkMax') || '')
+  const [jeonseMin, setJeonseMin] = useState(searchParams.get('jeonseMin') || '')
+  const [sortBy, setSortBy] = useState(searchParams.get('sort') || 'price_desc')
+
+  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false)
+  const [savedToast, setSavedToast] = useState('')
   const [globalResults, setGlobalResults] = useState([])
   const [loadingGlobal, setLoadingGlobal] = useState(false)
+  const [complexProfiles, setComplexProfiles] = useState({})
 
   // 동 단위 지역 탐색 상태
   const [viewDong, setViewDong] = useState(null)
@@ -60,9 +94,52 @@ export default function Explorer() {
   const [selectedComplexId, setSelectedComplexId] = useState(null)
 
   const hasProfile = profile.annual_income > 0
-  const maxBudget = useMemo(() => getProfileMaxBudget(profile), [profile])
+  const maxBudgetAll = useMemo(() => getProfileMaxBudget(profile), [profile])
 
-  // 전역 검색/예산 필터 자동 로드
+  // 선택된 구(또는 전체) 기준 프로필 최대 매수가 (A-3 LTV·한도캡·스트레스DSR 반영)
+  const districtMaxBudget = useMemo(() => {
+    if (!hasProfile) return 0
+    if (!districtFilter) return maxBudgetAll
+    const rule = getRegionRule(districtFilter)
+    return calcBudgetForRule({
+      cash: profile.cash || 0,
+      annualIncome: profile.annual_income,
+      existingMonthly: profile.existing_monthly || 0,
+      isNoHome: profile.is_no_home ?? true,
+      interestRate: profile.interest_rate || 3.5,
+      loanPeriod: profile.loan_period || 30,
+      rule,
+      dsrCap: 0.40,
+      includeClosingCost: true,
+    }).maxPrice
+  }, [hasProfile, districtFilter, maxBudgetAll, profile])
+
+  // B-5 단지 메타 프로필 로드
+  useEffect(() => {
+    api.getComplexProfiles().then(setComplexProfiles).catch(() => {})
+  }, [])
+
+  // URL 쿼리 동기화 (search 모드일 때 새로고침·공유 재현 가능)
+  useEffect(() => {
+    if (mode !== 'search') return
+    const next = new URLSearchParams()
+    if (globalQuery.trim()) next.set('q', globalQuery.trim())
+    if (districtFilter) next.set('lawd', districtFilter)
+    if (areaFilter) next.set('area', areaFilter)
+    if (priceMax) next.set('priceMax', priceMax)
+    if (budgetOnly) next.set('ltv', 'auto')
+    if (discountMin) next.set('discountMin', discountMin)
+    if (builtAfter) next.set('builtAfter', builtAfter)
+    if (walkMax) next.set('walkMax', walkMax)
+    if (jeonseMin) next.set('jeonseMin', jeonseMin)
+    if (sortBy && sortBy !== 'price_desc') next.set('sort', sortBy)
+    setSearchParams(next, { replace: true })
+  }, [
+    mode, globalQuery, districtFilter, areaFilter, priceMax,
+    budgetOnly, discountMin, builtAfter, walkMax, jeonseMin, sortBy, setSearchParams,
+  ])
+
+  // 전역 검색 로드 (클라이언트 측 고급 필터를 위해 충분히 큰 limit 사용)
   useEffect(() => {
     if (mode !== 'search') return
     let cancelled = false
@@ -73,8 +150,7 @@ export default function Explorer() {
         const list = await api.searchComplexes({
           q: globalQuery.trim(),
           lawd_cd: districtFilter,
-          max_price: budgetOnly && hasProfile && maxBudget > 0 ? maxBudget : undefined,
-          limit: 120,
+          limit: 1200,
         })
         if (!cancelled) setGlobalResults(list)
       } catch (e) {
@@ -82,9 +158,9 @@ export default function Explorer() {
       } finally {
         if (!cancelled) setLoadingGlobal(false)
       }
-    }, 180)
+    }, 150)
     return () => { cancelled = true; clearTimeout(timer) }
-  }, [mode, globalQuery, districtFilter, budgetOnly, hasProfile, maxBudget])
+  }, [mode, globalQuery, districtFilter])
 
   async function loadComplexes(dong) {
     if (!dong) { setDongComplexes([]); return }
@@ -135,6 +211,70 @@ export default function Explorer() {
     if (viewDong) loadComplexes(viewDong)
   }
 
+  // 활성 조건 배지 목록
+  const activeBadges = useMemo(() => {
+    const arr = []
+    if (districtFilter) {
+      arr.push({ key: 'lawd', label: getRegionRule(districtFilter).shortFullName, clear: () => setDistrictFilter('') })
+    }
+    if (areaFilter) {
+      const preset = AREA_PRESETS.find(a => a.key === areaFilter)
+      arr.push({ key: 'area', label: `면적 ${preset ? preset.label : `${areaFilter}㎡`}`, clear: () => setAreaFilter('') })
+    }
+    if (priceMax) {
+      arr.push({ key: 'priceMax', label: `최대 ${formatPrice(Number(priceMax))}`, clear: () => setPriceMax('') })
+    }
+    if (budgetOnly) {
+      arr.push({ key: 'ltv', label: `LTV·예산 자동${districtMaxBudget > 0 ? ` (${formatPrice(districtMaxBudget)})` : ''}`, clear: () => setBudgetOnly(false) })
+    }
+    if (discountMin) {
+      arr.push({ key: 'discountMin', label: `할인 ${discountMin}%+`, clear: () => setDiscountMin('') })
+    }
+    if (builtAfter) {
+      arr.push({ key: 'builtAfter', label: `${builtAfter}년 이후`, clear: () => setBuiltAfter('') })
+    }
+    if (walkMax) {
+      arr.push({ key: 'walkMax', label: `역 도보 ${walkMax}분 이내`, clear: () => setWalkMax('') })
+    }
+    if (jeonseMin) {
+      arr.push({ key: 'jeonseMin', label: `전세가율 ${jeonseMin}%+`, clear: () => setJeonseMin('') })
+    }
+    return arr
+  }, [districtFilter, areaFilter, priceMax, budgetOnly, districtMaxBudget, discountMin, builtAfter, walkMax, jeonseMin])
+
+  function resetAllFilters() {
+    setGlobalQuery('')
+    setDistrictFilter('')
+    setAreaFilter('')
+    setPriceMax('')
+    setBudgetOnly(false)
+    setDiscountMin('')
+    setBuiltAfter('')
+    setWalkMax('')
+    setJeonseMin('')
+    setSortBy('price_desc')
+  }
+
+  function handleSaveFilter() {
+    const qs = searchParams.toString()
+    const summary = activeBadges.map(b => b.label).join(' · ') || '전체 검색'
+    localStorage.setItem(SAVED_FILTER_KEY, JSON.stringify({
+      query: qs,
+      summary,
+      savedAt: new Date().toISOString().slice(0, 10),
+    }))
+    setSavedToast('내 조건이 저장되었습니다 (대시보드에서 바로 열기 가능)')
+    setTimeout(() => setSavedToast(''), 2500)
+  }
+
+  function handleCopyLink() {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(window.location.href).catch(() => {})
+      setSavedToast('필터 URL이 복사되었습니다')
+      setTimeout(() => setSavedToast(''), 2000)
+    }
+  }
+
   // 결과 필터링 + 정렬
   const displayedComplexes = useMemo(() => {
     let list = mode === 'search' ? globalResults : dongComplexes
@@ -142,18 +282,59 @@ export default function Explorer() {
       const q = dongQuery.trim().toLowerCase()
       list = list.filter(c => (c.name || '').toLowerCase().includes(q))
     }
+
+    const areaRange = parseAreaRange(areaFilter)
+    const pMaxNum = priceMax ? Number(priceMax) : null
+    const discMinNum = discountMin ? Number(discountMin) : null
+    const builtNum = builtAfter ? Number(builtAfter) : null
+    const walkNum = walkMax ? Number(walkMax) : null
+    const jeonseNum = jeonseMin ? Number(jeonseMin) : null
+
+    if (areaRange) {
+      list = list.filter(c =>
+        (c.unit_types || []).some(u => {
+          const ea = Number(u.exclusive_area || 0)
+          return ea >= areaRange.min && ea <= areaRange.max
+        })
+      )
+    }
+    if (pMaxNum && pMaxNum > 0) {
+      list = list.filter(c => c.recent_price != null && c.recent_price <= pMaxNum)
+    }
     if (budgetOnly && hasProfile) {
       list = list.filter(c => {
         const aff = getAffordability(c.recent_price, c.dong_code, profile)
         return aff === 'ok' || aff === 'tight'
       })
     }
+    if (discMinNum != null && !isNaN(discMinNum)) {
+      list = list.filter(c => c.discount_pct != null && c.discount_pct >= discMinNum)
+    }
+    if (builtNum && !isNaN(builtNum)) {
+      list = list.filter(c => c.build_year != null && c.build_year >= builtNum)
+    }
+    if (walkNum && !isNaN(walkNum)) {
+      list = list.filter(c => {
+        const meta = complexProfiles?.[String(c.id)]
+        return meta?.walk_min != null && meta.walk_min <= walkNum
+      })
+    }
+    if (jeonseNum != null && !isNaN(jeonseNum)) {
+      list = list.filter(c => c.jeonse_ratio != null && c.jeonse_ratio >= jeonseNum)
+    }
+
     const sorted = [...list]
-    if (sortBy === 'price_desc') sorted.sort((a, b) => (b.recent_price || 0) - (a.recent_price || 0))
+    if (sortBy === 'discount') sorted.sort((a, b) => (b.discount_pct ?? -999) - (a.discount_pct ?? -999))
+    else if (sortBy === 'price_desc') sorted.sort((a, b) => (b.recent_price || 0) - (a.recent_price || 0))
     else if (sortBy === 'price_asc') sorted.sort((a, b) => (a.recent_price || Infinity) - (b.recent_price || Infinity))
     else if (sortBy === 'year_desc') sorted.sort((a, b) => (b.build_year || 0) - (a.build_year || 0))
+    else if (sortBy === 'jeonse_desc') sorted.sort((a, b) => (b.jeonse_ratio ?? -1) - (a.jeonse_ratio ?? -1))
     return sorted
-  }, [mode, globalResults, dongComplexes, dongQuery, budgetOnly, hasProfile, profile, sortBy])
+  }, [
+    mode, globalResults, dongComplexes, dongQuery,
+    areaFilter, priceMax, budgetOnly, hasProfile, profile,
+    discountMin, builtAfter, walkMax, jeonseMin, complexProfiles, sortBy,
+  ])
 
   const isCollecting = collectState && !collectState.done
   const loading = mode === 'search' ? loadingGlobal : loadingDong
@@ -163,14 +344,8 @@ export default function Explorer() {
       openProfileModal()
       return
     }
-    const next = !budgetOnly
-    setBudgetOnly(next)
-    if (next) {
-      setMode('search')
-      setSearchParams({ budget: '1' })
-    } else {
-      setSearchParams({})
-    }
+    setMode('search')
+    setBudgetOnly(v => !v)
   }
 
   return (
@@ -185,7 +360,7 @@ export default function Explorer() {
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div>
             <h1 className="text-lg sm:text-xl font-bold text-gray-100">지역 탐색</h1>
-            <p className="text-xs sm:text-sm text-gray-500 mt-0.5">성남시 · 용인시 아파트 실거래가 조회</p>
+            <p className="text-xs sm:text-sm text-gray-500 mt-0.5">성남시 · 용인시 아파트 실거래가 및 내 조건 맞춤 필터</p>
           </div>
           {/* 탐색 모드 스위처 */}
           <div className="grid grid-cols-2 gap-1 p-1 bg-gray-900 border border-gray-800 rounded-xl w-full sm:w-auto">
@@ -196,7 +371,7 @@ export default function Explorer() {
                 mode === 'search' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-gray-200'
               }`}
             >
-              🔍 전체 검색 · 예산필터
+              🔍 전체 검색 · 조건필터
             </button>
             <button
               type="button"
@@ -210,7 +385,7 @@ export default function Explorer() {
           </div>
         </div>
 
-        {/* 모드 1: 전역 검색 + 구 필터 + 예산 필터 */}
+        {/* 모드 1: 전역 검색 + B-4 내 조건 맞춤 필터 */}
         {mode === 'search' && (
           <div className="card space-y-3">
             <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-700 bg-gray-800 focus-within:border-blue-500 transition-colors">
@@ -222,7 +397,7 @@ export default function Explorer() {
                 type="search"
                 value={globalQuery}
                 onChange={e => setGlobalQuery(e.target.value)}
-                placeholder="단지명 또는 도로명 검색 (예: 래미안, 판교, 동천)"
+                placeholder="단지명 또는 도로명 검색 (예: 기흥역, 래미안, 판교)"
                 className="flex-1 bg-transparent text-base sm:text-sm text-gray-100 placeholder-gray-500 outline-none"
               />
               {globalQuery && (
@@ -260,27 +435,41 @@ export default function Explorer() {
                       : 'bg-gray-800 border-gray-700 text-gray-400 hover:text-gray-200'
                   }`}
                 >
-                  {r.shortFullName}
+                  {r.shortFullName} ({profile.is_no_home ?? true ? r.ltvNoHome : r.ltv1Home}%)
                 </button>
               ))}
             </div>
 
-            {/* 예산 필터 토글 */}
+            {/* 핵심 액션 바: 지금 살 수 있는 최대가 + 상세 조건 + 정렬 */}
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-800 flex-wrap">
-              <button
-                type="button"
-                onClick={handleBudgetToggle}
-                className={`flex items-center gap-2 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                  budgetOnly && hasProfile
-                    ? 'bg-green-900/30 border-green-600 text-green-400'
-                    : 'bg-gray-800 border-gray-700 text-gray-300 hover:border-gray-500'
-                }`}
-              >
-                <span>{budgetOnly && hasProfile ? '✅' : '💰'}</span>
-                {hasProfile
-                  ? `내 예산 이내만 보기 (최대 ${formatPrice(maxBudget)})`
-                  : '내 정보 등록 후 예산 맞춤 필터 켜기'}
-              </button>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleBudgetToggle}
+                  className={`flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                    budgetOnly && hasProfile
+                      ? 'bg-green-900/30 border-green-600 text-green-400'
+                      : 'bg-gray-800 border-gray-700 text-gray-300 hover:border-gray-500'
+                  }`}
+                >
+                  <span>{budgetOnly && hasProfile ? '✅' : '💰'}</span>
+                  {hasProfile
+                    ? `${districtFilter ? getRegionRule(districtFilter).shortName : '내'} 최대가 ${formatPrice(districtMaxBudget)}`
+                    : '내 정보 등록 후 예산 필터'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFilterDrawerOpen(v => !v)}
+                  className={`flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                    filterDrawerOpen || activeBadges.length > 0
+                      ? 'bg-blue-900/30 border-blue-600 text-blue-300'
+                      : 'bg-gray-800 border-gray-700 text-gray-300 hover:border-gray-500'
+                  }`}
+                >
+                  ⚙️ 상세 조건 {activeBadges.length > 0 ? `(${activeBadges.length})` : ''}
+                </button>
+              </div>
 
               <select
                 value={sortBy}
@@ -289,9 +478,147 @@ export default function Explorer() {
               >
                 <option value="price_desc">최근 거래가 높은순</option>
                 <option value="price_asc">최근 거래가 낮은순</option>
+                <option value="discount">🔥 할인율 높은순 (급매)</option>
                 <option value="year_desc">신축순 (준공연도)</option>
+                <option value="jeonse_desc">전세가율 높은순</option>
               </select>
             </div>
+
+            {/* 상세 조건 필터 패널 (면적·최대가·할인율·준공연도·역도보·전세가율) */}
+            {filterDrawerOpen && (
+              <div className="pt-3 border-t border-gray-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label className="block text-gray-400 mb-1">전용면적</label>
+                  <div className="flex flex-wrap gap-1">
+                    {AREA_PRESETS.map(a => (
+                      <button
+                        type="button"
+                        key={a.key}
+                        onClick={() => setAreaFilter(a.key)}
+                        className={`px-2 py-1 rounded border ${
+                          areaFilter === a.key
+                            ? 'bg-blue-600/30 border-blue-500 text-blue-300'
+                            : 'bg-gray-800 border-gray-700 text-gray-400'
+                        }`}
+                      >
+                        {a.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-gray-400 mb-1">최대 매매가 (만원 · 예: 95000 = 9.5억)</label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    step={5000}
+                    min={0}
+                    placeholder="예: 95000"
+                    value={priceMax}
+                    onChange={e => setPriceMax(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-gray-100 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-gray-400 mb-1">직전 3M 대비 최소 할인율 (%)</label>
+                  <select
+                    value={discountMin}
+                    onChange={e => setDiscountMin(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-gray-200"
+                  >
+                    <option value="">제한 없음</option>
+                    <option value="2">2% 이상 저렴</option>
+                    <option value="3">3% 이상 저렴</option>
+                    <option value="5">5% 이상 🔥급매만</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-gray-400 mb-1">준공연도 (이후)</label>
+                  <select
+                    value={builtAfter}
+                    onChange={e => setBuiltAfter(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-gray-200"
+                  >
+                    <option value="">전체</option>
+                    <option value="2005">2005년 이후</option>
+                    <option value="2010">2010년 이후</option>
+                    <option value="2015">2015년 이후</option>
+                    <option value="2020">2020년 이후 (신축)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-gray-400 mb-1">역 도보 시간 (메타 등록 단지)</label>
+                  <select
+                    value={walkMax}
+                    onChange={e => setWalkMax(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-gray-200"
+                  >
+                    <option value="">제한 없음</option>
+                    <option value="5">도보 5분 이내</option>
+                    <option value="10">도보 10분 이내</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-gray-400 mb-1">최소 전세가율 (% · 전세 수집 시)</label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={100}
+                    placeholder="예: 60"
+                    value={jeonseMin}
+                    onChange={e => setJeonseMin(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-gray-100 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* 활성 조건 배지 + 저장/공유/초기화 */}
+            {activeBadges.length > 0 && (
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-800/80 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {activeBadges.map(b => (
+                    <span
+                      key={b.key}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded-full bg-blue-900/30 border border-blue-700/70 text-blue-300"
+                    >
+                      {b.label}
+                      <button type="button" onClick={b.clear} className="hover:text-white ml-0.5">×</button>
+                    </span>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={handleSaveFilter}
+                    className="px-2.5 py-1 rounded-md bg-blue-600/20 border border-blue-700 text-blue-300 hover:bg-blue-600/30"
+                  >
+                    조건 저장
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyLink}
+                    className="px-2.5 py-1 rounded-md bg-gray-800 border border-gray-700 text-gray-300 hover:text-white"
+                  >
+                    URL 복사
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetAllFilters}
+                    className="px-2 py-1 text-gray-500 hover:text-gray-300"
+                  >
+                    초기화
+                  </button>
+                </div>
+              </div>
+            )}
+            {savedToast && <p className="text-xs text-green-400">{savedToast}</p>}
           </div>
         )}
 
@@ -305,7 +632,6 @@ export default function Explorer() {
               />
             </div>
 
-            {/* 로컬 API 전용 수집 컨트롤 (정적 데모에서는 숨김) */}
             {!IS_STATIC_MODE && selectedDongs.length > 0 && (
               <div className="card space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -339,13 +665,7 @@ export default function Explorer() {
                         {collectState.currentDong} 수집 중... ({collectState.progress}/{collectState.total})
                       </>
                     ) : (
-                      <>
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                            d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                        </svg>
-                        {selectedDongs.length}개 동 수집
-                      </>
+                      `${selectedDongs.length}개 동 수집`
                     )}
                   </button>
                 </div>
@@ -362,24 +682,7 @@ export default function Explorer() {
                       <div className="mt-2 space-y-1">
                         <p className="text-xs text-green-400 font-medium">
                           수집 완료 — 총 {collectState.totalCollected}건 신규 추가
-                          {collectState.totalCollected === 0 && ' (이미 수집된 데이터이거나 해당 기간 거래 없음)'}
                         </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {collectState.results.map((r, i) => (
-                            <span
-                              key={i}
-                              className={`px-2 py-0.5 text-xs rounded border ${
-                                r.error
-                                  ? 'bg-red-900/30 border-red-800 text-red-400'
-                                  : r.collected > 0
-                                    ? 'bg-green-900/30 border-green-800 text-green-400'
-                                    : 'bg-gray-800 border-gray-700 text-gray-500'
-                              }`}
-                            >
-                              {r.dong} {r.error ? '오류' : `${r.collected}건`}
-                            </span>
-                          ))}
-                        </div>
                       </div>
                     )}
                   </div>
@@ -387,14 +690,9 @@ export default function Explorer() {
               </div>
             )}
 
-            {/* 동 내 필터/정렬 */}
             {!loadingDong && dongComplexes.length > 0 && (
               <div className="flex flex-col sm:flex-row gap-2">
                 <div className="flex-1 flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-700 bg-gray-900">
-                  <svg className="w-4 h-4 text-gray-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                      d="M21 21l-4.35-4.35M17 11A6 6 0 111 11a6 6 0 0116 0z" />
-                  </svg>
                   <input
                     type="search"
                     value={dongQuery}
@@ -424,6 +722,7 @@ export default function Explorer() {
                   >
                     <option value="price_desc">고가순</option>
                     <option value="price_asc">저가순</option>
+                    <option value="discount">할인율순</option>
                     <option value="year_desc">신축순</option>
                   </select>
                 </div>
@@ -438,7 +737,6 @@ export default function Explorer() {
           </div>
         )}
 
-        {/* 로딩 */}
         {loading && (
           <div className="flex items-center justify-center py-14">
             <Spinner size="lg" />
@@ -446,12 +744,11 @@ export default function Explorer() {
           </div>
         )}
 
-        {/* 지역 모드 빈 상태 */}
         {!loading && mode === 'region' && !viewDong && (
           <div className="card text-center py-10 space-y-2">
             <p className="text-sm text-gray-400">위에서 시 · 구 · 동을 선택해 단지를 조회하세요.</p>
             <p className="text-xs text-gray-500">
-              또는 상단 <strong className="text-blue-400">전체 검색 · 예산필터</strong> 탭에서 바로 검색할 수 있습니다.
+              또는 상단 <strong className="text-blue-400">전체 검색 · 조건필터</strong> 탭에서 바로 검색할 수 있습니다.
             </p>
           </div>
         )}
@@ -461,44 +758,44 @@ export default function Explorer() {
             <p className="text-gray-400 text-sm">{viewDong.dong}의 실거래 데이터가 아직 없습니다.</p>
             <p className="text-gray-500 text-xs mt-1">
               {IS_STATIC_MODE
-                ? '스냅샷에 거래 이력이 없는 지역입니다. 다른 동을 선택해 보세요.'
+                ? '스냅샷에 거래 이력이 없는 지역입니다. 매일 07:00 자동 갱신됩니다.'
                 : '위에서 기간을 선택 후 "수집" 버튼을 눌러 실거래가를 가져오세요.'}
             </p>
           </div>
         )}
 
-        {/* 결과 카운트 + 카드 그리드 */}
         {!loading && (mode === 'search' || (mode === 'region' && dongComplexes.length > 0)) && (
           <>
             <div className="flex items-center justify-between text-xs sm:text-sm text-gray-400">
               <span>
                 {mode === 'region' && viewDong ? `${viewDong.dong} · ` : ''}
                 <strong className="text-blue-400">{displayedComplexes.length}개</strong> 단지
-                {budgetOnly && hasProfile ? ' (예산 매수가능/빠듯 기준)' : ''}
+                {activeBadges.length > 0 ? ` (조건 ${activeBadges.length}개 적용)` : ''}
               </span>
             </div>
 
             {displayedComplexes.length === 0 ? (
               <div className="card flex flex-col items-center justify-center py-12 text-center">
                 <p className="text-gray-400 text-sm">조건에 맞는 단지가 없습니다.</p>
-                {budgetOnly && (
+                {activeBadges.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setBudgetOnly(false)}
+                    onClick={resetAllFilters}
                     className="mt-2 text-xs text-blue-400 hover:underline"
                   >
-                    예산 필터 해제하기
+                    전체 조건 초기화
                   </button>
                 )}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                {displayedComplexes.map(c => (
+                {displayedComplexes.slice(0, 120).map(c => (
                   <ComplexCard
                     key={c.id}
                     complex={c}
                     onSelect={setSelectedComplexId}
                     showRegion={mode === 'search'}
+                    profileMeta={complexProfiles?.[String(c.id)] || null}
                   />
                 ))}
               </div>

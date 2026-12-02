@@ -401,6 +401,9 @@ export const staticApi = {
       recent_transactions: txs.slice(0, 50),
     }
   },
+  async getComplexProfiles() {
+    return fetchJson('complex_profiles.json').catch(() => ({}))
+  },
   async collectTransactions() {
     return {
       dong_code: '',

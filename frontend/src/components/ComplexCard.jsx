@@ -14,7 +14,7 @@ const DISCOUNT_BADGE = {
   신고가: { label: '신고가',  cls: 'bg-purple-900/30 border-purple-700 text-purple-300' },
 }
 
-export default function ComplexCard({ complex, onSelect, showRegion = false }) {
+export default function ComplexCard({ complex, onSelect, showRegion = false, profileMeta = null }) {
   const navigate = useNavigate()
   const { profile } = useProfile()
 
@@ -83,7 +83,12 @@ export default function ComplexCard({ complex, onSelect, showRegion = false }) {
       <div className="flex items-center justify-between text-xs text-gray-500 pt-2 border-t border-gray-800/70 gap-2">
         <span>{complex.recent_date || '거래일 없음'}</span>
         <span className="flex items-center gap-2 flex-shrink-0">
-          {complex.total_units ? <span>{complex.total_units.toLocaleString()}세대</span> : null}
+          {profileMeta?.station && profileMeta?.walk_min != null ? (
+            <span className="text-blue-400/90">{profileMeta.station} {profileMeta.walk_min}분</span>
+          ) : null}
+          {(complex.total_units || profileMeta?.units) ? (
+            <span>{(complex.total_units || profileMeta.units).toLocaleString()}세대</span>
+          ) : null}
           {complex.unit_type_count > 0 ? <span>평형 {complex.unit_type_count}종</span> : null}
         </span>
       </div>
