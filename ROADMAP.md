@@ -52,7 +52,11 @@
 
 ---
 
-## 4. 향후 확장 아이디어 (Phase 12+)
-- GitHub Repository Secret에 `MOLIT_API_KEY` 등록 후 `Update Snapshot Data` 수동 실행으로 용인 처인구(`41461`) 24개월 백필 및 최신 월 실거래가 즉시 반영
-- 단지 상세 지하철/학군 도보거리(`walk_to_subway`, `walk_to_school`) 공공 API 연동
-- 수도권(서울·수원·화성 등) 대상 지역 확장
+## 4. 향후 확장 아이디어 (Phase 12+) — 상세 실행 계획은 [`REVIEW_AND_ROADMAP.md`](REVIEW_AND_ROADMAP.md) 참조
+
+> 2026-12-03 v1.6.0 실측 리뷰에서 확인된 **배포 상태·데이터 신선도·규제 상수 오류**와 Phase 12(12-0~12-4) 단계별 작업 지시서를 `REVIEW_AND_ROADMAP.md`에 정리했습니다. 다음 작업은 이 문서의 순서를 따릅니다.
+
+- ~~GitHub Repository Secret에 `MOLIT_API_KEY` 등록 후 `Update Snapshot Data` 수동 실행~~ → **Phase 12-1** (시크릿 미등록으로 실거래가 2026-07-03에서 정지 중, 처인구 0건)
+- **Phase 12-2**: 기흥구 규제 상수 오류(LTV 70%→40%)·대출한도·스트레스 DSR 정정
+- **Phase 12-3**: 전세가율·갭, 매수 vs 월세 유지 손익분기, 층 클러스터, 호실 트래커 등 실수요 의사결정 기능
+- **Phase 12-4**: 경량 인덱스·에러 바운더리·CI 테스트
