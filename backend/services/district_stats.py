@@ -48,8 +48,9 @@ def _deal_count(db: Session, complex_ids: list[int], from_date: str, to_date: st
     )
 
 
-def _news_sentiment(db: Session, sigungu: str, city: str, days: int = 7) -> float | None:
-    cutoff = (date.today() - timedelta(days=days)).isoformat()
+def _news_sentiment(db: Session, sigungu: str, city: str, days: int = 7, ref_date: date | None = None) -> float | None:
+    base = ref_date or date.today()
+    cutoff = (base - timedelta(days=days)).isoformat()
     rows = []
     if sigungu:
         rows = (
@@ -79,21 +80,34 @@ def _news_sentiment(db: Session, sigungu: str, city: str, days: int = 7) -> floa
     return round(sum(scores) / len(scores), 2) if scores else None
 
 
-def _date_str(months_ago: int) -> str:
-    today = date.today()
-    y, m = today.year, today.month - months_ago
+def _date_str(ref: date, months_ago: int) -> str:
+    y, m = ref.year, ref.month - months_ago
     while m <= 0:
         m += 12
         y -= 1
     return f"{y}-{m:02d}-01"
 
 
+def _resolve_ref_date(db: Session) -> date:
+    """최근 거래 데이터가 있는 최신 날짜를 기준일로 사용 (스냅샷/오프라인 DB 대응)."""
+    max_deal = db.query(func.max(Transaction.deal_date)).scalar()
+    if max_deal:
+        try:
+            latest = date.fromisoformat(max_deal[:10])
+            if (date.today() - latest).days > 45:
+                return latest
+        except ValueError:
+            pass
+    return date.today()
+
+
 def get_district_stats(db: Session) -> list[dict]:
-    today_str = date.today().isoformat()
-    d3  = _date_str(3)
-    d6  = _date_str(6)
-    d12 = _date_str(12)
-    d15 = _date_str(15)
+    ref_date = _resolve_ref_date(db)
+    today_str = ref_date.isoformat()
+    d3  = _date_str(ref_date, 3)
+    d6  = _date_str(ref_date, 6)
+    d12 = _date_str(ref_date, 12)
+    d15 = _date_str(ref_date, 15)
 
     results = []
     for lawd_cd, name, regulation in DISTRICTS:
@@ -122,7 +136,7 @@ def get_district_stats(db: Session) -> list[dict]:
 
         city = name.split()[0]
         sigungu = REGION_RULES.get(lawd_cd, {}).get("sigungu", "")
-        sentiment = _news_sentiment(db, sigungu, city, days=7)
+        sentiment = _news_sentiment(db, sigungu, city, days=7, ref_date=ref_date)
 
         results.append({
             "district_code": lawd_cd,

@@ -1,0 +1,749 @@
+/**
+ * GitHub Pages 정적 배포용 클라이언트 (백엔드 서버 없이 public/data/*.json + localStorage로 동작).
+ * 모든 계산 공식(LTV/DSR, 100점 종합 투자 점수, 기간별 시세 요약)은 백엔드와 동일합니다.
+ */
+
+const PYEONG = 3.3058
+const WL_STORAGE_KEY = 'sweethome_static_watchlist_v1'
+const PRED_STORAGE_KEY = 'sweethome_static_predictions_v1'
+
+const REGION_RULES = {
+  '41131': { name: '성남시 수정구', short_name: '성남 수정구', sigungu: '수정구', type: '조정', regulation_type: '조정지역', ltv_no_home: 70, ltv_1home: 50 },
+  '41133': { name: '성남시 중원구', short_name: '성남 중원구', sigungu: '중원구', type: '조정', regulation_type: '조정지역', ltv_no_home: 70, ltv_1home: 50 },
+  '41135': { name: '성남시 분당구', short_name: '성남 분당구', sigungu: '분당구', type: '투기과열', regulation_type: '투기과열', ltv_no_home: 50, ltv_1home: 30 },
+  '41461': { name: '용인시 처인구', short_name: '용인 처인구', sigungu: '처인구', type: '일반', regulation_type: '일반', ltv_no_home: 80, ltv_1home: 70 },
+  '41463': { name: '용인시 기흥구', short_name: '용인 기흥구', sigungu: '기흥구', type: '일반', regulation_type: '일반', ltv_no_home: 70, ltv_1home: 60 },
+  '41465': { name: '용인시 수지구', short_name: '용인 수지구', sigungu: '수지구', type: '조정', regulation_type: '조정지역', ltv_no_home: 70, ltv_1home: 50 },
+}
+const DEFAULT_RULE = { name: '기타', short_name: '기타', sigungu: '', type: '일반', regulation_type: '일반', ltv_no_home: 70, ltv_1home: 60 }
+
+const cache = new Map()
+
+function dataUrl(file) {
+  const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '')
+  return `${base}/data/${file}`
+}
+
+async function fetchJson(file) {
+  if (cache.has(file)) return cache.get(file)
+  const promise = fetch(dataUrl(file)).then(res => {
+    if (!res.ok) throw new Error(`스냅샷 파일 로드 실패: ${file}`)
+    return res.json()
+  })
+  cache.set(file, promise)
+  return promise
+}
+
+async function getTxForComplex(complexId) {
+  const complexes = await fetchJson('complexes.json')
+  const c = complexes.find(x => x.id === Number(complexId))
+  if (!c) return []
+  const lawd = (c.dong_code || '').slice(0, 5)
+  try {
+    const bucket = await fetchJson(`tx_${lawd}.json`)
+    const rows = bucket[String(c.id)] || []
+    // [id, unit_type_id, deal_date, price, floor, area]
+    return rows.map(r => ({
+      id: r[0],
+      unit_type_id: r[1],
+      deal_date: r[2],
+      price: r[3],
+      floor: r[4],
+      area: r[5],
+    }))
+  } catch {
+    return []
+  }
+}
+
+function periodMonths(period) {
+  if (period === '3m') return 3
+  if (period === '6m') return 6
+  if (period === '1y') return 12
+  if (period === '3y') return 36
+  return null
+}
+
+function cutoffDateStr(refDateStr, months) {
+  const base = refDateStr ? new Date(refDateStr + 'T00:00:00') : new Date()
+  base.setMonth(base.getMonth() - months)
+  return base.toISOString().slice(0, 10)
+}
+
+function filterTxs(txs, { unitTypeId, period } = {}) {
+  let list = txs
+  if (unitTypeId != null) {
+    list = list.filter(t => t.unit_type_id === Number(unitTypeId))
+  }
+  const m = periodMonths(period)
+  if (m && list.length > 0) {
+    const latestDate = list[0]?.deal_date
+    const cut = cutoffDateStr(latestDate, m)
+    list = list.filter(t => (t.deal_date || '') >= cut)
+  }
+  return list
+}
+
+function calcMonthlyPayment(loan, rate, years) {
+  if (loan <= 0) return 0
+  const r = rate / 100 / 12
+  const n = years * 12
+  if (r === 0) return loan / n
+  const f = Math.pow(1 + r, n)
+  return loan * r * f / (f - 1)
+}
+
+function calcMaxLoan(monthly, rate, years) {
+  if (monthly <= 0) return 0
+  const r = rate / 100 / 12
+  const n = years * 12
+  if (r === 0) return Math.floor(monthly * n)
+  const f = Math.pow(1 + r, n)
+  return Math.floor(monthly * (f - 1) / (r * f))
+}
+
+function simulateLocal({ property_price, cash, annual_income, existing_monthly = 0, is_no_home = true, interest_rate = 3.5, loan_period = 30, region_code = '41135' }) {
+  const rule = REGION_RULES[(region_code || '').slice(0, 5)] || DEFAULT_RULE
+  const ltv_pct = is_no_home ? rule.ltv_no_home : rule.ltv_1home
+  const ltv_limit = Math.floor(property_price * ltv_pct / 100)
+  const monthly_income = annual_income / 12
+  const max_monthly_new = monthly_income * 0.4 - existing_monthly
+  const dsr_limit = calcMaxLoan(Math.max(0, max_monthly_new), interest_rate, loan_period)
+  const max_loan = Math.min(ltv_limit, dsr_limit)
+  const required_cash = property_price - max_loan
+  const monthly_payment = calcMonthlyPayment(max_loan, interest_rate, loan_period)
+  const total_monthly = monthly_payment + existing_monthly
+  const dsr = monthly_income > 0 ? Number((total_monthly / monthly_income * 100).toFixed(1)) : 0
+  const cash_shortfall = Math.max(0, required_cash - cash)
+
+  return {
+    region_name: rule.name,
+    region_type: rule.type,
+    ltv_pct,
+    ltv_limit,
+    dsr_limit,
+    max_loan,
+    required_cash: Math.round(required_cash),
+    monthly_payment: Number(monthly_payment.toFixed(1)),
+    total_monthly: Number(total_monthly.toFixed(1)),
+    dsr,
+    is_feasible: cash >= required_cash && dsr <= 40,
+    cash_shortfall: Math.round(cash_shortfall),
+    binding_factor: ltv_limit <= dsr_limit ? 'LTV' : 'DSR',
+  }
+}
+
+function loadLocalPredictions() {
+  try {
+    return JSON.parse(localStorage.getItem(PRED_STORAGE_KEY) || '{}')
+  } catch {
+    return {}
+  }
+}
+
+function saveLocalPrediction(key, pred) {
+  const all = loadLocalPredictions()
+  all[key] = pred
+  localStorage.setItem(PRED_STORAGE_KEY, JSON.stringify(all))
+}
+
+async function getPredictionMerged(complexId, unitTypeId) {
+  const key = `${complexId}:${unitTypeId || 0}`
+  const local = loadLocalPredictions()[key]
+  if (local) return local
+  const snapshot = await fetchJson('predictions.json')
+  if (snapshot[key]) return snapshot[key]
+  return { confidence: '미실행', reason: '아직 예측이 실행되지 않았습니다.' }
+}
+
+async function computeScoreLocal(complexId, unitTypeId, params = {}) {
+  const [complexes, newsData] = await Promise.all([
+    fetchJson('complexes.json'),
+    fetchJson('news.json'),
+  ])
+  const c = complexes.find(x => x.id === Number(complexId))
+  const allTxs = await getTxForComplex(complexId)
+  const txs = unitTypeId ? allTxs.filter(t => t.unit_type_id === Number(unitTypeId)) : allTxs
+
+  if (!txs.length) {
+    return {
+      total: 0, prediction_score: 0, news_score: 0, peak_score: 0, budget_score: 0,
+      confidence_factor: 1, prediction_pct: null, from_peak_pct: null, affordability: null,
+      positives: [], negatives: ['거래 데이터 없음'], verdict: '관망 권장',
+    }
+  }
+
+  const current_price = txs[0].price
+  const max_price = Math.max(...txs.map(t => t.price))
+  const dong_code = c?.dong_code || ''
+  const rule = REGION_RULES[dong_code.slice(0, 5)] || DEFAULT_RULE
+  const sigungu = rule.sigungu
+
+  // A. 가격 예측 (35점)
+  let pred_score = 0
+  let pred_pct = null
+  let confidence = null
+  const pred = unitTypeId ? await getPredictionMerged(complexId, unitTypeId) : null
+  if (pred && pred.pred_12m && !['불가', '미실행', null, undefined].includes(pred.confidence) && current_price) {
+    confidence = pred.confidence
+    pred_pct = (pred.pred_12m - current_price) / current_price * 100
+    if (pred_pct >= 15) pred_score = 35
+    else if (pred_pct >= 10) pred_score = 28
+    else if (pred_pct >= 5) pred_score = 21
+    else if (pred_pct >= 0) pred_score = 12
+  }
+
+  // B. 호재 뉴스 (20점)
+  let news_s = 0
+  if (sigungu && newsData.items?.length) {
+    const latestNewsDate = newsData.items[0]?.published_at?.slice(0, 10)
+    const cut = cutoffDateStr(latestNewsDate, 1)
+    const matched = newsData.items.filter(n =>
+      (n.region || '').includes(sigungu) && (n.published_at || '').slice(0, 10) >= cut
+    )
+    const net = matched.reduce((acc, n) => {
+      const sc = Number(n.impact_score || 0)
+      return acc + (n.sentiment === '호재' ? sc : n.sentiment === '악재' ? -sc : 0)
+    }, 0)
+    news_s = Math.max(0, Math.min(20, net / 50 * 20))
+  }
+
+  // C. 전고점 대비 (25점)
+  let peak_s = 0
+  let from_peak_pct = null
+  if (max_price && current_price) {
+    from_peak_pct = (current_price - max_price) / max_price * 100
+    if (from_peak_pct <= -20) peak_s = 25
+    else if (from_peak_pct <= -10) peak_s = 18
+    else if (from_peak_pct <= -5) peak_s = 11
+    else if (from_peak_pct <= 0) peak_s = 5
+  }
+
+  // D. 예산 적합도 (20점)
+  let budget_s = 0
+  let afford = null
+  const annualIncome = Number(params.annual_income || 0)
+  if (annualIncome > 0) {
+    const sim = simulateLocal({
+      property_price: current_price,
+      cash: Number(params.cash || 0),
+      annual_income: annualIncome,
+      existing_monthly: Number(params.existing_monthly || 0),
+      is_no_home: params.is_no_home ?? true,
+      interest_rate: Number(params.interest_rate || 3.5),
+      loan_period: Number(params.loan_period || 30),
+      region_code: dong_code.slice(0, 5),
+    })
+    const userCash = Number(params.cash || 0)
+    if (userCash >= sim.required_cash && sim.dsr <= 40) {
+      afford = sim.dsr <= 37 ? 'ok' : 'tight'
+    } else if (userCash >= sim.required_cash * 0.92 && sim.dsr <= 40) {
+      afford = 'tight'
+    } else {
+      afford = 'no'
+    }
+    budget_s = afford === 'ok' ? 20 : afford === 'tight' ? 11 : 0
+  }
+
+  const conf_factor = confidence === '낮음' ? 0.8 : 1.0
+  const total = Number(((pred_score + news_s + peak_s + budget_s) * conf_factor).toFixed(1))
+
+  const positives = []
+  const negatives = []
+  if (pred_pct != null) {
+    if (pred_pct >= 10) positives.push(`12개월 예측 상승률 +${pred_pct.toFixed(1)}%로 높음`)
+    else if (pred_pct >= 5) positives.push(`12개월 예측 상승률 +${pred_pct.toFixed(1)}%`)
+    else if (pred_pct < 0) negatives.push(`12개월 예측 하락 (${pred_pct.toFixed(1)}%)`)
+    else negatives.push(`12개월 예측 소폭 상승 (${pred_pct.toFixed(1)}%)`)
+  } else if (unitTypeId) {
+    negatives.push('예측 미실행 — 단지 상세에서 예측 실행 필요')
+  }
+
+  if (from_peak_pct != null) {
+    if (from_peak_pct <= -15) positives.push(`전고점 대비 ${from_peak_pct.toFixed(1)}% 저평가 구간`)
+    else if (from_peak_pct <= -5) positives.push(`전고점 대비 ${from_peak_pct.toFixed(1)}% 하락 구간`)
+    else if (from_peak_pct > 0) negatives.push(`전고점 초과 (+${from_peak_pct.toFixed(1)}%) — 고점 매수 주의`)
+  }
+
+  if (news_s >= 12) positives.push('최근 30일 지역 호재 뉴스 다수')
+  else if (news_s >= 5) positives.push('최근 30일 지역 호재 뉴스 우세')
+  else if (sigungu) negatives.push('최근 30일 지역 악재 뉴스 우세 또는 데이터 없음')
+
+  if (afford === 'ok') positives.push('재무 프로필 기준 여유 있게 매수 가능')
+  else if (afford === 'tight') negatives.push('재무 프로필 기준 빠듯하게 매수 가능 (리스크 주의)')
+  else if (afford === 'no') negatives.push('현재 재무 프로필로 매수 불가')
+
+  if (confidence === '낮음') negatives.push('예측 신뢰도 낮음 — 점수 20% 하향 적용')
+  else if (confidence === '보통') negatives.push('예측 신뢰도 보통 수준')
+
+  const verdict = total >= 80 ? '매수 적극 검토' : total >= 60 ? '조건부 검토' : '관망 권장'
+
+  return {
+    total,
+    prediction_score: pred_score,
+    news_score: Number(news_s.toFixed(1)),
+    peak_score: peak_s,
+    budget_score: budget_s,
+    confidence_factor: conf_factor,
+    prediction_pct: pred_pct != null ? Number(pred_pct.toFixed(1)) : null,
+    from_peak_pct: from_peak_pct != null ? Number(from_peak_pct.toFixed(1)) : null,
+    affordability: afford,
+    positives,
+    negatives,
+    verdict,
+  }
+}
+
+async function loadRawWatchlist() {
+  const saved = localStorage.getItem(WL_STORAGE_KEY)
+  if (saved) {
+    try {
+      return JSON.parse(saved)
+    } catch {
+      return []
+    }
+  }
+  // 첫 방문 시 공개 스냅샷의 인기 샘플 3단지로 초기화 (방문자가 자유롭게 수정/삭제 가능)
+  const meta = await fetchJson('meta.json')
+  const seeded = (meta.sample_watchlist || []).map((item, i) => ({
+    id: i + 1,
+    complex_id: item.complex_id,
+    unit_type_id: item.unit_type_id,
+    target_price: item.target_price,
+    alert_types: item.alert_types || ['BELOW_TARGET'],
+    is_active: true,
+    created_at: new Date().toISOString(),
+  }))
+  localStorage.setItem(WL_STORAGE_KEY, JSON.stringify(seeded))
+  return seeded
+}
+
+function saveRawWatchlist(list) {
+  localStorage.setItem(WL_STORAGE_KEY, JSON.stringify(list))
+}
+
+async function hydrateWatchlist(rawList) {
+  const complexes = await fetchJson('complexes.json')
+  const cMap = new Map(complexes.map(c => [c.id, c]))
+  const out = []
+  for (const w of rawList) {
+    const c = cMap.get(Number(w.complex_id))
+    if (!c) continue
+    const ut = w.unit_type_id ? c.unit_types.find(u => u.id === Number(w.unit_type_id)) : null
+    const txs = await getTxForComplex(c.id)
+    const filtered = w.unit_type_id ? txs.filter(t => t.unit_type_id === Number(w.unit_type_id)) : txs
+    const latest = filtered[0] || null
+    const current_price = latest ? latest.price : c.recent_price
+    const current_date = latest ? latest.deal_date : c.recent_date
+    let achievement_rate = null
+    if (w.target_price && current_price) {
+      achievement_rate = Number(((w.target_price / current_price) * 100).toFixed(1))
+    }
+    out.push({
+      id: w.id,
+      complex_id: c.id,
+      unit_type_id: w.unit_type_id ?? null,
+      target_price: w.target_price ?? null,
+      alert_types: w.alert_types || [],
+      is_active: w.is_active ?? true,
+      created_at: w.created_at,
+      complex_name: c.name,
+      complex_address: c.address,
+      dong_code: c.dong_code,
+      unit_type_label: ut ? ut.area_type : null,
+      exclusive_area: ut ? ut.exclusive_area : null,
+      current_price,
+      current_date,
+      achievement_rate,
+    })
+  }
+  return out
+}
+
+export const staticApi = {
+  async getCities() {
+    const regions = await fetchJson('regions.json')
+    return [...new Set(regions.map(r => r.sido))]
+  },
+  async getDistricts(city) {
+    const regions = await fetchJson('regions.json')
+    return [...new Set(regions.filter(r => r.sido === city).map(r => r.sigungu))]
+  },
+  async getDongs(district) {
+    const regions = await fetchJson('regions.json')
+    return regions.filter(r => r.sigungu === district)
+  },
+  async getComplexesByDong(dongCode) {
+    const complexes = await fetchJson('complexes.json')
+    return complexes
+      .filter(c => c.dong_code === dongCode)
+      .sort((a, b) => (b.recent_price || 0) - (a.recent_price || 0))
+  },
+  async getComplexDetail(id) {
+    const complexes = await fetchJson('complexes.json')
+    const c = complexes.find(x => x.id === Number(id))
+    if (!c) throw new Error('단지를 찾을 수 없습니다.')
+    const txs = await getTxForComplex(c.id)
+    return {
+      ...c,
+      recent_transactions: txs.slice(0, 50),
+    }
+  },
+  async collectTransactions() {
+    return {
+      dong_code: '',
+      collected: 0,
+      message: '정적 라이브 데모 모드입니다. 이미 최신 스냅샷 실거래 데이터가 로드되어 있습니다. (실시간 API 수집은 로컬 서버 실행 시 지원)',
+    }
+  },
+  async getPrices(complexId, { unitTypeId, period } = {}) {
+    const txs = await getTxForComplex(complexId)
+    return filterTxs(txs, { unitTypeId, period })
+      .slice()
+      .reverse()
+      .map(t => ({ deal_date: t.deal_date, price: t.price, floor: t.floor, area: t.area }))
+  },
+  async getPriceSummary(complexId, { unitTypeId, period } = {}) {
+    const allTxs = await getTxForComplex(complexId)
+    const unitTxs = unitTypeId != null ? allTxs.filter(t => t.unit_type_id === Number(unitTypeId)) : allTxs
+    const scoped = filterTxs(allTxs, { unitTypeId, period })
+    if (!scoped.length) {
+      return { recent_price: null, max_price: null, min_price: null, avg_price: null, deal_count: 0, from_peak: null, last_deal_date: null }
+    }
+    const prices = scoped.map(t => t.price)
+    const recent_price = scoped[0].price
+    const allTimeMax = Math.max(...unitTxs.map(t => t.price))
+    const max_price = Math.max(...prices)
+    const min_price = Math.min(...prices)
+    const avg_price = Math.round(prices.reduce((a, b) => a + b, 0) / prices.length)
+    const from_peak = allTimeMax ? Number(((recent_price - allTimeMax) / allTimeMax * 100).toFixed(1)) : null
+    return {
+      recent_price,
+      max_price,
+      min_price,
+      avg_price,
+      deal_count: scoped.length,
+      from_peak,
+      last_deal_date: scoped[0].deal_date,
+    }
+  },
+  async getCollectStatus() {
+    const meta = await fetchJson('meta.json')
+    return {
+      last_collected_at: meta.last_collected_at || meta.exported_at,
+      last_dong_code: meta.last_dong_code,
+    }
+  },
+
+  // Watchlist (localStorage)
+  async getWatchlist() {
+    const raw = await loadRawWatchlist()
+    return hydrateWatchlist(raw)
+  },
+  async addWatchlist(body) {
+    const raw = await loadRawWatchlist()
+    const nextId = raw.reduce((m, x) => Math.max(m, x.id), 0) + 1
+    const item = {
+      id: nextId,
+      complex_id: Number(body.complex_id),
+      unit_type_id: body.unit_type_id ? Number(body.unit_type_id) : null,
+      target_price: body.target_price ? Number(body.target_price) : null,
+      alert_types: body.alert_types || [],
+      is_active: true,
+      created_at: new Date().toISOString(),
+    }
+    raw.push(item)
+    saveRawWatchlist(raw)
+    const [hydrated] = await hydrateWatchlist([item])
+    return hydrated
+  },
+  async updateWatchlist(id, body) {
+    const raw = await loadRawWatchlist()
+    const idx = raw.findIndex(x => x.id === Number(id))
+    if (idx < 0) throw new Error('항목을 찾을 수 없습니다.')
+    raw[idx] = { ...raw[idx], ...body }
+    saveRawWatchlist(raw)
+    const [hydrated] = await hydrateWatchlist([raw[idx]])
+    return hydrated
+  },
+  async deleteWatchlist(id) {
+    const raw = await loadRawWatchlist()
+    saveRawWatchlist(raw.filter(x => x.id !== Number(id)))
+    return { ok: true }
+  },
+
+  async getAlertLogs() {
+    return []
+  },
+
+  // Simulator & Budget
+  async simulate(body) {
+    return simulateLocal(body)
+  },
+  async getSimulatorRegions() {
+    return Object.entries(REGION_RULES).map(([code, info]) => ({
+      code,
+      name: info.name,
+      type: info.type,
+    }))
+  },
+
+  // Prediction (스냅샷 + 브라우저 선형추세 근사 예측)
+  async getPrediction(complexId, unitTypeId) {
+    return getPredictionMerged(complexId, unitTypeId)
+  },
+  async runPrediction(complexId, unitTypeId) {
+    const txs = (await getTxForComplex(complexId)).filter(t => t.unit_type_id === Number(unitTypeId) && t.deal_date)
+    if (txs.length < 12) {
+      const res = { confidence: '불가', reason: `데이터 부족 (${txs.length}건, 최소 12건 필요)` }
+      saveLocalPrediction(`${complexId}:${unitTypeId}`, res)
+      return { ...res, message: '예측 불가 (데이터 부족)' }
+    }
+    const monthly = new Map()
+    for (const t of txs) {
+      const ym = t.deal_date.slice(0, 7)
+      if (!monthly.has(ym)) monthly.set(ym, [])
+      monthly.get(ym).push(t.price)
+    }
+    const months = [...monthly.keys()].sort()
+    const ys = months.map(ym => {
+      const arr = monthly.get(ym)
+      return arr.reduce((a, b) => a + b, 0) / arr.length
+    })
+    const n = ys.length
+    const xs = ys.map((_, i) => i)
+    const mx = xs.reduce((a, b) => a + b, 0) / n
+    const my = ys.reduce((a, b) => a + b, 0) / n
+    let num = 0, den = 0
+    for (let i = 0; i < n; i++) {
+      num += (xs[i] - mx) * (ys[i] - my)
+      den += (xs[i] - mx) * (xs[i] - mx)
+    }
+    const slope = den ? num / den : 0
+    const intercept = my - slope * mx
+    const residuals = ys.map((y, i) => y - (intercept + slope * i))
+    const std = Math.sqrt(residuals.reduce((a, r) => a + r * r, 0) / Math.max(1, n - 2)) || my * 0.05
+
+    const at = (h) => {
+      const mid = Math.max(0, Math.round(intercept + slope * (n - 1 + h)))
+      const band = Math.round(std * Math.sqrt(1 + h / 12) * 1.28)
+      return { mid, low: Math.max(0, mid - band), high: mid + band }
+    }
+    const p3 = at(3), p6 = at(6), p12 = at(12)
+    const confidence = n >= 49 ? '높음' : n >= 25 ? '보통' : '낮음'
+    const tgtDate = new Date()
+    tgtDate.setMonth(tgtDate.getMonth() + 12)
+    const pred = {
+      confidence,
+      reason: '정적 데모 모드: 월평균 실거래 선형추세 기반 근사 예측 (로컬 서버 실행 시 Prophet 모델 적용)',
+      pred_3m: p3.mid, pred_3m_low: p3.low, pred_3m_high: p3.high,
+      pred_6m: p6.mid, pred_6m_low: p6.low, pred_6m_high: p6.high,
+      pred_12m: p12.mid, pred_12m_low: p12.low, pred_12m_high: p12.high,
+      pred_target: p12.mid,
+      pred_target_date: tgtDate.toISOString().slice(0, 7) + '-01',
+      created_at: new Date().toISOString(),
+    }
+    saveLocalPrediction(`${complexId}:${unitTypeId}`, pred)
+    return {
+      confidence,
+      reason: pred.reason,
+      pred_12m: p12.mid,
+      message: `예측 완료 (신뢰도: ${confidence})`,
+    }
+  },
+
+  // News
+  async getNews({ region, sentiment, limit = 30 } = {}) {
+    const data = await fetchJson('news.json')
+    let items = data.items || []
+    if (region && region !== '전체') items = items.filter(n => (n.region || '').includes(region))
+    if (sentiment && sentiment !== '전체') items = items.filter(n => n.sentiment === sentiment)
+    return items.slice(0, limit)
+  },
+  async getRegionSummary() {
+    const data = await fetchJson('news.json')
+    return data.region_summary || []
+  },
+  async getNewsByComplex(complexId, limit = 4) {
+    const [complexes, data] = await Promise.all([
+      fetchJson('complexes.json'),
+      fetchJson('news.json'),
+    ])
+    const c = complexes.find(x => x.id === Number(complexId))
+    const rule = REGION_RULES[(c?.dong_code || '').slice(0, 5)]
+    if (!rule?.sigungu) return []
+    return (data.items || []).filter(n => (n.region || '').includes(rule.sigungu)).slice(0, limit)
+  },
+  async collectNews() {
+    return { collected: 0, message: '정적 데모 모드에서는 스냅샷 뉴스가 제공됩니다. (실시간 RSS 수집은 로컬 서버에서 지원)' }
+  },
+  async testTelegram() {
+    return {
+      ok: false,
+      stage: 'config',
+      error: '텔레그램 알림 테스트는 로컬 백엔드 서버 실행 시에만 사용할 수 있습니다.',
+      fix: 'GitHub 저장소를 클론한 뒤 backend/.env에 TELEGRAM_BOT_TOKEN과 TELEGRAM_CHAT_ID를 설정하고 start.bat으로 실행해 주세요.',
+    }
+  },
+
+  // Admin
+  async getBackfillStatus() {
+    const meta = await fetchJson('meta.json')
+    return meta.backfill_status
+  },
+  async getTxStats() {
+    const meta = await fetchJson('meta.json')
+    return meta.tx_stats || []
+  },
+
+  // District Compare
+  async getDistrictCompare() {
+    const data = await fetchJson('districts.json')
+    return data.compare || []
+  },
+  async getDistrictTopComplexes(code) {
+    const data = await fetchJson('districts.json')
+    return (data.top_complexes && data.top_complexes[code]) || []
+  },
+
+  // Unit Side-by-Side Compare
+  async getCompare(complexUnitIds, params = {}) {
+    const [complexes, newsData] = await Promise.all([
+      fetchJson('complexes.json'),
+      fetchJson('news.json'),
+    ])
+    const cMap = new Map(complexes.map(c => [c.id, c]))
+    const out = []
+
+    for (const part of complexUnitIds.slice(0, 3)) {
+      const [cidS, utidS] = String(part).split(':')
+      const cid = Number(cidS)
+      const utid = utidS && utidS !== 'null' && utidS !== '0' ? Number(utidS) : null
+      const c = cMap.get(cid)
+      if (!c) continue
+      const ut = utid ? c.unit_types.find(u => u.id === utid) : null
+      const allTxs = await getTxForComplex(cid)
+      const txs = utid ? allTxs.filter(t => t.unit_type_id === utid) : allTxs
+
+      const latest = txs[0] || null
+      const current_price = latest ? latest.price : null
+      const price_per_pyeong = latest && latest.area > 0 ? Math.round(current_price / (latest.area / PYEONG)) : null
+      const max_price = txs.length ? Math.max(...txs.map(t => t.price)) : null
+      const from_peak = max_price && current_price ? Number(((current_price - max_price) / max_price * 100).toFixed(1)) : null
+
+      const avgInRange = (fromS, toS) => {
+        const arr = txs.filter(t => (t.deal_date || '') >= fromS && (t.deal_date || '') <= toS)
+        return arr.length ? Math.round(arr.reduce((a, b) => a + b.price, 0) / arr.length) : null
+      }
+      const refDate = latest?.deal_date || new Date().toISOString().slice(0, 10)
+      const d3 = cutoffDateStr(refDate, 3)
+      const d6 = cutoffDateStr(refDate, 6)
+      const d12 = cutoffDateStr(refDate, 12)
+      const d15 = cutoffDateStr(refDate, 15)
+      const refAvg = avgInRange(d3, refDate) || current_price
+      const prev3 = avgInRange(d6, d3)
+      const prev6 = avgInRange(d12, d6)
+      const prev12 = avgInRange(d15, d12)
+
+      const pred = utid ? await getPredictionMerged(cid, utid) : null
+      const score = await computeScoreLocal(cid, utid, params)
+      const rule = REGION_RULES[(c.dong_code || '').slice(0, 5)] || DEFAULT_RULE
+
+      let loan_simulation = null
+      if (params.annual_income && current_price) {
+        const sim = simulateLocal({
+          property_price: current_price,
+          cash: Number(params.cash || 0),
+          annual_income: Number(params.annual_income),
+          existing_monthly: Number(params.existing_monthly || 0),
+          is_no_home: params.is_no_home ?? true,
+          interest_rate: Number(params.interest_rate || 3.5),
+          loan_period: Number(params.loan_period || 30),
+          region_code: (c.dong_code || '').slice(0, 5),
+        })
+        loan_simulation = {
+          max_loan: sim.max_loan,
+          required_cash: sim.required_cash,
+          monthly_payment: Math.round(sim.monthly_payment),
+          dsr: sim.dsr,
+          ltv_pct: sim.ltv_pct,
+          affordability: score.affordability,
+        }
+      }
+
+      // 월별 추이 (최근 18개월)
+      const mMap = new Map()
+      for (const t of txs) {
+        if (!t.deal_date) continue
+        const ym = t.deal_date.slice(0, 7)
+        if (!mMap.has(ym)) mMap.set(ym, [])
+        mMap.get(ym).push(t.price)
+      }
+      const price_history = [...mMap.keys()].sort().slice(-18).map(month => {
+        const arr = mMap.get(month)
+        return { month, price: Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) }
+      })
+
+      const latestNewsDate = newsData.items?.[0]?.published_at?.slice(0, 10)
+      const newsCut = cutoffDateStr(latestNewsDate, 1)
+      const nearby_news_count_7d = rule.sigungu
+        ? (newsData.items || []).filter(n => (n.region || '').includes(rule.sigungu) && (n.published_at || '').slice(0, 10) >= newsCut).length
+        : 0
+
+      out.push({
+        complex_id: cid,
+        unit_type_id: utid,
+        complex_name: c.name,
+        unit_type_label: ut ? ut.area_type : null,
+        exclusive_area: ut ? ut.exclusive_area : null,
+        build_year: c.build_year,
+        current_price,
+        price_per_pyeong,
+        from_peak,
+        price_3m_change: refAvg && prev3 ? Number(((refAvg - prev3) / prev3 * 100).toFixed(1)) : null,
+        price_6m_change: refAvg && prev6 ? Number(((refAvg - prev6) / prev6 * 100).toFixed(1)) : null,
+        price_1y_change: refAvg && prev12 ? Number(((refAvg - prev12) / prev12 * 100).toFixed(1)) : null,
+        prediction_12m: pred?.pred_12m ?? null,
+        prediction_confidence: pred && pred.confidence !== '미실행' ? pred.confidence : null,
+        recommend_score: score,
+        loan_simulation,
+        district_regulation: rule.regulation_type,
+        nearby_news_count_7d,
+        walk_to_subway: null,
+        walk_to_school: null,
+        price_history,
+      })
+    }
+    return out
+  },
+
+  // Recommend / Score
+  async getTopRecommend(params = {}) {
+    const limit = params.limit || 10
+    const watchlist = await staticApi.getWatchlist()
+    const results = []
+    for (const item of watchlist) {
+      if (!item.is_active) continue
+      const score = await computeScoreLocal(item.complex_id, item.unit_type_id, params)
+      const pred = item.unit_type_id ? await getPredictionMerged(item.complex_id, item.unit_type_id) : null
+      results.push({
+        watchlist_id: item.id,
+        complex_id: item.complex_id,
+        complex_name: item.complex_name,
+        dong_code: item.dong_code,
+        unit_type_id: item.unit_type_id,
+        unit_type_label: item.unit_type_label,
+        exclusive_area: item.exclusive_area,
+        current_price: item.current_price,
+        pred_12m: pred?.pred_12m ?? null,
+        target_price: item.target_price,
+        score,
+      })
+    }
+    results.sort((a, b) => b.score.total - a.score.total)
+    return results.slice(0, limit)
+  },
+  async getScore(complexId, unitTypeId, params = {}) {
+    return computeScoreLocal(complexId, unitTypeId, params)
+  },
+}

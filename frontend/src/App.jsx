@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
-import { BrowserRouter, Routes, Route, NavLink } from 'react-router-dom'
-import { api } from './api/client'
+import { BrowserRouter, HashRouter, Routes, Route, NavLink } from 'react-router-dom'
+import { api, IS_STATIC_MODE } from './api/client'
 import { ProfileProvider, useProfile } from './context/ProfileContext'
 import ProfileModal from './components/ProfileModal'
 import Dashboard from './pages/Dashboard'
@@ -187,7 +187,9 @@ function Sidebar() {
           </svg>
           사용 매뉴얼
         </NavLink>
-        <p className="text-xs text-gray-600">Phase 7 · 성남시 · 용인시</p>
+        <p className="text-xs text-gray-600">
+          v1.3.0 · {IS_STATIC_MODE ? 'Live Demo' : 'Local API'}
+        </p>
         {collectStatus?.last_collected_at ? (
           <p className="text-xs text-gray-700 leading-snug">
             마지막 수집<br />
@@ -229,14 +231,22 @@ function ProfileButton() {
 }
 
 export default function App() {
+  const Router = IS_STATIC_MODE ? HashRouter : BrowserRouter
+
   return (
     <ProfileProvider>
-      <BrowserRouter>
+      <Router>
         <div className="flex h-screen overflow-hidden">
           <Sidebar />
           <main className="flex-1 flex flex-col overflow-hidden">
             {/* 상단 헤더 */}
-            <div className="flex-shrink-0 h-11 border-b border-gray-800 bg-gray-900/60 flex items-center justify-end px-5">
+            <div className="flex-shrink-0 h-11 border-b border-gray-800 bg-gray-900/60 flex items-center justify-between px-5">
+              {IS_STATIC_MODE ? (
+                <span className="text-xs text-gray-500">
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-green-400 mr-1.5 align-middle" />
+                  공개 스냅샷 데모 (성남·용인 실거래 5.2만건 · 즐겨찾기/프로필은 브라우저에 저장)
+                </span>
+              ) : <span />}
               <ProfileButton />
             </div>
             {/* 콘텐츠 */}
@@ -260,7 +270,7 @@ export default function App() {
             </div>
           </main>
         </div>
-      </BrowserRouter>
+      </Router>
     </ProfileProvider>
   )
 }

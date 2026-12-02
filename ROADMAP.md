@@ -27,37 +27,27 @@
 
 ---
 
-## 3. 다음 작업 로드맵 (Phase 8 ~ 10)
+## 3. 완료된 고도화 (Phase 8 ~ 10)
 
-### Phase 8 — 치명적 버그 수정 및 데이터 정합성 확보 (`v1.1.0`)
-1. **주간 AI 예측 배치 `NameError` 수정**
-   - `backend/main.py` `_prediction_batch()`에 `Transaction` 모델 import 누락 수정
-2. **용인시 처인구(`41461`) / 수지구(`41465`) 코드 및 LTV 규칙 통일**
-   - `backend/main.py`: 처인구 법정동 시드 코드를 `41461xxxxx`로 정상화 (기존 `41465...` 오타 수정)
-   - `backend/scripts/backfill_collect.py` & `backend/routers/admin.py` & `backend/services/district_stats.py`: `41461`(용인 처인구)와 `41465`(용인 수지구)를 6개 구로 정확히 분리
-   - `backend/services/simulator.py` & `backend/services/scorer.py` & `backend/routers/compare.py`: 구 코드별 이름·규제·LTV 규칙을 단일 상수 모듈(`backend/services/region_rules.py`)로 통합해 파일 간 충돌 제거
-   - `backend/main.py`: API에서 실제 수신되는 미등록 법정동 누락 방지(또는 마이그레이션 보정)
-3. **구별 비교 뉴스 감성 점수 한글 매핑 수정**
-   - `backend/services/district_stats.py`: `{"호재": 1, "악재": -1, "중립": 0}`으로 수정 (기존 영문 키로 인해 항상 `0.0` 반환되던 버그 해결)
-4. **기타 정합성 보완**
-   - `backend/services/predictor.py`: 하드코딩된 `"2027-03-01"` 목표일을 동적(+12개월 또는 설정 가능)으로 개선
-   - `backend/main.py`: 루트 헬스체크 메시지 버전 동기화
+### ✅ Phase 8 — 치명적 버그 수정 및 데이터 정합성 확보 (`v1.1.0`, 완료)
+1. **주간 AI 예측 배치 `NameError` 수정** — `backend/main.py` `_prediction_batch()`에 `Transaction` import 추가
+2. **용인시 처인구(`41461`) / 수지구(`41465`) 코드 및 LTV 규칙 통일** — 단일 상수 모듈 `backend/services/region_rules.py` 생성 및 전 백엔드/프론트엔드 통일, 처인구 14개 법정동 코드 `41461xxxxx` 교정
+3. **구별 비교 뉴스 감성 점수 한글 매핑 & 평당가 포맷 수정** — `district_stats.py` 한글(`호재`/`악재`/`중립`) 매핑 및 최신 거래일 기준 폴백, `DistrictCompare.jsx` `fmtPyeong` 단위 버그 수정
+4. **예측 목표일 동적화** — `predictor.py` `"2027-03-01"` 하드코딩 제거
 
-### Phase 9 — 미완성 기능 마무리 (`v1.2.0`)
-1. **예산계산기(`/calculator`) 정식 구현**
-   - `frontend/src/pages/Calculator.jsx` 플레이스홀더 교체
-   - 보유 현금, 연소득, 기존 월 상환액, 무주택 여부, 금리/만기, 희망 지역(LTV 자동 반영)을 입력하면 **LTV 한도·DSR 40% 한도·최대 대출 가능액·최대 매수 가능 주택 가격·월 상환액·안전/적정/최대 시나리오 3단계**를 즉시 계산
-   - `ProfileContext`("내 정보")와 양방향 연동 및 예산 내 추천 단지 탐색 연결
-2. **종합 투자 점수 100점 만점 체계 정비**
-   - 현재 A(30)+B(20)+C(20)+D(15) = **85점 만점**인 구조를 **100점 만점**으로 재조정 (예: 거래 유동성/신뢰도 점수 E 15점 추가 또는 A~D 가중치 100점 스케일링)하고, 백엔드(`scorer.py`)·대시보드 모달(`Dashboard.jsx`)·매뉴얼(`Manual.jsx`)의 기준 표기를 완전히 일치시킴
+### ✅ Phase 9 — 미완성 기능 마무리 (`v1.2.0`, 완료)
+1. **예산계산기(`/calculator`) 정식 구현** — `Calculator.jsx` & `POST /api/simulator/budget` (안정/적정/최대 3단계 DSR 시나리오, 부대비용 3.5% 버퍼, 6개 구별 최대 매수 가능가 비교표, 내 정보 저장 연동)
+2. **종합 투자 점수 100점 만점 체계 정비** — A(35) + B(20) + C(25) + D(20) = **100점 만점**으로 백엔드(`scorer.py`) 및 전 UI 모달·차트·매뉴얼 통일
 
-### Phase 10 — GitHub Pages 라이브 배포 & 자동 스냅샷 파이프라인 (`v1.3.0`)
-1. **정적 스냅샷 익스포터 (`backend/scripts/export_static.py`)**
-   - SQLite DB의 지역·단지·시세 요약·월별 추이·예측·뉴스·구별 통계를 경량 JSON 번들로 `frontend/public/data/`에 내보내기
-2. **프론트엔드 듀얼 모드 API 클라이언트 (`frontend/src/api/client.js`)**
-   - 로컬 개발 시(`VITE_API_MODE=api`): FastAPI 백엔드(`http://localhost:8001/api`) 사용
-   - GitHub Pages 배포 시(`VITE_API_MODE=static`): `public/data/*.json` 정적 데이터 조회 + 브라우저 내 클라이언트 계산(대출/예산 시뮬레이터, 투자 점수, 즐겨찾기 `localStorage`)으로 백엔드 없이 모든 핵심 화면 정상 동작
-   - HashRouter 또는 GitHub Pages SPA 404 폴백 + `base: '/sweethome/'` Vite 설정
-3. **GitHub Actions 자동화 (`.github/workflows/deploy.yml`)**
-   - `main` 푸시 시 Vite 프로덕션 빌드 및 GitHub Pages 자동 배포
-   - (선택) GitHub Secrets에 `MOLIT_API_KEY` 등록 시 매일 스케줄로 최신 실거래·뉴스 수집 → 정적 JSON 갱신 → Pages 재배포
+### ✅ Phase 10 — GitHub Pages 라이브 배포 & 자동 스냅샷 파이프라인 (`v1.3.0`, 완료)
+1. **정적 스냅샷 익스포터 (`backend/scripts/export_static.py`)** — 개인정보 제외, 868개 단지·52,340건 실거래·250건 최신 뉴스를 2.5MB 경량 JSON으로 추출
+2. **프론트엔드 듀얼 모드 (`staticClient.js` + `client.js`)** — 로컬 실행 시 FastAPI 백엔드, GitHub Pages 배포 시 정적 JSON + `localStorage` + 클라이언트 실시간 계산으로 서버 없이 전 기능 동작
+3. **GitHub Actions 자동 배포 (`.github/workflows/deploy.yml`)** — `main` 푸시 시 자동 빌드 및 `https://hyosungkwon.github.io/sweethome/` 배포
+
+---
+
+## 4. 향후 확장 아이디어 (Phase 11+)
+- GitHub Actions 일간 스케줄(`cron`)로 `MOLIT_API_KEY` GitHub Secret을 사용해 정적 스냅샷 자동 갱신
+- 용인 처인구(`41461`) 24개월 백필 데이터 수집 반영
+- 단지 상세 지하철/학군 도보거리(`walk_to_subway`, `walk_to_school`) 공공 API 연동
+- 수도권(서울·수원·화성 등) 대상 지역 확장

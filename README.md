@@ -2,13 +2,13 @@
 
 경기도 **성남시(수정·중원·분당구)** 및 **용인시(기흥·수지·처인구)** 아파트 실거래가를 자동 수집하고, **Prophet AI 시세 예측 · 뉴스 감성 분석 · 종합 투자 점수 · 대출/예산 시뮬레이션 · 텔레그램 알림**을 제공하는 풀스택 웹 플랫폼입니다.
 
-- **라이브 (GitHub Pages)**: https://hyosungkwon.github.io/sweethome/ *(Phase 10 배포 예정)*
+- **라이브 (GitHub Pages)**: https://hyosungkwon.github.io/sweethome/
 - **저장소**: https://github.com/hyosungkwon/sweethome
 - **마스터 기획서**: [`ROADMAP.md`](ROADMAP.md) — 단계별 개발 이력 · 버그 수정 및 고도화 로드맵
 
 ---
 
-## 주요 기능 (v1.0.0 · Phase 7 기준)
+## 주요 기능 (v1.3.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -128,6 +128,7 @@ sweethome/
 
 ## 변경 이력
 
+- **v1.3.0** (Phase 10): **GitHub Pages 라이브 배포 지원** — 정적 JSON 스냅샷 익스포터(`backend/scripts/export_static.py`), 성남·용인 실거래 5.2만건 공개 스냅샷 포함, 듀얼 모드 API 클라이언트(`staticClient.js` · `localStorage` 즐겨찾기/프로필 · 브라우저 내 대출/예산/점수/선형추세 근사 예측), GitHub Actions Pages 자동 배포 워크플로우(`.github/workflows/deploy.yml`)
 - **v1.2.0** (Phase 9): 예산 계산기(`/calculator`) 정식 구현(3단계 DSR 시나리오 · 부대비용 3.5% 버퍼 · 6개 구별 최대 매수가 비교표 · `POST /api/simulator/budget`), 종합 투자 점수 **100점 만점** 체계 정비(A 35 + B 20 + C 25 + D 20), `Simulator.jsx` 용인 구 코드 오타 수정
 - **v1.1.0** (Phase 8): 치명적 버그 수정 및 지역 코드·규제 규칙 통일 — `_prediction_batch` `Transaction` import 누락 수정, 용인 처인구(`41461`)/수지구(`41465`) 코드·LTV 단일 모듈(`region_rules.py`) 통일, 구별 비교 뉴스 한글 감성 매핑 및 평당가 포맷(`fmtPyeong`) 수정, `predictor.py` 목표일 동적화
 - **v1.0.0**: 초기 공개 저장소 구성 (Phase 7 기반 코드 정리, 민감정보 분리, 문서/환경변수 템플릿 완비)

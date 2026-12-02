@@ -1,0 +1,388 @@
+"""
+SQLite DB의 공개 부동산 데이터를 GitHub Pages 정적 데모용 경량 JSON으로 내보내는 스크립트.
+
+- 개인정보(watchlist, alert_logs 등)는 절대 포함하지 않습니다.
+- 실행 예:
+    python scripts/export_static.py
+    python scripts/export_static.py --db path/to/database.db --out ../frontend/public/data
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from collections import defaultdict
+from datetime import datetime, timedelta
+from pathlib import Path
+
+BACKEND_DIR = Path(__file__).parent.parent
+sys.path.insert(0, str(BACKEND_DIR))
+
+from sqlalchemy import create_engine, func
+from sqlalchemy.orm import sessionmaker
+
+from models import CollectLog, Complex, News, Prediction, Region, Transaction, UnitType
+from services.district_stats import PYEONG, get_district_stats, get_complex_ids_for_district
+from services.region_rules import DISTRICT_LIST, REGION_RULES
+
+
+def _write_json(path: Path, data) -> int:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    path.write_text(raw, encoding="utf-8")
+    return len(raw.encode("utf-8"))
+
+
+def export_static(db_path: Path, out_dir: Path) -> None:
+    if not db_path.exists():
+        raise FileNotFoundError(f"DB 파일을 찾을 수 없습니다: {db_path}")
+
+    engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
+    Session = sessionmaker(bind=engine)
+    db = Session()
+
+    try:
+        # 1. Regions (교정된 처인구 41461 포함, 잘못된 41465 처인구 제외)
+        regions_rows = db.query(Region).order_by(Region.sido, Region.sigungu, Region.dong).all()
+        regions = []
+        seen_codes = set()
+        for r in regions_rows:
+            if r.sigungu == "처인구" and r.dong_code.startswith("41465"):
+                continue
+            if r.dong_code in seen_codes:
+                continue
+            seen_codes.add(r.dong_code)
+            regions.append({
+                "id": r.id,
+                "sido": r.sido,
+                "sigungu": r.sigungu,
+                "dong": r.dong,
+                "dong_code": r.dong_code,
+            })
+
+        # 처인구 정식 코드가 DB에 없으면 기본 시드 보충
+        from main import SEED_REGIONS
+        next_id = max((r["id"] for r in regions), default=0) + 1
+        for sido, sigungu, dong, dong_code in SEED_REGIONS:
+            if dong_code not in seen_codes:
+                regions.append({
+                    "id": next_id,
+                    "sido": sido,
+                    "sigungu": sigungu,
+                    "dong": dong,
+                    "dong_code": dong_code,
+                })
+                seen_codes.add(dong_code)
+                next_id += 1
+
+        # 2. Complexes, UnitTypes, Predictions, Transactions
+        complexes = db.query(Complex).all()
+        unit_types = db.query(UnitType).all()
+        predictions = db.query(Prediction).all()
+        all_txs = (
+            db.query(
+                Transaction.id,
+                Transaction.complex_id,
+                Transaction.unit_type_id,
+                Transaction.price,
+                Transaction.floor,
+                Transaction.deal_date,
+                Transaction.area,
+            )
+            .order_by(Transaction.deal_date.desc(), Transaction.id.desc())
+            .all()
+        )
+
+        ut_by_complex: dict[int, list[dict]] = defaultdict(list)
+        ut_map: dict[int, dict] = {}
+        for ut in unit_types:
+            item = {
+                "id": ut.id,
+                "area_type": ut.area_type,
+                "exclusive_area": ut.exclusive_area,
+                "floor_plan": ut.floor_plan,
+            }
+            ut_by_complex[ut.complex_id].append(item)
+            ut_map[ut.id] = item
+
+        pred_map: dict[str, dict] = {}
+        for p in predictions:
+            key = f"{p.complex_id}:{p.unit_type_id or 0}"
+            pred_map[key] = {
+                "id": p.id,
+                "confidence": p.confidence,
+                "reason": p.reason,
+                "pred_3m": p.pred_3m,
+                "pred_3m_low": p.pred_3m_low,
+                "pred_3m_high": p.pred_3m_high,
+                "pred_6m": p.pred_6m,
+                "pred_6m_low": p.pred_6m_low,
+                "pred_6m_high": p.pred_6m_high,
+                "pred_12m": p.pred_12m,
+                "pred_12m_low": p.pred_12m_low,
+                "pred_12m_high": p.pred_12m_high,
+                "pred_target": p.pred_target,
+                "pred_target_date": p.pred_target_date,
+                "created_at": p.created_at.isoformat() if p.created_at else None,
+            }
+
+        # 단지별 최신가 & 구별 경량 거래 배열
+        complex_latest: dict[int, tuple[int, str]] = {}
+        complex_tx_count: dict[int, int] = defaultdict(int)
+        tx_by_lawd: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
+        complex_lawd = {c.id: (c.dong_code or "")[:5] for c in complexes}
+
+        for tid, cid, utid, price, floor, deal_date, area in all_txs:
+            complex_tx_count[cid] += 1
+            if cid not in complex_latest:
+                complex_latest[cid] = (price, deal_date)
+            lawd = complex_lawd.get(cid, "other")
+            # 압축 튜플: [id, unit_type_id, deal_date, price, floor, area]
+            tx_by_lawd[lawd][str(cid)].append([
+                tid,
+                utid,
+                deal_date,
+                price,
+                floor,
+                round(area, 2) if area is not None else None,
+            ])
+
+        complexes_index = []
+        for c in complexes:
+            latest_price, latest_date = complex_latest.get(c.id, (None, None))
+            uts = sorted(ut_by_complex.get(c.id, []), key=lambda x: x["exclusive_area"] or 0)
+            complexes_index.append({
+                "id": c.id,
+                "name": c.name,
+                "dong_code": c.dong_code,
+                "address": c.address,
+                "total_units": c.total_units,
+                "build_year": c.build_year,
+                "builder": c.builder,
+                "recent_price": latest_price,
+                "recent_date": latest_date,
+                "tx_count": complex_tx_count.get(c.id, 0),
+                "unit_type_count": len(uts),
+                "unit_types": uts,
+            })
+
+        # 기본 샘플 관심 단지 추천용 (거래량 상위 & 다양한 구에서 3개 선택)
+        sample_watchlist = []
+        picked_lawds = set()
+        for c in sorted(complexes_index, key=lambda x: x["tx_count"], reverse=True):
+            lawd = (c["dong_code"] or "")[:5]
+            if lawd in picked_lawds or not c["unit_types"] or not c["recent_price"]:
+                continue
+            # 84㎡ 근처 우선 선택
+            best_ut = min(c["unit_types"], key=lambda u: abs((u["exclusive_area"] or 0) - 84.0))
+            sample_watchlist.append({
+                "complex_id": c["id"],
+                "unit_type_id": best_ut["id"],
+                "target_price": int(round(c["recent_price"] * 0.95 / 1000) * 1000),
+                "alert_types": ["BELOW_TARGET", "PRICE_DROP_5"],
+            })
+            picked_lawds.add(lawd)
+            if len(sample_watchlist) >= 3:
+                break
+
+        # 3. Districts compare + top complexes
+        district_compare = get_district_stats(db)
+        district_top: dict[str, list[dict]] = {}
+        for lawd_cd, _ in DISTRICT_LIST:
+            cids = get_complex_ids_for_district(db, lawd_cd)
+            if not cids:
+                district_top[lawd_cd] = []
+                continue
+            rows = (
+                db.query(
+                    Transaction.complex_id,
+                    func.count().label("cnt"),
+                    func.avg(Transaction.price).label("avg_price"),
+                    func.avg(Transaction.area).label("avg_area"),
+                )
+                .filter(Transaction.complex_id.in_(cids))
+                .group_by(Transaction.complex_id)
+                .order_by(func.count().desc())
+                .limit(5)
+                .all()
+            )
+            c_lookup = {c.id: c for c in complexes}
+            top_list = []
+            for cid, cnt, avg_price, avg_area in rows:
+                co = c_lookup.get(cid)
+                ppp = round(avg_price / (avg_area / PYEONG)) if avg_price and avg_area and avg_area > 0 else None
+                top_list.append({
+                    "complex_id": cid,
+                    "complex_name": co.name if co else "?",
+                    "tx_count": cnt,
+                    "avg_price": round(avg_price) if avg_price else None,
+                    "avg_price_per_pyeong": ppp,
+                    "build_year": co.build_year if co else None,
+                })
+            district_top[lawd_cd] = top_list
+
+        # 4. News (최신 250건 + 구별 최근 요약)
+        news_rows = (
+            db.query(News)
+            .filter(News.published_at.isnot(None))
+            .order_by(News.published_at.desc(), News.id.desc())
+            .limit(250)
+            .all()
+        )
+        news_list = [
+            {
+                "id": n.id,
+                "title": n.title,
+                "url": n.url,
+                "published_at": n.published_at.isoformat() if n.published_at else None,
+                "region": n.region,
+                "sentiment": n.sentiment,
+                "category": n.category,
+                "impact_score": n.impact_score,
+                "summary": n.summary,
+            }
+            for n in news_rows
+        ]
+
+        # 최근 뉴스 기준일(데이터 내 최신 날짜 기준 7일)로 구별 요약 산출
+        latest_news_dt = news_rows[0].published_at if news_rows else datetime.utcnow()
+        cutoff_7d = latest_news_dt - timedelta(days=7)
+        region_summary_map: dict[str, dict] = {}
+        for n in news_rows:
+            if not n.region or not n.published_at or n.published_at < cutoff_7d:
+                continue
+            entry = region_summary_map.setdefault(n.region, {
+                "region": n.region, "호재": 0, "악재": 0, "중립": 0, "total": 0,
+            })
+            if n.sentiment in ("호재", "악재", "중립"):
+                entry[n.sentiment] += 1
+            entry["total"] += 1
+        region_summary = sorted(region_summary_map.values(), key=lambda x: -x["total"])
+
+        # 5. Backfill status & tx_stats (Analysis 페이지용)
+        months_expected = 24
+        district_rows = []
+        total_collected = 0
+        for lawd_cd, name in DISTRICT_LIST:
+            months_done = (
+                db.query(func.count())
+                .filter(
+                    CollectLog.dong_code == lawd_cd,
+                    CollectLog.source == "backfill",
+                    CollectLog.status == "ok",
+                )
+                .scalar() or 0
+            )
+            cids = get_complex_ids_for_district(db, lawd_cd)
+            tx_cnt = (
+                db.query(func.count(Transaction.id))
+                .filter(Transaction.complex_id.in_(cids))
+                .scalar() or 0
+            ) if cids else 0
+            total_collected += months_done
+            district_rows.append({
+                "lawd_cd": lawd_cd,
+                "name": name,
+                "months_collected": months_done,
+                "months_expected": months_expected,
+                "percentage": round(months_done / months_expected * 100, 1),
+                "tx_count": tx_cnt,
+            })
+
+        total_expected = len(DISTRICT_LIST) * months_expected
+        last_log = (
+            db.query(CollectLog)
+            .order_by(CollectLog.collected_at.desc())
+            .first()
+        )
+        eligible_rows = (
+            db.query(
+                Transaction.complex_id,
+                Transaction.unit_type_id,
+                func.count().label("cnt"),
+            )
+            .filter(Transaction.unit_type_id.isnot(None))
+            .group_by(Transaction.complex_id, Transaction.unit_type_id)
+            .order_by(func.count().desc())
+            .all()
+        )
+        eligible_count = sum(1 for _, _, cnt in eligible_rows if cnt >= 12)
+        c_name_map = {c.id: c.name for c in complexes}
+        tx_stats = [
+            {
+                "complex_id": cid,
+                "complex_name": c_name_map.get(cid, "?"),
+                "unit_type_id": utid,
+                "unit_type_label": ut_map.get(utid, {}).get("area_type", "?"),
+                "tx_count": cnt,
+                "eligible": cnt >= 12,
+            }
+            for cid, utid, cnt in eligible_rows[:50]
+        ]
+
+        backfill_status = {
+            "districts": district_rows,
+            "total_months_expected": total_expected,
+            "total_months_collected": total_collected,
+            "percentage": round(total_collected / total_expected * 100, 1) if total_expected else 0,
+            "last_run_at": last_log.collected_at.strftime("%Y-%m-%d %H:%M") if last_log and last_log.collected_at else None,
+            "eligible_for_prediction": eligible_count,
+        }
+
+        meta = {
+            "exported_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "last_collected_at": backfill_status["last_run_at"],
+            "last_dong_code": last_log.dong_code if last_log else None,
+            "total_complexes": len(complexes_index),
+            "total_transactions": len(all_txs),
+            "total_news": len(news_list),
+            "backfill_status": backfill_status,
+            "tx_stats": tx_stats,
+            "sample_watchlist": sample_watchlist,
+            "region_rules": REGION_RULES,
+        }
+
+        # 파일 쓰기
+        total_bytes = 0
+        total_bytes += _write_json(out_dir / "meta.json", meta)
+        total_bytes += _write_json(out_dir / "regions.json", regions)
+        total_bytes += _write_json(out_dir / "complexes.json", complexes_index)
+        total_bytes += _write_json(out_dir / "predictions.json", pred_map)
+        total_bytes += _write_json(out_dir / "districts.json", {
+            "compare": district_compare,
+            "top_complexes": district_top,
+        })
+        total_bytes += _write_json(out_dir / "news.json", {
+            "items": news_list,
+            "region_summary": region_summary,
+        })
+
+        for lawd, c_txs in tx_by_lawd.items():
+            total_bytes += _write_json(out_dir / f"tx_{lawd}.json", c_txs)
+
+        print(
+            f"[Export] 완료 → {out_dir}\n"
+            f"  단지 {len(complexes_index)}개 / 거래 {len(all_txs):,}건 / 뉴스 {len(news_list)}건\n"
+            f"  총 JSON 크기: {total_bytes / 1024:.1f} KB ({total_bytes / 1024 / 1024:.2f} MB)"
+        )
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="SweetHome 정적 배포용 JSON 스냅샷 익스포터")
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=BACKEND_DIR / "database.db",
+        help="원본 SQLite DB 경로",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=BACKEND_DIR.parent / "frontend" / "public" / "data",
+        help="출력 디렉토리 경로",
+    )
+    args = parser.parse_args()
+    export_static(args.db, args.out)
