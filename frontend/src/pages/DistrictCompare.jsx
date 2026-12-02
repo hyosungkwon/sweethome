@@ -35,9 +35,10 @@ function SentimentBadge({ score }) {
 }
 
 function RegBadge({ type }) {
-  if (type === '투기과열') return <span className="px-1.5 py-0.5 text-xs rounded bg-red-900/30 border border-red-800 text-red-400">{type}</span>
-  if (type === '조정지역') return <span className="px-1.5 py-0.5 text-xs rounded bg-yellow-900/30 border border-yellow-800 text-yellow-400">{type}</span>
-  return <span className="px-1.5 py-0.5 text-xs rounded bg-gray-800 border border-gray-700 text-gray-400">{type}</span>
+  const s = String(type || '')
+  if (s.includes('투기과열')) return <span className="px-1.5 py-0.5 text-xs rounded bg-red-900/30 border border-red-800 text-red-400">투기과열·조정</span>
+  if (s.includes('조정')) return <span className="px-1.5 py-0.5 text-xs rounded bg-yellow-900/30 border border-yellow-800 text-yellow-400">조정지역</span>
+  return <span className="px-1.5 py-0.5 text-xs rounded bg-gray-800 border border-gray-700 text-gray-400">{s || '일반'}</span>
 }
 
 function SortIcon({ active, dir }) {
@@ -434,10 +435,9 @@ export default function DistrictCompare() {
             <p><span className="text-red-400">▲</span> 상승 &nbsp; <span className="text-blue-400">▼</span> 하락</p>
           </div>
           <div>
-            <p className="text-gray-400 font-medium mb-1">규제</p>
-            <p><span className="text-red-400">투기과열</span> LTV 50/30%</p>
-            <p><span className="text-yellow-400">조정지역</span> LTV 70/50%</p>
-            <p><span className="text-gray-400">일반</span> LTV 70~80%</p>
+            <p className="text-gray-400 font-medium mb-1">규제 (2026-07-01 기준)</p>
+            <p><span className="text-red-400">투기과열·조정</span> LTV 40% / 유주택 0%</p>
+            <p><span className="text-gray-400">일반(비규제)</span> LTV 70% / 생애최초 80%</p>
           </div>
           <div>
             <p className="text-gray-400 font-medium mb-1">LTV</p>

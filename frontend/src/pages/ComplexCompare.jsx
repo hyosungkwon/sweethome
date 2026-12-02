@@ -56,10 +56,11 @@ function AffordBadge({ v }) {
 
 function RegBadge({ v }) {
   if (!v) return <span className="text-gray-600 text-xs">-</span>
+  const s = String(v)
   const cls =
-    v === '투기과열' ? 'text-red-400' :
-    v === '조정지역' ? 'text-yellow-400' : 'text-gray-400'
-  return <span className={`text-xs ${cls}`}>{v}</span>
+    s.includes('투기과열') ? 'text-red-400' :
+    s.includes('조정') ? 'text-yellow-400' : 'text-gray-400'
+  return <span className={`text-xs ${cls}`}>{s}</span>
 }
 
 function ConfBadge({ v }) {

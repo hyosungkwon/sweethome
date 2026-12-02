@@ -3,14 +3,15 @@ import { Link } from 'react-router-dom'
 import { useProfile } from '../context/ProfileContext'
 import {
   REGION_RULE_LIST,
+  STRESS_DSR_ADD_RATE,
   calcBudgetForRule,
   formatPrice as fmtPrice,
 } from '../constants/regionRules'
 
-const REG_BADGE = {
-  '투기과열': 'text-red-400 bg-red-900/30 border-red-800',
-  '조정지역': 'text-yellow-400 bg-yellow-900/30 border-yellow-800',
-  '일반':     'text-green-400 bg-green-900/30 border-green-800',
+function getRegBadgeClass(regType = '') {
+  if (regType.includes('투기과열')) return 'text-red-400 bg-red-900/30 border-red-800'
+  if (regType.includes('조정')) return 'text-yellow-400 bg-yellow-900/30 border-yellow-800'
+  return 'text-green-400 bg-green-900/30 border-green-800'
 }
 
 export default function Calculator() {
@@ -22,7 +23,7 @@ export default function Calculator() {
   const [isNoHome, setIsNoHome] = useState(profile.is_no_home ?? true)
   const [interestRate, setInterestRate] = useState(profile.interest_rate || 3.5)
   const [loanPeriod, setLoanPeriod] = useState(profile.loan_period || 30)
-  const [regionCode, setRegionCode] = useState('41465')
+  const [regionCode, setRegionCode] = useState('41463')
   const [includeClosingCost, setIncludeClosingCost] = useState(true)
   const [savedNotice, setSavedNotice] = useState(false)
 
@@ -91,8 +92,23 @@ export default function Calculator() {
         <div>
           <h1 className="text-lg sm:text-xl font-bold text-gray-100">예산 계산기</h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-            보유 현금·연소득 기준 LTV · DSR 40% 최대 매수 가능가 역산
+            보유 현금·연소득 기준 LTV · 스트레스 DSR(+{STRESS_DSR_ADD_RATE.toFixed(1)}%p) · 대출한도 캡 반영 최대 매수 가능가 역산
           </p>
+          <div className="flex items-center gap-1.5 flex-wrap mt-2">
+            <span className={`px-2 py-0.5 text-[11px] rounded border ${getRegBadgeClass(selectedRule.regulationType)}`}>
+              규제 기준일 {selectedRule.effectiveFrom} · {selectedRule.shortName} LTV {isNoHome ? selectedRule.ltvNoHome : selectedRule.ltv1Home}% · 한도 {fmtPrice(scenarios.maximum.loanCap)}
+            </span>
+            {selectedRule.isTohe && (
+              <span className="px-2 py-0.5 text-[11px] rounded border border-red-800/70 bg-red-900/20 text-red-300">
+                토지거래허가구역 (실거주 의무)
+              </span>
+            )}
+            {selectedRule.verified === false && (
+              <span className="px-2 py-0.5 text-[11px] rounded border border-yellow-700 bg-yellow-900/30 text-yellow-400">
+                확인 필요
+              </span>
+            )}
+          </div>
         </div>
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <button
@@ -327,12 +343,14 @@ export default function Calculator() {
                 </div>
               )}
               <div className="flex justify-between">
-                <span className="text-gray-500">월 원리금 상환</span>
+                <span className="text-gray-500">실제 월 원리금 상환</span>
                 <span className="text-gray-200 font-medium">월 {data.monthlyPayment.toLocaleString()}만원</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">총 DSR / 제한요인</span>
-                <span className="text-gray-300">{data.dsr}% ({data.bindingFactor})</span>
+                <span className="text-gray-500">심사 DSR (+{STRESS_DSR_ADD_RATE.toFixed(1)}%p) / 제한</span>
+                <span className="text-gray-300">
+                  {data.stressDsr}% (실제 {data.dsr}%) · {data.bindingFactor === 'LIMIT' ? '한도캡' : data.bindingFactor}
+                </span>
               </div>
             </div>
           </div>
@@ -364,8 +382,8 @@ export default function Calculator() {
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="text-xs font-semibold text-gray-100">{row.rule.name}</span>
-                    <span className={`px-1.5 py-0.5 rounded border text-[10px] ${REG_BADGE[row.rule.regulationType]}`}>
-                      {row.rule.regulationType}
+                    <span className={`px-1.5 py-0.5 rounded border text-[10px] ${getRegBadgeClass(row.rule.regulationType)}`}>
+                      {row.rule.type}
                     </span>
                   </div>
                   <span className="text-sm font-bold text-blue-400 flex-shrink-0">{fmtPrice(row.maxPrice)}</span>
@@ -409,8 +427,8 @@ export default function Calculator() {
                       {isSelected && <span className="ml-1.5 text-[10px] text-blue-400">● 선택</span>}
                     </td>
                     <td className="py-2.5 px-2 text-center">
-                      <span className={`px-1.5 py-0.5 rounded border text-[11px] ${REG_BADGE[row.rule.regulationType]}`}>
-                        {row.rule.regulationType}
+                      <span className={`px-1.5 py-0.5 rounded border text-[11px] ${getRegBadgeClass(row.rule.regulationType)}`}>
+                        {row.rule.type}
                       </span>
                     </td>
                     <td className="py-2.5 px-2 text-center text-gray-300">{row.ltvPct}%</td>
@@ -421,9 +439,11 @@ export default function Calculator() {
                       <span className={`px-1.5 py-0.5 rounded text-[11px] ${
                         row.bindingFactor === 'LTV'
                           ? 'bg-purple-900/30 text-purple-300'
-                          : 'bg-cyan-900/30 text-cyan-300'
+                          : row.bindingFactor === 'LIMIT'
+                            ? 'bg-orange-900/30 text-orange-300'
+                            : 'bg-cyan-900/30 text-cyan-300'
                       }`}>
-                        {row.bindingFactor}
+                        {row.bindingFactor === 'LIMIT' ? '한도캡' : row.bindingFactor}
                       </span>
                     </td>
                   </tr>

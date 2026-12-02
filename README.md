@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.6.1)
+## 주요 기능 (v1.7.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -135,6 +135,11 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.7.0** (Phase 12-2 / A-3 — 규제·LTV 40% 정정 · 시가별 대출한도 캡 · 스트레스 DSR):
+  - **규제 상수 정정 (`region_rules.py` ↔ `regionRules.js` 1:1 동기화)**: 용인 기흥구(`41463`, 2026-07-01 지정)·성남 3구·용인 수지구 투기과열·조정대상지역(`LTV 40% / 유주택 0%`, 토지거래허가구역) 및 용인 처인구 비규제(`LTV 70% / 유주택 60%`) 공식 공고 근거·기준일(`effective_from`, `source`, `verified`) 반영
+  - **대출 심사 정교화**: 시가별 주담대 한도 캡(15억 이하 6억 / 15~25억 4억 / 25억 초과 2억) 및 수도권 스트레스 DSR(+3.0%p) 가산 심사 적용, `simulator.py`↔`scorer.py` 및 `regionRules.js`↔`staticClient.js` 계산 중복 제거
+  - **UI & 회귀 테스트**: 시뮬레이터·예산계산기에 규제 기준일·LTV·한도캡 배지 및 심사 DSR/실제 월납입 분리 표시, `backend/tests/test_simulator.py` 7개 회귀 테스트 및 JS 1:1 패리티 검증 통과
 
 - **v1.6.1** (3년치(36개월) 수집 전환 · 수집현황 정합 · 개선/신규기능 문서화):
   - **수집 기간 기본값 24개월 → 36개월(3년)**: `backend/services/region_rules.py`에 단일 상수 `DEFAULT_BACKFILL_MONTHS = 36`을 두고, `update_snapshot.py`·`backfill_collect.py`·`export_static.py`·`routers/admin.py`가 모두 이 값을 참조하도록 통일 (값 변경 시 한 곳만 수정)

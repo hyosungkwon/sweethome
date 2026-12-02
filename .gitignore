@@ -2,7 +2,9 @@
 .env
 .env.local
 .env.*.local
+.env.txt
 backend/.env
+backend/.env.txt
 
 # Database & Local Data
 *.db

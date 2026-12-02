@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useProfile } from '../context/ProfileContext'
 import { api } from '../api/client'
-import { REGION_RULE_LIST, formatPrice } from '../constants/regionRules'
+import { REGION_RULE_LIST, STRESS_DSR_ADD_RATE, formatPrice, getRegionRule, loanCap } from '../constants/regionRules'
 
 const TYPE_COLOR = {
   '투기과열': 'text-red-400 bg-red-900/30 border-red-800',
@@ -22,9 +22,9 @@ function ResultCard({ label, value, sub, highlight }) {
 
 export default function Simulator() {
   const { profile, openProfileModal } = useProfile()
-  const [propertyPrice, setPropertyPrice] = useState(80000)
-  const [priceInput, setPriceInput] = useState('8')
-  const [regionCode, setRegionCode] = useState('41135')
+  const [propertyPrice, setPropertyPrice] = useState(97000)
+  const [priceInput, setPriceInput] = useState('9.7')
+  const [regionCode, setRegionCode] = useState('41463')
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -83,7 +83,9 @@ export default function Simulator() {
 
       <div>
         <h1 className="text-lg sm:text-xl font-bold text-gray-100">대출 시뮬레이터</h1>
-        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">LTV·DSR 기준 최대 대출 가능액을 계산합니다</p>
+        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+          LTV · 수도권 스트레스 DSR(+{STRESS_DSR_ADD_RATE.toFixed(1)}%p) · 시가별 대출한도 캡 기준 최대 대출 가능액 계산
+        </p>
       </div>
 
       {!hasProfile && (
@@ -211,20 +213,29 @@ export default function Simulator() {
                   {result.is_feasible ? '매입 가능' : '매입 어려움'}
                 </p>
                 <p className="text-xs text-gray-400">
-                  {result.is_feasible
-                    ? `자기자본 충분 · DSR ${result.dsr}%`
-                    : result.cash_shortfall > 0
-                      ? `자기자본 ${formatPrice(result.cash_shortfall)} 부족`
-                      : `DSR ${result.dsr}% 초과 (한도 40%)`
+                  {result.ltv_pct === 0
+                    ? '규제지역 유주택자 주담대 제한(LTV 0%) — 전액 자기자본 필요'
+                    : result.is_feasible
+                      ? `자기자본 충분 · 심사 DSR ${result.stress_dsr ?? result.dsr}% (실제 ${result.dsr}%)`
+                      : result.cash_shortfall > 0
+                        ? `자기자본 ${formatPrice(result.cash_shortfall)} 부족`
+                        : `심사 DSR ${result.stress_dsr ?? result.dsr}% 초과 (한도 40%)`
                   }
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <span className={`px-2 py-0.5 text-xs rounded border ${TYPE_COLOR[result.region_type] ?? ''}`}>
-                {result.region_type}
+                {result.regulation_type || result.region_type}
               </span>
-              <span className="text-xs text-gray-400">LTV {result.ltv_pct}%</span>
+              <span className="px-2 py-0.5 text-xs rounded border border-gray-700 bg-gray-800 text-gray-300">
+                규제 기준일 {result.effective_from || getRegionRule(regionCode).effectiveFrom} · {getRegionRule(regionCode).shortName} LTV {result.ltv_pct}% · 한도 {formatPrice(result.loan_cap ?? loanCap(propertyPrice))}
+              </span>
+              {result.verified === false && (
+                <span className="px-2 py-0.5 text-xs rounded border border-yellow-700 bg-yellow-900/30 text-yellow-400">
+                  규제 확인 필요
+                </span>
+              )}
             </div>
           </div>
 
@@ -232,33 +243,33 @@ export default function Simulator() {
             <ResultCard
               label="최대 대출 가능액"
               value={formatPrice(result.max_loan)}
-              sub={`제한: ${result.binding_factor}`}
+              sub={`제한: ${result.binding_factor === 'LIMIT' ? '시가별 한도 캡' : result.binding_factor}`}
               highlight
             />
             <ResultCard
               label="필요 자기자본"
               value={formatPrice(result.required_cash)}
-              sub={`보유 ${formatPrice(profile.cash)}`}
+              sub={`보유 ${formatPrice(profile.cash)} (+취득세 별도)`}
             />
             <ResultCard
-              label="월 납입금"
+              label="실제 월 납입금"
               value={`${result.monthly_payment.toFixed(0)}만원`}
-              sub="원리금균등상환"
+              sub={`적용 금리 ${profile.interest_rate || 3.5}% 원리금균등`}
             />
             <ResultCard
-              label="DSR"
-              value={`${result.dsr}%`}
-              sub="40% 이내 권장"
+              label={`심사 DSR (스트레스 +${STRESS_DSR_ADD_RATE.toFixed(1)}%p)`}
+              value={`${result.stress_dsr ?? result.dsr}%`}
+              sub={`실제 DSR ${result.dsr}% · 심사금리 ${result.stress_rate ?? ((profile.interest_rate || 3.5) + STRESS_DSR_ADD_RATE)}%`}
             />
             <ResultCard
-              label="LTV 한도"
-              value={formatPrice(result.ltv_limit)}
-              sub={`매매가 × ${result.ltv_pct}%`}
+              label="LTV / 대출 한도 캡"
+              value={formatPrice(Math.min(result.ltv_limit, result.loan_cap ?? loanCap(propertyPrice)))}
+              sub={`LTV ${formatPrice(result.ltv_limit)} · 캡 ${formatPrice(result.loan_cap ?? loanCap(propertyPrice))}`}
             />
             <ResultCard
-              label="DSR 한도 대출"
+              label="DSR 한도 대출 (스트레스)"
               value={formatPrice(result.dsr_limit)}
-              sub="소득 기준 최대"
+              sub={`심사금리 ${result.stress_rate ?? ((profile.interest_rate || 3.5) + STRESS_DSR_ADD_RATE)}% 기준`}
             />
           </div>
 

@@ -3,7 +3,11 @@
  * 모든 계산 공식(LTV/DSR, 100점 종합 투자 점수, 기간별 시세 요약)은 백엔드와 동일합니다.
  */
 
-import { REGION_RULES as FRONT_REGION_RULES, DEFAULT_REGION_RULE } from '../constants/regionRules'
+import {
+  REGION_RULES as FRONT_REGION_RULES,
+  DEFAULT_REGION_RULE,
+  simulateLoan,
+} from '../constants/regionRules'
 
 const PYEONG = 3.3058
 const WL_STORAGE_KEY = 'sweethome_static_watchlist_v1'
@@ -100,53 +104,8 @@ function filterTxs(txs, { unitTypeId, period } = {}) {
   return list
 }
 
-function calcMonthlyPayment(loan, rate, years) {
-  if (loan <= 0) return 0
-  const r = rate / 100 / 12
-  const n = years * 12
-  if (r === 0) return loan / n
-  const f = Math.pow(1 + r, n)
-  return loan * r * f / (f - 1)
-}
-
-function calcMaxLoan(monthly, rate, years) {
-  if (monthly <= 0) return 0
-  const r = rate / 100 / 12
-  const n = years * 12
-  if (r === 0) return Math.floor(monthly * n)
-  const f = Math.pow(1 + r, n)
-  return Math.floor(monthly * (f - 1) / (r * f))
-}
-
-function simulateLocal({ property_price, cash, annual_income, existing_monthly = 0, is_no_home = true, interest_rate = 3.5, loan_period = 30, region_code = '41135' }) {
-  const rule = REGION_RULES[(region_code || '').slice(0, 5)] || DEFAULT_RULE
-  const ltv_pct = is_no_home ? rule.ltv_no_home : rule.ltv_1home
-  const ltv_limit = Math.floor(property_price * ltv_pct / 100)
-  const monthly_income = annual_income / 12
-  const max_monthly_new = monthly_income * 0.4 - existing_monthly
-  const dsr_limit = calcMaxLoan(Math.max(0, max_monthly_new), interest_rate, loan_period)
-  const max_loan = Math.min(ltv_limit, dsr_limit)
-  const required_cash = property_price - max_loan
-  const monthly_payment = calcMonthlyPayment(max_loan, interest_rate, loan_period)
-  const total_monthly = monthly_payment + existing_monthly
-  const dsr = monthly_income > 0 ? Number((total_monthly / monthly_income * 100).toFixed(1)) : 0
-  const cash_shortfall = Math.max(0, required_cash - cash)
-
-  return {
-    region_name: rule.name,
-    region_type: rule.type,
-    ltv_pct,
-    ltv_limit,
-    dsr_limit,
-    max_loan,
-    required_cash: Math.round(required_cash),
-    monthly_payment: Number(monthly_payment.toFixed(1)),
-    total_monthly: Number(total_monthly.toFixed(1)),
-    dsr,
-    is_feasible: cash >= required_cash && dsr <= 40,
-    cash_shortfall: Math.round(cash_shortfall),
-    binding_factor: ltv_limit <= dsr_limit ? 'LTV' : 'DSR',
-  }
+function simulateLocal(params) {
+  return simulateLoan(params)
 }
 
 function loadLocalPredictions() {
@@ -251,9 +210,10 @@ async function computeScoreLocal(complexId, unitTypeId, params = {}) {
       region_code: dong_code.slice(0, 5),
     })
     const userCash = Number(params.cash || 0)
-    if (userCash >= sim.required_cash && sim.dsr <= 40) {
-      afford = sim.dsr <= 37 ? 'ok' : 'tight'
-    } else if (userCash >= sim.required_cash * 0.92 && sim.dsr <= 40) {
+    const stressDsr = sim.stress_dsr ?? sim.dsr
+    if (userCash >= sim.required_cash && stressDsr <= 40) {
+      afford = stressDsr <= 37 ? 'ok' : 'tight'
+    } else if (userCash >= sim.required_cash * 0.92 && stressDsr <= 40) {
       afford = 'tight'
     } else {
       afford = 'no'

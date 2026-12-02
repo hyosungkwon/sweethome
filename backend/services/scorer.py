@@ -4,29 +4,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 
-from services.region_rules import REGION_LTV
-
-
-def _calc_monthly_payment(loan: float, rate: float, years: int) -> float:
-    if loan <= 0:
-        return 0.0
-    r = rate / 100 / 12
-    n = years * 12
-    if r == 0:
-        return loan / n
-    factor = (1 + r) ** n
-    return loan * r * factor / (factor - 1)
-
-
-def _calc_max_loan(monthly: float, rate: float, years: int) -> float:
-    if monthly <= 0:
-        return 0.0
-    r = rate / 100 / 12
-    n = years * 12
-    if r == 0:
-        return monthly * n
-    factor = (1 + r) ** n
-    return monthly * (factor - 1) / (r * factor)
+from services.simulator import simulate as _simulate_loan
 
 
 def _get_affordability(
@@ -39,24 +17,23 @@ def _get_affordability(
     interest_rate: float,
     loan_period: int,
 ) -> str:
-    region_code = (dong_code or '')[:5]
-    rule = REGION_LTV.get(region_code, {"ltv_no_home": 70, "ltv_1home": 60})
-    ltv_pct = rule["ltv_no_home"] if is_no_home else rule["ltv_1home"]
-    ltv_limit = current_price * ltv_pct / 100
-
-    monthly_income = annual_income / 12
-    max_monthly_new = monthly_income * 0.4 - existing_monthly
-    dsr_limit = _calc_max_loan(max_monthly_new, interest_rate, loan_period)
-
-    max_loan = min(ltv_limit, max(0.0, dsr_limit))
-    required_cash = current_price - max_loan
-    monthly = _calc_monthly_payment(max_loan, interest_rate, loan_period)
-    dsr = (monthly + existing_monthly) / monthly_income * 100
+    sim = _simulate_loan(
+        property_price=current_price,
+        cash=cash or 0,
+        annual_income=annual_income,
+        existing_monthly=existing_monthly,
+        is_no_home=is_no_home,
+        interest_rate=interest_rate,
+        loan_period=loan_period,
+        region_code=(dong_code or "")[:5],
+    )
     user_cash = cash or 0
+    required_cash = sim["required_cash"]
+    stress_dsr = sim["stress_dsr"]
 
-    if user_cash >= required_cash and dsr <= 40:
-        return 'ok' if dsr <= 37 else 'tight'
-    if user_cash >= required_cash * 0.92 and dsr <= 40:
+    if user_cash >= required_cash and stress_dsr <= 40:
+        return 'ok' if stress_dsr <= 37 else 'tight'
+    if user_cash >= required_cash * 0.92 and stress_dsr <= 40:
         return 'tight'
     return 'no'
 
