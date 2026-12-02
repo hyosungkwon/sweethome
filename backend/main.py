@@ -12,7 +12,7 @@ from services.molit import collect_all_dongs
 
 load_dotenv()
 
-app = FastAPI(title="SweetHome API", version="3.0.0")
+app = FastAPI(title="SweetHome API", version="1.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -108,20 +108,21 @@ SEED_REGIONS = [
     ("경기도", "기흥구", "청덕동",     "4146311400"),
     ("경기도", "기흥구", "하갈동",     "4146311500"),
     ("경기도", "기흥구", "흥덕동",     "4146311600"),
-    # 용인시 처인구
-    ("경기도", "처인구", "고림동",     "4146510900"),
-    ("경기도", "처인구", "김량장동",   "4146511000"),
-    ("경기도", "처인구", "남동",       "4146511100"),
-    ("경기도", "처인구", "역북동",     "4146511200"),
-    ("경기도", "처인구", "삼가동",     "4146511300"),
-    ("경기도", "처인구", "유방동",     "4146511400"),
-    ("경기도", "처인구", "포곡읍",     "4146511500"),
-    ("경기도", "처인구", "모현읍",     "4146511600"),
-    ("경기도", "처인구", "이동읍",     "4146511700"),
-    ("경기도", "처인구", "남사읍",     "4146511800"),
-    ("경기도", "처인구", "원삼면",     "4146511900"),
-    ("경기도", "처인구", "백암면",     "4146512000"),
-    ("경기도", "처인구", "양지면",     "4146512100"),
+    # 용인시 처인구 (LAWD_CD: 41461)
+    ("경기도", "처인구", "김량장동",   "4146110100"),
+    ("경기도", "처인구", "남동",       "4146110200"),
+    ("경기도", "처인구", "역북동",     "4146110300"),
+    ("경기도", "처인구", "삼가동",     "4146110400"),
+    ("경기도", "처인구", "유방동",     "4146110500"),
+    ("경기도", "처인구", "고림동",     "4146110600"),
+    ("경기도", "처인구", "마평동",     "4146110700"),
+    ("경기도", "처인구", "포곡읍",     "4146125000"),
+    ("경기도", "처인구", "모현읍",     "4146125300"),
+    ("경기도", "처인구", "이동읍",     "4146125600"),
+    ("경기도", "처인구", "남사읍",     "4146125900"),
+    ("경기도", "처인구", "원삼면",     "4146131000"),
+    ("경기도", "처인구", "백암면",     "4146132000"),
+    ("경기도", "처인구", "양지면",     "4146133000"),
 ]
 
 
@@ -141,7 +142,7 @@ async def _prediction_batch():
 
     db = SessionLocal()
     try:
-        from models import Watchlist, UnitType
+        from models import Watchlist, UnitType, Transaction
 
         # 즐겨찾기 단지 우선
         wl_pairs = {
@@ -344,16 +345,31 @@ def _run_migrations():
 def _seed_regions():
     db = SessionLocal()
     try:
-        if db.query(Region).count() > 0:
-            return
+        # 과거 잘못 시드된 처인구 코드(4146510900~4146512100) 자동 정리
+        bad_cheoin = (
+            db.query(Region)
+            .filter(Region.sigungu == "처인구", Region.dong_code.like("41465%"))
+            .all()
+        )
+        if bad_cheoin:
+            for r in bad_cheoin:
+                db.delete(r)
+            db.commit()
+            print(f"[Seed] 잘못된 처인구 코드 {len(bad_cheoin)}건 정리 완료")
+
+        existing_codes = {code for (code,) in db.query(Region.dong_code).all()}
+        added = 0
         for sido, sigungu, dong, dong_code in SEED_REGIONS:
-            db.add(Region(sido=sido, sigungu=sigungu, dong=dong, dong_code=dong_code))
-        db.commit()
-        print(f"[Seed] {len(SEED_REGIONS)}개 법정동 데이터 삽입 완료")
+            if dong_code not in existing_codes:
+                db.add(Region(sido=sido, sigungu=sigungu, dong=dong, dong_code=dong_code))
+                added += 1
+        if added:
+            db.commit()
+            print(f"[Seed] {added}개 법정동 데이터 삽입 완료")
     finally:
         db.close()
 
 
 @app.get("/")
 def root():
-    return {"status": "ok", "message": "SweetHome API v2 가동 중"}
+    return {"status": "ok", "version": "1.1.0", "message": "SweetHome API v1.1.0 가동 중"}

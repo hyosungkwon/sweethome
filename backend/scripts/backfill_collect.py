@@ -25,15 +25,7 @@ load_dotenv()
 from database import SessionLocal, engine
 from models import Base, CollectLog, Region, Transaction, UnitType
 from services.molit import fetch_raw, save_transactions
-
-# ─── 대상 구 정의 (lawd_cd 기준) ─────────────────────────────────────────────
-DISTRICTS = [
-    ("41131", "성남 수정구"),
-    ("41133", "성남 중원구"),
-    ("41135", "성남 분당구"),
-    ("41463", "용인 기흥구"),
-    ("41465", "용인 수지구+처인구"),
-]
+from services.region_rules import DISTRICT_LIST as DISTRICTS
 
 CALL_DELAY   = 0.7   # 기본 호출 간격 (초)
 RETRY_WAIT   = 30.0  # 429 발생 시 대기 (초)

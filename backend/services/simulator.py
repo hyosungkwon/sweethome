@@ -1,13 +1,4 @@
-REGION_RULES = {
-    "41131": {"name": "성남시 수정구", "type": "조정",    "ltv_no_home": 70, "ltv_1home": 50, "is_tohe": False},
-    "41133": {"name": "성남시 중원구", "type": "조정",    "ltv_no_home": 70, "ltv_1home": 50, "is_tohe": False},
-    "41135": {"name": "성남시 분당구", "type": "투기과열", "ltv_no_home": 50, "ltv_1home": 30, "is_tohe": True},
-    "41461": {"name": "용인시 수지구", "type": "조정",    "ltv_no_home": 70, "ltv_1home": 50, "is_tohe": False},
-    "41463": {"name": "용인시 기흥구", "type": "일반",    "ltv_no_home": 70, "ltv_1home": 60, "is_tohe": False},
-    "41465": {"name": "용인시 처인구", "type": "일반",    "ltv_no_home": 80, "ltv_1home": 70, "is_tohe": False},
-}
-
-_DEFAULT_RULE = {"name": "기타", "type": "일반", "ltv_no_home": 70, "ltv_1home": 60, "is_tohe": False}
+from services.region_rules import REGION_RULES, DEFAULT_RULE as _DEFAULT_RULE
 
 
 def calc_monthly_payment(loan_manwon: float, annual_rate: float, years: int) -> float:

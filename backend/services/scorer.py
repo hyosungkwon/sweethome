@@ -4,14 +4,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 
-REGION_LTV = {
-    "41131": {"ltv_no_home": 70, "ltv_1home": 50},   # 수정구
-    "41133": {"ltv_no_home": 70, "ltv_1home": 50},   # 중원구
-    "41135": {"ltv_no_home": 50, "ltv_1home": 30},   # 분당구 (투기과열)
-    "41461": {"ltv_no_home": 70, "ltv_1home": 50},   # 처인구
-    "41463": {"ltv_no_home": 70, "ltv_1home": 60},   # 기흥구
-    "41465": {"ltv_no_home": 80, "ltv_1home": 70},   # 수지구
-}
+from services.region_rules import REGION_LTV
 
 
 def _calc_monthly_payment(loan: float, rate: float, years: int) -> float:

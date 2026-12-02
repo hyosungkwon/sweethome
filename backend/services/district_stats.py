@@ -3,36 +3,16 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from models import Region, Complex, Transaction, News
-
-DISTRICTS = [
-    ("41131", "성남 수정구", "조정지역"),
-    ("41133", "성남 중원구", "조정지역"),
-    ("41135", "성남 분당구", "투기과열"),
-    ("41463", "용인 기흥구", "조정지역"),
-    ("41465", "용인 수지구", "일반"),
-]
-
-REGION_LTV = {
-    "41131": {"ltv_no_home": 70, "ltv_1home": 50},
-    "41133": {"ltv_no_home": 70, "ltv_1home": 50},
-    "41135": {"ltv_no_home": 50, "ltv_1home": 30},
-    "41463": {"ltv_no_home": 70, "ltv_1home": 60},
-    "41465": {"ltv_no_home": 80, "ltv_1home": 70},
-}
+from services.region_rules import DISTRICTS, REGION_LTV, REGION_RULES
 
 PYEONG = 3.3058  # 1평 = 3.3058 m²
 
 
 def get_complex_ids_for_district(db: Session, lawd_cd: str) -> list[int]:
-    dong_codes = [
-        r.dong_code for r in
-        db.query(Region).filter(Region.dong_code.like(lawd_cd + "%")).all()
-    ]
-    if not dong_codes:
-        return []
+    """시군구 코드(5자리) prefix로 직접 조회해 미등록 법정동 단지도 누락 없이 포함."""
     return [
         c.id for c in
-        db.query(Complex).filter(Complex.dong_code.in_(dong_codes)).all()
+        db.query(Complex).filter(Complex.dong_code.like(lawd_cd + "%")).all()
     ]
 
 
@@ -68,19 +48,33 @@ def _deal_count(db: Session, complex_ids: list[int], from_date: str, to_date: st
     )
 
 
-def _news_sentiment(db: Session, keyword: str, days: int = 7) -> float | None:
+def _news_sentiment(db: Session, sigungu: str, city: str, days: int = 7) -> float | None:
     cutoff = (date.today() - timedelta(days=days)).isoformat()
-    rows = (
-        db.query(News.sentiment)
-        .filter(
-            News.region.like(f"%{keyword}%"),
-            News.published_at >= cutoff,
+    rows = []
+    if sigungu:
+        rows = (
+            db.query(News.sentiment)
+            .filter(
+                News.region.like(f"%{sigungu}%"),
+                News.published_at >= cutoff,
+            )
+            .all()
         )
-        .all()
-    )
+    if not rows and city:
+        rows = (
+            db.query(News.sentiment)
+            .filter(
+                News.region.like(f"%{city}%"),
+                News.published_at >= cutoff,
+            )
+            .all()
+        )
     if not rows:
         return None
-    score_map = {"positive": 1, "negative": -1, "neutral": 0}
+    score_map = {
+        "호재": 1, "악재": -1, "중립": 0,
+        "positive": 1, "negative": -1, "neutral": 0,
+    }
     scores = [score_map.get(r.sentiment, 0) for r in rows if r.sentiment]
     return round(sum(scores) / len(scores), 2) if scores else None
 
@@ -127,7 +121,8 @@ def get_district_stats(db: Session) -> list[dict]:
         )
 
         city = name.split()[0]
-        sentiment = _news_sentiment(db, city, days=7)
+        sigungu = REGION_RULES.get(lawd_cd, {}).get("sigungu", "")
+        sentiment = _news_sentiment(db, sigungu, city, days=7)
 
         results.append({
             "district_code": lawd_cd,

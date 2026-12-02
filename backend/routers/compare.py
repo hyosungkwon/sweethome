@@ -5,14 +5,10 @@ from typing import Optional
 from datetime import date, timedelta
 from database import get_db
 from models import Complex, UnitType, Transaction, News, Prediction, Region
-from services.scorer import compute_score, REGION_LTV
+from services.scorer import compute_score
+from services.region_rules import REGION_LTV, REGULATION_NAME
 
 PYEONG = 3.3058
-
-REGULATION_NAME = {
-    "41131": "조정지역", "41133": "조정지역", "41135": "투기과열",
-    "41461": "일반",     "41463": "조정지역", "41465": "일반",
-}
 
 router = APIRouter()
 

@@ -10,7 +10,7 @@ function fmt만(v) {
 
 function fmtPyeong(v) {
   if (v == null) return '-'
-  return `${(v / 10000).toFixed(0)}만원`
+  return `${Math.round(v).toLocaleString()}만원`
 }
 
 function ChangeBadge({ pct, suffix = '%' }) {

@@ -93,7 +93,7 @@ def _get_monthly_df(db: Session, complex_id: int, unit_type_id: int):
     return df, len(txs)
 
 
-def predict(db: Session, complex_id: int, unit_type_id: int) -> dict:
+def predict(db: Session, complex_id: int, unit_type_id: int, target_date: str | None = None) -> dict:
     import pandas as pd
 
     df, tx_count = _get_monthly_df(db, complex_id, unit_type_id)
@@ -137,7 +137,7 @@ def predict(db: Session, complex_id: int, unit_type_id: int) -> dict:
 
         p3, p6, p12 = _at(3), _at(6), _at(12)
 
-        tgt_ts = pd.Timestamp("2027-03-01")
+        tgt_ts = pd.Timestamp(target_date) if target_date else pd.Timestamp(_add_months(today, 12))
         row_tgt = forecast[forecast["ds"] >= tgt_ts]
         pred_target      = max(0, int(row_tgt.iloc[0]["yhat"])) if not row_tgt.empty else p12["mid"]
         pred_target_date = row_tgt.iloc[0]["ds"].strftime("%Y-%m-%d") if not row_tgt.empty else p12["date"]

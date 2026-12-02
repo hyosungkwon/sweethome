@@ -3,16 +3,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 from database import get_db
 from models import CollectLog, Transaction, Complex, UnitType, Region
+from services.region_rules import DISTRICT_LIST as DISTRICTS
 
 router = APIRouter()
 
-DISTRICTS = [
-    ("41131", "성남 수정구"),
-    ("41133", "성남 중원구"),
-    ("41135", "성남 분당구"),
-    ("41463", "용인 기흥구"),
-    ("41465", "용인 수지구+처인구"),
-]
 MONTHS_EXPECTED = 24
 
 
@@ -33,23 +27,18 @@ def backfill_status(db: Session = Depends(get_db)):
             .scalar() or 0
         )
 
-        # 해당 lawd_cd 소속 단지들의 총 거래 건수
-        region_codes = [
-            r.dong_code for r in
-            db.query(Region).filter(Region.dong_code.like(lawd_cd + "%")).all()
+        # 해당 lawd_cd 소속 단지들의 총 거래 건수 (법정동 prefix로 직접 집계)
+        complex_ids = [
+            c.id for c in
+            db.query(Complex).filter(Complex.dong_code.like(lawd_cd + "%")).all()
         ]
         tx_count = 0
-        if region_codes:
-            complex_ids = [
-                c.id for c in
-                db.query(Complex).filter(Complex.dong_code.in_(region_codes)).all()
-            ]
-            if complex_ids:
-                tx_count = (
-                    db.query(func.count(Transaction.id))
-                    .filter(Transaction.complex_id.in_(complex_ids))
-                    .scalar() or 0
-                )
+        if complex_ids:
+            tx_count = (
+                db.query(func.count(Transaction.id))
+                .filter(Transaction.complex_id.in_(complex_ids))
+                .scalar() or 0
+            )
 
         total_collected += months_done
         district_rows.append({

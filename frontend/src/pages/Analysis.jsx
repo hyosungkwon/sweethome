@@ -5,8 +5,9 @@ const DISTRICTS = [
   { lawd_cd: '41131', name: '성남 수정구' },
   { lawd_cd: '41133', name: '성남 중원구' },
   { lawd_cd: '41135', name: '성남 분당구' },
+  { lawd_cd: '41461', name: '용인 처인구' },
   { lawd_cd: '41463', name: '용인 기흥구' },
-  { lawd_cd: '41465', name: '용인 수지구+처인구' },
+  { lawd_cd: '41465', name: '용인 수지구' },
 ]
 
 function ProgressBar({ pct, color = 'bg-blue-500' }) {

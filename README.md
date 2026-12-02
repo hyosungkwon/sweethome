@@ -128,4 +128,5 @@ sweethome/
 
 ## 변경 이력
 
+- **v1.1.0** (Phase 8): 치명적 버그 수정 및 지역 코드·규제 규칙 통일 — `_prediction_batch` `Transaction` import 누락 수정, 용인 처인구(`41461`)/수지구(`41465`) 코드·LTV 단일 모듈(`region_rules.py`) 통일, 구별 비교 뉴스 한글 감성 매핑 및 평당가 포맷(`fmtPyeong`) 수정, `predictor.py` 목표일 동적화
 - **v1.0.0**: 초기 공개 저장소 구성 (Phase 7 기반 코드 정리, 민감정보 분리, 문서/환경변수 템플릿 완비)
