@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+sqlalchemy
+python-dotenv
+httpx
+xmltodict
+apscheduler
+pytz
+python-telegram-bot
+prophet
+numpy
+pandas

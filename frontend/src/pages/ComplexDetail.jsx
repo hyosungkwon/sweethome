@@ -1,0 +1,840 @@
+import { useState, useEffect, useMemo } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
+import {
+  ResponsiveContainer,
+  ComposedChart,
+  Line,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ReferenceLine,
+  RadarChart,
+  Radar,
+  PolarGrid,
+  PolarAngleAxis,
+} from 'recharts'
+import { api } from '../api/client'
+import { useProfile } from '../context/ProfileContext'
+import WatchlistModal from '../components/WatchlistModal'
+
+const SENTIMENT_STYLE = {
+  호재: { border: 'border-l-green-500', badge: 'bg-green-900/40 border-green-700 text-green-400' },
+  악재: { border: 'border-l-red-500',   badge: 'bg-red-900/40 border-red-700 text-red-400' },
+  중립: { border: 'border-l-gray-600',  badge: 'bg-gray-800 border-gray-700 text-gray-400' },
+}
+
+function RelatedNews({ complexId }) {
+  const [news, setNews] = useState([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    setLoading(true)
+    api.getNewsByComplex(complexId, 4)
+      .then(setNews)
+      .catch(() => {})
+      .finally(() => setLoading(false))
+  }, [complexId])
+
+  if (loading) return <p className="text-xs text-gray-600 py-2">불러오는 중...</p>
+  if (news.length === 0) return (
+    <p className="text-xs text-gray-600 py-2">관련 뉴스가 없습니다. 뉴스 페이지에서 수집하세요.</p>
+  )
+
+  return (
+    <div className="space-y-2">
+      {news.map(item => {
+        const style = SENTIMENT_STYLE[item.sentiment] || SENTIMENT_STYLE['중립']
+        return (
+          <a
+            key={item.id}
+            href={item.url || '#'}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`block border-l-4 ${style.border} pl-3 py-1 hover:bg-gray-800/40 rounded-r transition-colors group`}
+          >
+            <div className="flex items-start gap-2">
+              <span className={`flex-shrink-0 mt-0.5 px-1.5 py-0.5 text-xs rounded border ${style.badge}`}>
+                {item.sentiment}
+              </span>
+              <p className="text-xs text-gray-300 line-clamp-2 group-hover:text-blue-300 transition-colors leading-snug">
+                {item.title}
+              </p>
+            </div>
+            {item.published_at && (
+              <p className="text-xs text-gray-600 mt-1 pl-[calc(1.5rem+0.375rem)]">
+                {new Date(item.published_at).toLocaleDateString('ko-KR', { month: 'short', day: 'numeric' })}
+              </p>
+            )}
+          </a>
+        )
+      })}
+    </div>
+  )
+}
+
+function formatPrice(manwon) {
+  if (manwon == null) return '-'
+  if (manwon >= 10000) {
+    const eok = Math.floor(manwon / 10000)
+    const rem = manwon % 10000
+    return rem > 0 ? `${eok}억 ${rem.toLocaleString()}만` : `${eok}억`
+  }
+  return `${manwon.toLocaleString()}만`
+}
+
+const PERIODS = [
+  { key: '3m', label: '3개월' },
+  { key: '6m', label: '6개월' },
+  { key: '1y', label: '1년' },
+  { key: '3y', label: '3년' },
+]
+
+const PAGE_SIZE = 20
+
+// ─── 공유 콘텐츠 컴포넌트 (페이지 & 모달 공용) ────────────────────────────────
+
+export function ComplexDetailContent({ complexId, onClose }) {
+  const { profile } = useProfile()
+  const [complex, setComplex] = useState(null)
+  const [selectedUnitTypeId, setSelectedUnitTypeId] = useState(null)
+  const [period, setPeriod] = useState('1y')
+  const [prices, setPrices] = useState([])
+  const [summary, setSummary] = useState(null)
+  const [page, setPage] = useState(1)
+  const [showWatchlistModal, setShowWatchlistModal] = useState(false)
+  const [watchlistSaved, setWatchlistSaved] = useState(false)
+  const [loadingComplex, setLoadingComplex] = useState(true)
+  const [loadingPrices, setLoadingPrices] = useState(false)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    setLoadingComplex(true)
+    setComplex(null)
+    setError(null)
+    setPrices([])
+    setSummary(null)
+    setSelectedUnitTypeId(null)
+    setWatchlistSaved(false)
+    api.getComplexDetail(complexId)
+      .then(setComplex)
+      .catch(e => setError(e.message))
+      .finally(() => setLoadingComplex(false))
+  }, [complexId])
+
+  useEffect(() => {
+    if (!complex) return
+    setLoadingPrices(true)
+    setPage(1)
+    const opts = { period, unitTypeId: selectedUnitTypeId }
+    Promise.all([api.getPrices(complexId, opts), api.getPriceSummary(complexId, opts)])
+      .then(([p, s]) => { setPrices(p); setSummary(s) })
+      .catch(e => setError(e.message))
+      .finally(() => setLoadingPrices(false))
+  }, [complexId, complex, selectedUnitTypeId, period])
+
+  // 예측
+  const [prediction, setPrediction] = useState(null)
+  const [predRunning, setPredRunning] = useState(false)
+
+  // 종합 점수
+  const [score, setScore] = useState(null)
+  const [scoreLoading, setScoreLoading] = useState(false)
+
+  const profileParams = useMemo(() => ({
+    annual_income: profile.annual_income || undefined,
+    cash: profile.cash || undefined,
+    is_no_home: profile.is_no_home,
+    existing_monthly: profile.existing_monthly || undefined,
+    interest_rate: profile.interest_rate || 3.5,
+    loan_period: profile.loan_period || 30,
+  }), [profile])
+
+  useEffect(() => {
+    setPrediction(null)
+    setScore(null)
+    if (!selectedUnitTypeId) return
+    api.getPrediction(complexId, selectedUnitTypeId)
+      .then(setPrediction)
+      .catch(() => {})
+  }, [complexId, selectedUnitTypeId])
+
+  async function handleRunPrediction() {
+    if (!selectedUnitTypeId) return
+    setPredRunning(true)
+    try {
+      await api.runPrediction(complexId, selectedUnitTypeId)
+      const p = await api.getPrediction(complexId, selectedUnitTypeId)
+      setPrediction(p)
+      setScore(null)
+    } catch (e) {
+      alert(`예측 실패: ${e.message}`)
+    } finally {
+      setPredRunning(false)
+    }
+  }
+
+  async function handleLoadScore() {
+    if (!selectedUnitTypeId) return
+    setScoreLoading(true)
+    try {
+      const s = await api.getScore(complexId, selectedUnitTypeId, profileParams)
+      setScore(s)
+    } catch (e) {
+      alert(`점수 계산 실패: ${e.message}`)
+    } finally {
+      setScoreLoading(false)
+    }
+  }
+
+  const { maxPrice, minPrice } = useMemo(() => {
+    if (!prices.length) return {}
+    const ps = prices.map(p => p.price)
+    return { maxPrice: Math.max(...ps), minPrice: Math.min(...ps) }
+  }, [prices])
+
+  const sortedDesc = useMemo(() => [...prices].reverse(), [prices])
+  const totalPages = Math.ceil(sortedDesc.length / PAGE_SIZE)
+  const pageItems = sortedDesc.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
+  // 예측 포함 차트 데이터
+  const chartWithPred = useMemo(() => {
+    const base = prices.map(p => ({
+      deal_date: p.deal_date, price: p.price, pred: null, pred_low: null, pred_diff: null,
+    }))
+    if (!prediction?.pred_3m || prediction.confidence === '불가' || prediction.confidence === '미실행') {
+      return base
+    }
+    const today = new Date()
+    const addM = (mo) => {
+      const d = new Date(today.getFullYear(), today.getMonth() + mo, 1)
+      return d.toISOString().slice(0, 10)
+    }
+    const lastPrice = prices.length ? prices[prices.length - 1].price : 0
+    base.push(
+      { deal_date: addM(0),  price: null, pred: lastPrice,            pred_low: null, pred_diff: null },
+      { deal_date: addM(3),  price: null, pred: prediction.pred_3m,   pred_low: prediction.pred_3m_low,  pred_diff: (prediction.pred_3m_high  - prediction.pred_3m_low)  },
+      { deal_date: addM(6),  price: null, pred: prediction.pred_6m,   pred_low: prediction.pred_6m_low,  pred_diff: (prediction.pred_6m_high  - prediction.pred_6m_low)  },
+      { deal_date: addM(12), price: null, pred: prediction.pred_12m,  pred_low: prediction.pred_12m_low, pred_diff: (prediction.pred_12m_high - prediction.pred_12m_low) },
+    )
+    return base
+  }, [prices, prediction])
+
+  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), [])
+
+  if (loadingComplex) return (
+    <div className="flex items-center justify-center py-24">
+      <Spinner size="lg" />
+    </div>
+  )
+
+  if (error) return (
+    <div className="flex flex-col items-center justify-center py-24 gap-3">
+      <p className="text-red-400">{error}</p>
+      <button className="btn-secondary" onClick={onClose}>닫기</button>
+    </div>
+  )
+
+  if (!complex) return null
+
+  return (
+    <div className="space-y-5 p-6">
+      {showWatchlistModal && (
+        <WatchlistModal
+          complex={complex}
+          onClose={() => setShowWatchlistModal(false)}
+          onSaved={() => setWatchlistSaved(true)}
+        />
+      )}
+
+      {/* 헤더 */}
+      <div>
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-gray-100 leading-tight">{complex.name}</h1>
+            {complex.address && (
+              <p className="text-sm text-gray-500 mt-0.5 truncate">{complex.address}</p>
+            )}
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <button
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                watchlistSaved
+                  ? 'bg-yellow-600/20 border border-yellow-600 text-yellow-400'
+                  : 'bg-gray-800 border border-gray-700 text-gray-400 hover:border-yellow-600 hover:text-yellow-400'
+              }`}
+              onClick={() => setShowWatchlistModal(true)}
+            >
+              <svg className="w-3.5 h-3.5" fill={watchlistSaved ? 'currentColor' : 'none'} stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8}
+                  d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
+              </svg>
+              {watchlistSaved ? '즐겨찾기됨' : '즐겨찾기'}
+            </button>
+            <button
+              className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 hover:text-gray-200 hover:bg-gray-800 transition-colors"
+              onClick={onClose}
+              title="닫기 (Esc)"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 기본 정보 */}
+      <div className="card grid grid-cols-2 md:grid-cols-4 gap-4">
+        <InfoItem label="준공연도" value={complex.build_year ? `${complex.build_year}년` : '-'} />
+        <InfoItem label="세대수" value={complex.total_units ? `${complex.total_units.toLocaleString()}세대` : '-'} />
+        <InfoItem label="시공사" value={complex.builder || '-'} />
+        <InfoItem label="평형 종류" value={`${complex.unit_types.length}종`} />
+      </div>
+
+      {/* 평형 탭 + 예측 실행 */}
+      {complex.unit_types.length > 0 && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+              selectedUnitTypeId === null
+                ? 'bg-blue-600 text-white'
+                : 'bg-gray-800 text-gray-400 hover:bg-gray-700 hover:text-gray-200'
+            }`}
+            onClick={() => setSelectedUnitTypeId(null)}
+          >
+            전체
+          </button>
+          {[...complex.unit_types]
+            .sort((a, b) => (a.exclusive_area ?? 0) - (b.exclusive_area ?? 0))
+            .map(ut => (
+              <button
+                key={ut.id}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                  selectedUnitTypeId === ut.id
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-gray-800 text-gray-400 hover:bg-gray-700 hover:text-gray-200'
+                }`}
+                onClick={() => setSelectedUnitTypeId(ut.id)}
+              >
+                {ut.area_type ?? '-'}
+                <span className="ml-1 opacity-60">({ut.exclusive_area?.toFixed(0)}㎡)</span>
+              </button>
+            ))}
+          {selectedUnitTypeId && (
+            <div className="ml-auto flex items-center gap-2">
+              <button
+                onClick={handleRunPrediction}
+                disabled={predRunning}
+                className="flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-gray-700 text-gray-500 hover:border-orange-600 hover:text-orange-400 disabled:opacity-40 transition-colors bg-gray-800"
+              >
+                {predRunning ? (
+                  <svg className="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+                  </svg>
+                ) : '📈'}
+                {predRunning ? '예측 중...' : '예측 실행'}
+              </button>
+              <button
+                onClick={handleLoadScore}
+                disabled={scoreLoading}
+                className="flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-gray-700 text-gray-500 hover:border-blue-600 hover:text-blue-400 disabled:opacity-40 transition-colors bg-gray-800"
+              >
+                {scoreLoading ? (
+                  <svg className="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+                  </svg>
+                ) : '📊'}
+                {scoreLoading ? '분석 중...' : '지금 살까요?'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 기간 버튼 */}
+      <div className="flex items-center gap-2">
+        {PERIODS.map(p => (
+          <button
+            key={p.key}
+            className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+              period === p.key
+                ? 'bg-gray-700 text-gray-100'
+                : 'text-gray-500 hover:text-gray-300'
+            }`}
+            onClick={() => setPeriod(p.key)}
+          >
+            {p.label}
+          </button>
+        ))}
+        {loadingPrices && <Spinner size="sm" />}
+      </div>
+
+      {/* 요약 카드 */}
+      {summary && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <SummaryCard label="최근 실거래가" value={formatPrice(summary.recent_price)} sub={summary.last_deal_date ?? ''} />
+          <SummaryCard
+            label="전고점 대비"
+            value={summary.from_peak != null ? `${summary.from_peak > 0 ? '+' : ''}${summary.from_peak}%` : '-'}
+            valueColor={summary.from_peak == null ? 'text-gray-400' : summary.from_peak < 0 ? 'text-red-400' : summary.from_peak > 0 ? 'text-green-400' : 'text-gray-400'}
+            sub={`전고점 ${formatPrice(summary.max_price)}`}
+          />
+          <SummaryCard label="기간 평균가" value={formatPrice(summary.avg_price)} sub={`최저 ${formatPrice(summary.min_price)}`} />
+          <SummaryCard label="거래 건수" value={summary.deal_count > 0 ? `${summary.deal_count}건` : '-'} sub={PERIODS.find(p => p.key === period)?.label + ' 내'} />
+        </div>
+      )}
+
+      {/* 시세 차트 */}
+      <div className="card">
+        <h2 className="text-sm font-semibold text-gray-300 mb-4">시세 추이</h2>
+        {!loadingPrices && prices.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-10 text-gray-600 text-sm">
+            이 기간의 거래 데이터가 없습니다.
+          </div>
+        ) : (
+          <ResponsiveContainer width="100%" height={260}>
+            <ComposedChart data={chartWithPred} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
+              <XAxis dataKey="deal_date" tick={{ fill: '#6b7280', fontSize: 11 }} tickLine={false} axisLine={{ stroke: '#374151' }} interval="preserveStartEnd" />
+              <YAxis tickFormatter={v => `${(v / 10000).toFixed(0)}억`} tick={{ fill: '#6b7280', fontSize: 11 }} tickLine={false} axisLine={false} width={48} />
+              <Tooltip content={<PriceTooltip />} />
+              {/* 예측 신뢰구간 (stacked area hack) */}
+              <Area type="linear" stackId="ci" dataKey="pred_low"  fill="transparent" stroke="none" connectNulls isAnimationActive={false} />
+              <Area type="linear" stackId="ci" dataKey="pred_diff" fill="rgba(249,115,22,0.15)" stroke="none" connectNulls isAnimationActive={false} />
+              {/* 실거래가 라인 */}
+              <Line type="monotone" dataKey="price" stroke="#3b82f6" strokeWidth={1.5}
+                dot={(props) => <PriceDot {...props} maxPrice={maxPrice} minPrice={minPrice} />}
+                activeDot={{ r: 5, fill: '#60a5fa', strokeWidth: 0 }} isAnimationActive={false} />
+              {/* 예측 라인 */}
+              {prediction?.pred_3m && prediction.confidence !== '불가' && (
+                <Line type="linear" dataKey="pred" stroke="#f97316" strokeWidth={1.5} strokeDasharray="5 3"
+                  dot={{ r: 4, fill: '#f97316', strokeWidth: 0 }} isAnimationActive={false} connectNulls />
+              )}
+              {/* 현재 기준선 */}
+              <ReferenceLine x={todayStr} stroke="#4b5563" strokeDasharray="3 2" />
+            </ComposedChart>
+          </ResponsiveContainer>
+        )}
+        {prices.length > 0 && (
+          <div className="flex items-center gap-4 mt-3 text-xs text-gray-500">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+              전고점 {formatPrice(maxPrice)}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-blue-400" />
+              최저가 {formatPrice(minPrice)}
+            </span>
+            {prediction?.pred_3m && prediction.confidence !== '불가' && (
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />
+                예측 (점선)
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 예측 섹션 */}
+      {selectedUnitTypeId && (
+        <PredictionSection prediction={prediction} predRunning={predRunning} onRun={handleRunPrediction} currentPrice={summary?.recent_price} />
+      )}
+
+      {/* 종합 점수 카드 */}
+      {score && (
+        <ScoreCard score={score} onReload={handleLoadScore} loading={scoreLoading} />
+      )}
+
+      {/* 실거래 테이블 */}
+      <div className="card">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-sm font-semibold text-gray-300">
+            실거래 목록
+            {summary?.deal_count > 0 && (
+              <span className="ml-2 text-xs text-gray-600 font-normal">총 {summary.deal_count}건</span>
+            )}
+          </h2>
+          {totalPages > 1 && <Pagination page={page} totalPages={totalPages} onChange={setPage} />}
+        </div>
+        {pageItems.length === 0 ? (
+          <p className="text-sm text-gray-600 py-6 text-center">거래 데이터가 없습니다.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-xs text-gray-500 border-b border-gray-800">
+                  <th className="text-left pb-2 font-medium">거래일</th>
+                  <th className="text-right pb-2 font-medium">층</th>
+                  <th className="text-right pb-2 font-medium">전용면적</th>
+                  <th className="text-right pb-2 font-medium">거래금액</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-800/50">
+                {pageItems.map((tx, i) => (
+                  <tr key={i} className="hover:bg-gray-800/30 transition-colors">
+                    <td className="py-2 text-gray-400">{tx.deal_date ?? '-'}</td>
+                    <td className="py-2 text-right text-gray-400">{tx.floor != null ? `${tx.floor}층` : '-'}</td>
+                    <td className="py-2 text-right text-gray-400">{tx.area != null ? `${tx.area.toFixed(1)}㎡` : '-'}</td>
+                    <td className="py-2 text-right font-semibold text-blue-400">{formatPrice(tx.price)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {totalPages > 1 && (
+          <div className="mt-4 flex justify-center">
+            <Pagination page={page} totalPages={totalPages} onChange={setPage} />
+          </div>
+        )}
+      </div>
+
+      {/* 관련 뉴스 */}
+      <div className="card">
+        <h2 className="text-sm font-semibold text-gray-300 mb-3">관련 뉴스</h2>
+        <RelatedNews complexId={complexId} />
+      </div>
+    </div>
+  )
+}
+
+// ─── 라우트 페이지 (URL 직접 접근용) ─────────────────────────────────────────
+
+export default function ComplexDetail() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  return <ComplexDetailContent complexId={id} onClose={() => navigate(-1)} />
+}
+
+// ─── 서브 컴포넌트 ────────────────────────────────────────────────────────────
+
+function InfoItem({ label, value }) {
+  return (
+    <div>
+      <p className="text-xs text-gray-500 mb-0.5">{label}</p>
+      <p className="text-sm font-medium text-gray-200">{value}</p>
+    </div>
+  )
+}
+
+function SummaryCard({ label, value, sub, valueColor = 'text-blue-400' }) {
+  return (
+    <div className="card">
+      <p className="text-xs text-gray-500 mb-1">{label}</p>
+      <p className={`text-lg font-bold ${valueColor}`}>{value}</p>
+      {sub && <p className="text-xs text-gray-600 mt-0.5">{sub}</p>}
+    </div>
+  )
+}
+
+function PriceDot({ cx, cy, payload, maxPrice, minPrice }) {
+  if (payload.price === maxPrice)
+    return <circle cx={cx} cy={cy} r={5} fill="#ef4444" stroke="#1f2937" strokeWidth={1.5} />
+  if (payload.price === minPrice)
+    return <circle cx={cx} cy={cy} r={5} fill="#60a5fa" stroke="#1f2937" strokeWidth={1.5} />
+  return <circle cx={cx} cy={cy} r={2} fill="#374151" strokeWidth={0} />
+}
+
+function PriceTooltip({ active, payload }) {
+  if (!active || !payload?.length) return null
+  const d = payload[0].payload
+  return (
+    <div className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs shadow-xl">
+      <p className="text-gray-400 mb-1">{d.deal_date}</p>
+      <p className="font-bold text-blue-400 text-sm">
+        {d.price >= 10000
+          ? `${Math.floor(d.price / 10000)}억 ${(d.price % 10000).toLocaleString()}만`
+          : `${d.price.toLocaleString()}만`}
+      </p>
+      {d.area != null && <p className="text-gray-500 mt-0.5">{d.area.toFixed(1)}㎡</p>}
+      {d.floor != null && <p className="text-gray-500">{d.floor}층</p>}
+    </div>
+  )
+}
+
+function Pagination({ page, totalPages, onChange }) {
+  return (
+    <div className="flex items-center gap-1">
+      <button className="px-2 py-1 text-xs text-gray-400 hover:text-gray-200 disabled:opacity-30" disabled={page === 1} onClick={() => onChange(page - 1)}>‹</button>
+      {Array.from({ length: Math.min(totalPages, 7) }, (_, i) => i + 1).map(p => (
+        <button
+          key={p}
+          className={`w-7 h-7 text-xs rounded-md transition-colors ${p === page ? 'bg-blue-600 text-white' : 'text-gray-400 hover:bg-gray-800 hover:text-gray-200'}`}
+          onClick={() => onChange(p)}
+        >
+          {p}
+        </button>
+      ))}
+      {totalPages > 7 && page < totalPages && (
+        <>
+          <span className="text-gray-600 text-xs">…</span>
+          <button className="w-7 h-7 text-xs text-gray-400 hover:bg-gray-800 rounded-md" onClick={() => onChange(totalPages)}>{totalPages}</button>
+        </>
+      )}
+      <button className="px-2 py-1 text-xs text-gray-400 hover:text-gray-200 disabled:opacity-30" disabled={page === totalPages} onClick={() => onChange(page + 1)}>›</button>
+    </div>
+  )
+}
+
+function Spinner({ size = 'md' }) {
+  const cls = { sm: 'w-4 h-4', md: 'w-5 h-5', lg: 'w-8 h-8' }[size]
+  return (
+    <svg className={`${cls} animate-spin text-blue-500`} fill="none" viewBox="0 0 24 24">
+      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+    </svg>
+  )
+}
+
+function PredictionSection({ prediction, predRunning, onRun, currentPrice }) {
+  if (!prediction) return null
+
+  if (prediction.confidence === '불가') {
+    return (
+      <div className="card border-dashed border-gray-700">
+        <p className="text-sm text-gray-500">
+          📊 {prediction.reason || '예측 불가'}
+        </p>
+      </div>
+    )
+  }
+
+  if (prediction.confidence === '미실행') {
+    return (
+      <div className="card border-dashed border-gray-700 flex items-center justify-between gap-4">
+        <p className="text-sm text-gray-500">아직 예측이 실행되지 않았습니다.</p>
+        <button
+          onClick={onRun}
+          disabled={predRunning}
+          className="flex-shrink-0 px-3 py-1.5 text-xs rounded-lg bg-orange-600/20 border border-orange-700 text-orange-400 hover:bg-orange-600/40 disabled:opacity-40 transition-colors"
+        >
+          {predRunning ? '예측 중...' : '📈 예측 실행'}
+        </button>
+      </div>
+    )
+  }
+
+  const fmt = (v) => {
+    if (!v) return '-'
+    return v >= 10000 ? `${Math.floor(v / 10000)}억 ${(v % 10000).toLocaleString()}만` : `${v.toLocaleString()}만`
+  }
+  const pct = (v) => {
+    if (!v || !currentPrice) return null
+    return ((v - currentPrice) / currentPrice * 100).toFixed(1)
+  }
+
+  const CONF_STARS = { 높음: '⭐⭐⭐', 보통: '⭐⭐', 낮음: '⭐' }
+  const targetLabel = prediction.pred_target_date
+    ? prediction.pred_target_date.slice(0, 7).replace('-', '년 ') + '월'
+    : '목표'
+
+  const p12pct = pct(prediction.pred_12m)
+
+  return (
+    <div className="card space-y-4">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="text-sm font-semibold text-gray-300">AI 가격 예측</h2>
+          <p className="text-xs text-gray-600 mt-0.5">
+            Prophet 시계열 모델 · 신뢰도 {CONF_STARS[prediction.confidence] || ''}
+            {prediction.created_at && ` · ${prediction.created_at.slice(0, 10)} 기준`}
+          </p>
+        </div>
+        <button
+          onClick={onRun}
+          disabled={predRunning}
+          className="flex-shrink-0 px-2.5 py-1 text-xs rounded-lg border border-gray-700 text-gray-500 hover:border-orange-600 hover:text-orange-400 disabled:opacity-40 transition-colors"
+        >
+          {predRunning ? '재실행 중...' : '재실행'}
+        </button>
+      </div>
+
+      {/* 하이라이트 카드 (2027-03) */}
+      {prediction.pred_target && (
+        <div className="rounded-lg bg-orange-900/20 border border-orange-800/50 px-4 py-3 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-xs text-orange-400/70 mb-0.5">{targetLabel} 예측가</p>
+            <p className="text-xl font-bold text-orange-300">{fmt(prediction.pred_target)}</p>
+            {pct(prediction.pred_target) && (
+              <p className={`text-xs mt-0.5 ${parseFloat(pct(prediction.pred_target)) >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                현재 대비 {parseFloat(pct(prediction.pred_target)) >= 0 ? '+' : ''}{pct(prediction.pred_target)}%
+              </p>
+            )}
+          </div>
+          <div className="text-right">
+            <p className="text-xs text-gray-600 mb-1">신뢰도</p>
+            <p className="text-lg">{CONF_STARS[prediction.confidence] || '?'}</p>
+          </div>
+        </div>
+      )}
+
+      {/* 3개월 / 6개월 / 12개월 */}
+      <div className="grid grid-cols-3 gap-3">
+        {[
+          { label: '3개월 후', mid: prediction.pred_3m, low: prediction.pred_3m_low, high: prediction.pred_3m_high },
+          { label: '6개월 후', mid: prediction.pred_6m, low: prediction.pred_6m_low, high: prediction.pred_6m_high },
+          { label: '12개월 후', mid: prediction.pred_12m, low: prediction.pred_12m_low, high: prediction.pred_12m_high },
+        ].map(({ label, mid, low, high }) => {
+          const p = pct(mid)
+          return (
+            <div key={label} className="card py-2.5 px-3">
+              <p className="text-xs text-gray-500 mb-1">{label}</p>
+              <p className="text-sm font-bold text-orange-400">{fmt(mid)}</p>
+              {p && (
+                <p className={`text-xs ${parseFloat(p) >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                  {parseFloat(p) >= 0 ? '+' : ''}{p}%
+                </p>
+              )}
+              {low && high && (
+                <p className="text-xs text-gray-600 mt-1">
+                  {fmt(low)} ~ {fmt(high)}
+                </p>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+// ─── 종합 점수 카드 ──────────────────────────────────────────────────────────────
+
+function ScoreGaugeLarge({ score }) {
+  const r = 44
+  const circ = 2 * Math.PI * r
+  const fill = circ * Math.min(1, score / 100)
+  const color = score >= 80 ? '#22c55e' : score >= 60 ? '#eab308' : '#6b7280'
+  return (
+    <svg width={108} height={108} viewBox="0 0 108 108" className="flex-shrink-0">
+      <circle cx={54} cy={54} r={r} fill="none" stroke="#1f2937" strokeWidth={9} />
+      <circle
+        cx={54} cy={54} r={r} fill="none" stroke={color} strokeWidth={9}
+        strokeDasharray={`${fill} ${circ - fill}`}
+        strokeLinecap="round"
+        transform="rotate(-90 54 54)"
+      />
+      <text x={54} y={48} textAnchor="middle" fill={color} fontSize={26} fontWeight="700">{Math.round(score)}</text>
+      <text x={54} y={66} textAnchor="middle" fill="#6b7280" fontSize={11}>/ 100</text>
+    </svg>
+  )
+}
+
+function ScoreCard({ score, onReload, loading }) {
+  const verdictIcon = score.total >= 80 ? '✅' : score.total >= 60 ? '🟡' : '⏳'
+  const verdictColor =
+    score.total >= 80 ? 'text-green-400 border-green-800/50 bg-green-900/20' :
+    score.total >= 60 ? 'text-yellow-400 border-yellow-800/50 bg-yellow-900/20' :
+    'text-gray-400 border-gray-700 bg-gray-800/40'
+
+  const radarData = [
+    { axis: '가격예측', value: score.prediction_score / 30 * 100, max: 30 },
+    { axis: '호재뉴스', value: score.news_score / 20 * 100, max: 20 },
+    { axis: '저평가도', value: score.peak_score / 20 * 100, max: 20 },
+    { axis: '예산적합', value: score.budget_score / 15 * 100, max: 15 },
+  ]
+
+  return (
+    <div className="card space-y-4">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="text-sm font-semibold text-gray-300">종합 투자 점수</h2>
+          <p className="text-xs text-gray-600 mt-0.5">룰베이스 스코어링 100점 만점</p>
+        </div>
+        <button
+          onClick={onReload}
+          disabled={loading}
+          className="flex-shrink-0 px-2.5 py-1 text-xs rounded-lg border border-gray-700 text-gray-500 hover:border-blue-600 hover:text-blue-400 disabled:opacity-40 transition-colors"
+        >
+          {loading ? '계산 중...' : '재계산'}
+        </button>
+      </div>
+
+      {/* 점수 + 레이더 */}
+      <div className="flex items-center gap-6 flex-wrap">
+        <div className="flex flex-col items-center gap-2">
+          <ScoreGaugeLarge score={score.total} />
+          <span className={`px-3 py-1 text-xs rounded-full font-medium border ${verdictColor}`}>
+            {verdictIcon} {score.verdict}
+          </span>
+        </div>
+
+        <div className="flex-1 min-w-[200px]">
+          <ResponsiveContainer width="100%" height={180}>
+            <RadarChart data={radarData} outerRadius={65}>
+              <PolarGrid stroke="#374151" />
+              <PolarAngleAxis dataKey="axis" tick={{ fill: '#9ca3af', fontSize: 11 }} />
+              <Radar
+                dataKey="value"
+                stroke="#3b82f6"
+                fill="#3b82f6"
+                fillOpacity={0.25}
+                strokeWidth={1.5}
+              />
+            </RadarChart>
+          </ResponsiveContainer>
+        </div>
+
+        {/* 항목별 점수 */}
+        <div className="space-y-2 min-w-[140px]">
+          {[
+            { label: '가격 예측', value: score.prediction_score, max: 30 },
+            { label: '호재 뉴스', value: score.news_score, max: 20 },
+            { label: '저평가도', value: score.peak_score, max: 20 },
+            { label: '예산 적합', value: score.budget_score, max: 15 },
+          ].map(({ label, value, max }) => (
+            <div key={label}>
+              <div className="flex justify-between text-xs text-gray-500 mb-0.5">
+                <span>{label}</span>
+                <span className="text-gray-300 font-medium">{value} / {max}</span>
+              </div>
+              <div className="h-1 bg-gray-800 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-blue-500 rounded-full"
+                  style={{ width: `${max > 0 ? value / max * 100 : 0}%` }}
+                />
+              </div>
+            </div>
+          ))}
+          {score.confidence_factor < 1 && (
+            <p className="text-xs text-yellow-500 mt-1">※ 신뢰도 보정 ×{score.confidence_factor}</p>
+          )}
+        </div>
+      </div>
+
+      {/* 긍정 / 주의 요인 */}
+      {(score.positives.length > 0 || score.negatives.length > 0) && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {score.positives.length > 0 && (
+            <div className="rounded-lg bg-green-900/10 border border-green-800/30 p-3">
+              <p className="text-xs font-medium text-green-400 mb-2">👍 긍정 요인</p>
+              <ul className="space-y-1">
+                {score.positives.map((t, i) => (
+                  <li key={i} className="text-xs text-gray-300 flex gap-1.5">
+                    <span className="text-green-500 flex-shrink-0">•</span>{t}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {score.negatives.length > 0 && (
+            <div className="rounded-lg bg-yellow-900/10 border border-yellow-800/30 p-3">
+              <p className="text-xs font-medium text-yellow-400 mb-2">⚠️ 주의 요인</p>
+              <ul className="space-y-1">
+                {score.negatives.map((t, i) => (
+                  <li key={i} className="text-xs text-gray-300 flex gap-1.5">
+                    <span className="text-yellow-500 flex-shrink-0">•</span>{t}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,109 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from typing import List, Optional
+from datetime import date, timedelta
+from database import get_db
+from models import Complex, Transaction, CollectLog
+from schemas import PricePoint, PriceSummary, CollectStatus
+
+router = APIRouter()
+
+PERIOD_DAYS = {"3m": 90, "6m": 180, "1y": 365, "3y": 1095}
+
+
+def _cutoff_date(period: str) -> str:
+    days = PERIOD_DAYS.get(period, 365)
+    return (date.today() - timedelta(days=days)).strftime("%Y-%m-%d")
+
+
+@router.get("/prices/{complex_id}", response_model=List[PricePoint])
+def get_prices(
+    complex_id: int,
+    unit_type_id: Optional[int] = None,
+    period: str = "1y",
+    db: Session = Depends(get_db),
+):
+    if not db.query(Complex).filter(Complex.id == complex_id).first():
+        raise HTTPException(status_code=404, detail="단지를 찾을 수 없습니다.")
+
+    cutoff = _cutoff_date(period)
+    q = (
+        db.query(Transaction)
+        .filter(Transaction.complex_id == complex_id)
+        .filter(Transaction.deal_date >= cutoff)
+    )
+    if unit_type_id is not None:
+        q = q.filter(Transaction.unit_type_id == unit_type_id)
+
+    txs = q.order_by(Transaction.deal_date.asc(), Transaction.price.asc()).all()
+    return [
+        PricePoint(deal_date=tx.deal_date, price=tx.price, floor=tx.floor, area=tx.area)
+        for tx in txs
+    ]
+
+
+@router.get("/prices/{complex_id}/summary", response_model=PriceSummary)
+def get_price_summary(
+    complex_id: int,
+    unit_type_id: Optional[int] = None,
+    period: str = "1y",
+    db: Session = Depends(get_db),
+):
+    if not db.query(Complex).filter(Complex.id == complex_id).first():
+        raise HTTPException(status_code=404, detail="단지를 찾을 수 없습니다.")
+
+    cutoff = _cutoff_date(period)
+    q = (
+        db.query(Transaction)
+        .filter(Transaction.complex_id == complex_id)
+        .filter(Transaction.deal_date >= cutoff)
+    )
+    if unit_type_id is not None:
+        q = q.filter(Transaction.unit_type_id == unit_type_id)
+
+    # 최신 순 정렬로 recent_price 와 last_deal_date 를 첫 번째 행에서 가져옴
+    txs = q.order_by(Transaction.deal_date.desc(), Transaction.id.desc()).all()
+
+    if not txs:
+        return PriceSummary(
+            recent_price=None,
+            max_price=None,
+            min_price=None,
+            avg_price=None,
+            deal_count=0,
+            from_peak=None,
+            last_deal_date=None,
+        )
+
+    prices = [tx.price for tx in txs]
+    recent_price = txs[0].price
+    max_price = max(prices)
+    min_price = min(prices)
+    avg_price = sum(prices) // len(prices)
+    deal_count = len(prices)
+    from_peak = round((recent_price - max_price) / max_price * 100, 1) if max_price else None
+
+    return PriceSummary(
+        recent_price=recent_price,
+        max_price=max_price,
+        min_price=min_price,
+        avg_price=avg_price,
+        deal_count=deal_count,
+        from_peak=from_peak,
+        last_deal_date=txs[0].deal_date,
+    )
+
+
+@router.get("/collect/status", response_model=CollectStatus)
+def get_collect_status(db: Session = Depends(get_db)):
+    last = (
+        db.query(CollectLog)
+        .order_by(CollectLog.collected_at.desc())
+        .first()
+    )
+    if not last:
+        return CollectStatus(last_collected_at=None, last_dong_code=None)
+    return CollectStatus(
+        last_collected_at=last.collected_at.strftime("%Y.%m.%d %H:%M"),
+        last_dong_code=last.dong_code,
+    )
