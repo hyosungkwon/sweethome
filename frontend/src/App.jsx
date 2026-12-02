@@ -16,7 +16,7 @@ import Manual from './pages/Manual'
 import DistrictCompare from './pages/DistrictCompare'
 import ComplexCompare from './pages/ComplexCompare'
 
-const APP_VERSION = 'v1.7.0'
+const APP_VERSION = 'v1.7.1'
 
 const NAV_ITEMS = [
   {

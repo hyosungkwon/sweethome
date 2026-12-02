@@ -100,6 +100,7 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
   const [complex, setComplex] = useState(null)
   const [selectedUnitTypeId, setSelectedUnitTypeId] = useState(null)
   const [period, setPeriod] = useState('1y')
+  const [includeDirect, setIncludeDirect] = useState(false)
   const [prices, setPrices] = useState([])
   const [summary, setSummary] = useState(null)
   const [page, setPage] = useState(1)
@@ -127,12 +128,12 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
     if (!complex) return
     setLoadingPrices(true)
     setPage(1)
-    const opts = { period, unitTypeId: selectedUnitTypeId }
+    const opts = { period, unitTypeId: selectedUnitTypeId, includeDirect }
     Promise.all([api.getPrices(complexId, opts), api.getPriceSummary(complexId, opts)])
       .then(([p, s]) => { setPrices(p); setSummary(s) })
       .catch(e => setError(e.message))
       .finally(() => setLoadingPrices(false))
-  }, [complexId, complex, selectedUnitTypeId, period])
+  }, [complexId, complex, selectedUnitTypeId, period, includeDirect])
 
   // 예측
   const [prediction, setPrediction] = useState(null)
@@ -360,23 +361,50 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
         </div>
       )}
 
-      {/* 기간 버튼 */}
-      <div className="flex items-center gap-2">
-        {PERIODS.map(p => (
-          <button
-            key={p.key}
-            className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-              period === p.key
-                ? 'bg-gray-700 text-gray-100'
-                : 'text-gray-500 hover:text-gray-300'
-            }`}
-            onClick={() => setPeriod(p.key)}
-          >
-            {p.label}
-          </button>
-        ))}
-        {loadingPrices && <Spinner size="sm" />}
+      {/* 기간 버튼 + 직거래 필터 */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {PERIODS.map(p => (
+            <button
+              key={p.key}
+              className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                period === p.key
+                  ? 'bg-gray-700 text-gray-100'
+                  : 'text-gray-500 hover:text-gray-300'
+              }`}
+              onClick={() => setPeriod(p.key)}
+            >
+              {p.label}
+            </button>
+          ))}
+          {loadingPrices && <Spinner size="sm" />}
+        </div>
+        <div className="flex items-center gap-2 text-xs">
+          <label className="inline-flex items-center gap-1.5 text-gray-400 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={includeDirect}
+              onChange={e => setIncludeDirect(e.target.checked)}
+              className="w-3.5 h-3.5 rounded border-gray-600 bg-gray-800 text-blue-500"
+            />
+            직거래 포함
+          </label>
+          {summary && ((summary.canceled_count || 0) > 0 || (!includeDirect && (summary.direct_count || 0) > 0)) && (
+            <span className="text-[11px] text-gray-500">
+              {[
+                summary.canceled_count > 0 ? `해제 ${summary.canceled_count}건` : null,
+                !includeDirect && summary.direct_count > 0 ? `직거래 ${summary.direct_count}건` : null,
+              ].filter(Boolean).join(' · ')} 제외
+            </span>
+          )}
+        </div>
       </div>
+      {summary?.period_start && summary?.period_end && (
+        <p className="text-[11px] text-gray-500 -mt-2">
+          조회 구간: {summary.period_start.slice(0, 7)} ~ {summary.period_end.slice(0, 7)}
+          {!includeDirect ? ' · 중개거래 기준(해제·직거래 제외)' : ' · 직거래 포함(해제 제외)'}
+        </p>
+      )}
 
       {/* 요약 카드 */}
       {summary && (
@@ -481,7 +509,14 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
               <tbody className="divide-y divide-gray-800/50">
                 {pageItems.map((tx, i) => (
                   <tr key={i} className="hover:bg-gray-800/30 transition-colors">
-                    <td className="py-2 text-gray-400">{tx.deal_date ?? '-'}</td>
+                    <td className="py-2 text-gray-400">
+                      <span>{tx.deal_date ?? '-'}</span>
+                      {tx.deal_type === '직거래' && (
+                        <span className="ml-1.5 px-1 py-0.5 text-[10px] rounded bg-yellow-900/40 border border-yellow-700/60 text-yellow-400">
+                          직거래
+                        </span>
+                      )}
+                    </td>
                     <td className="py-2 text-right text-gray-400">{tx.floor != null ? `${tx.floor}층` : '-'}</td>
                     <td className="py-2 text-right text-gray-400">{tx.area != null ? `${tx.area.toFixed(1)}㎡` : '-'}</td>
                     <td className="py-2 text-right font-semibold text-blue-400">{formatPrice(tx.price)}</td>

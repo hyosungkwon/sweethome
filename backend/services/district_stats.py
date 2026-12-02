@@ -1,7 +1,7 @@
 from __future__ import annotations
 from datetime import date, timedelta
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from models import Region, Complex, Transaction, News
 from services.region_rules import DISTRICTS, REGION_LTV, REGION_RULES
 
@@ -16,6 +16,10 @@ def get_complex_ids_for_district(db: Session, lawd_cd: str) -> list[int]:
     ]
 
 
+def _not_canceled():
+    return or_(Transaction.is_canceled == 0, Transaction.is_canceled.is_(None))
+
+
 def _avg_ppp(db: Session, complex_ids: list[int], from_date: str, to_date: str) -> float | None:
     if not complex_ids:
         return None
@@ -27,6 +31,7 @@ def _avg_ppp(db: Session, complex_ids: list[int], from_date: str, to_date: str) 
             Transaction.area > 0,
             Transaction.deal_date >= from_date,
             Transaction.deal_date <= to_date,
+            _not_canceled(),
         )
         .all()
     )
@@ -43,6 +48,7 @@ def _deal_count(db: Session, complex_ids: list[int], from_date: str, to_date: st
             Transaction.complex_id.in_(complex_ids),
             Transaction.deal_date >= from_date,
             Transaction.deal_date <= to_date,
+            _not_canceled(),
         )
         .scalar() or 0
     )

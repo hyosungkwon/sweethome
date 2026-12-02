@@ -1,67 +1,120 @@
-import httpx
-import xmltodict
+import asyncio
+import math
 import os
 from datetime import date, timedelta
+
+import httpx
+import xmltodict
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
+
 from models import Complex, Transaction, UnitType, CollectLog, Region
 
 API_URL = "http://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev"
+NUM_OF_ROWS = 1000
+DEFAULT_MAX_PAGES = 10
+PAGE_DELAY_SEC = 0.15
 
 
-async def fetch_raw(dong_code: str, yyyymm: str) -> tuple[list[dict], dict]:
-    """API 호출 후 (items, debug_info) 반환. 디버그/수집 공통 사용."""
+async def fetch_raw(
+    dong_code: str,
+    yyyymm: str,
+    max_pages: int = DEFAULT_MAX_PAGES,
+) -> tuple[list[dict], dict]:
+    """국토부 아파트매매 실거래가 API 호출(totalCount 기반 자동 페이지네이션).
+
+    numOfRows=1000 상한 초과 시 pageNo=2..min(max_pages, ceil(totalCount/1000))까지
+    순차 요청 후 병합 반환한다.
+    """
     api_key = os.getenv("MOLIT_API_KEY", "")
     lawd_cd = dong_code[:5]
-    params = {
-        "serviceKey": api_key,
-        "LAWD_CD": lawd_cd,
-        "DEAL_YMD": yyyymm,
-        "numOfRows": 1000,
-        "pageNo": 1,
+    max_pages = max(1, int(max_pages or DEFAULT_MAX_PAGES))
+
+    all_items: list[dict] = []
+    debug: dict = {
+        "http_status": None,
+        "lawd_cd": lawd_cd,
+        "yyyymm": yyyymm,
+        "url": "",
+        "result_code": "",
+        "result_msg": "",
+        "total_count": 0,
+        "pages": 0,
+        "items_count": 0,
     }
 
     async with httpx.AsyncClient(timeout=30.0) as client:
-        resp = await client.get(API_URL, params=params)
+        page_no = 1
+        total_pages = 1
+        while page_no <= total_pages:
+            params = {
+                "serviceKey": api_key,
+                "LAWD_CD": lawd_cd,
+                "DEAL_YMD": yyyymm,
+                "numOfRows": NUM_OF_ROWS,
+                "pageNo": page_no,
+            }
+            resp = await client.get(API_URL, params=params)
+            debug["http_status"] = resp.status_code
+            if page_no == 1:
+                debug["url"] = str(resp.url)
+            resp.raise_for_status()
 
-    debug = {
-        "http_status": resp.status_code,
-        "lawd_cd": lawd_cd,
-        "yyyymm": yyyymm,
-        "url": str(resp.url),
-    }
+            parsed = xmltodict.parse(resp.text)
+            response_root = parsed.get("response", {})
+            header = response_root.get("header", {})
+            body = response_root.get("body", {}) or {}
 
-    resp.raise_for_status()
+            result_code = header.get("resultCode", "")
+            result_msg = header.get("resultMsg", "")
+            total_count_raw = body.get("totalCount", "0")
+            try:
+                total_count = int(str(total_count_raw).strip() or "0")
+            except (ValueError, TypeError):
+                total_count = 0
 
-    parsed = xmltodict.parse(resp.text)
-    response_root = parsed.get("response", {})
-    header = response_root.get("header", {})
-    body = response_root.get("body", {}) or {}
+            debug["result_code"] = result_code
+            debug["result_msg"] = result_msg
+            debug["total_count"] = total_count
 
-    result_code = header.get("resultCode", "")
-    result_msg = header.get("resultMsg", "")
-    total_count = body.get("totalCount", "0")
+            if result_code and not result_code.lstrip("0") == "":
+                raise ValueError(f"API 오류 [{result_code}]: {result_msg}")
 
-    debug["result_code"] = result_code
-    debug["result_msg"] = result_msg
-    debug["total_count"] = total_count
+            items = body.get("items") or {}
+            raw = items.get("item", [])
+            if isinstance(raw, dict):
+                raw = [raw]
+            elif raw is None:
+                raw = []
 
-    if result_code and not result_code.lstrip("0") == "":
-        raise ValueError(f"API 오류 [{result_code}]: {result_msg}")
+            all_items.extend(raw)
+            debug["pages"] = page_no
 
-    items = body.get("items") or {}
-    raw = items.get("item", [])
-    if isinstance(raw, dict):
-        raw = [raw]
+            if page_no == 1 and total_count > NUM_OF_ROWS:
+                total_pages = min(max_pages, math.ceil(total_count / NUM_OF_ROWS))
 
-    debug["items_count"] = len(raw or [])
-    return raw or [], debug
+            if len(raw) < NUM_OF_ROWS:
+                break
+
+            page_no += 1
+            if page_no <= total_pages:
+                await asyncio.sleep(PAGE_DELAY_SEC)
+
+    debug["items_count"] = len(all_items)
+    return all_items, debug
 
 
-async def fetch_transactions(dong_code: str, yyyymm: str) -> list[dict]:
-    items, debug = await fetch_raw(dong_code, yyyymm)
-    print(f"[MOLIT] {debug['lawd_cd']} {debug['yyyymm']} → "
-          f"HTTP {debug['http_status']} / code={debug['result_code']} / "
-          f"total={debug['total_count']} / parsed={debug['items_count']}건")
+async def fetch_transactions(
+    dong_code: str,
+    yyyymm: str,
+    max_pages: int = DEFAULT_MAX_PAGES,
+) -> list[dict]:
+    items, debug = await fetch_raw(dong_code, yyyymm, max_pages=max_pages)
+    print(
+        f"[MOLIT] {debug['lawd_cd']} {debug['yyyymm']} → "
+        f"HTTP {debug['http_status']} / code={debug['result_code']} / "
+        f"total={debug['total_count']:,} / pages={debug['pages']} / merged={debug['items_count']:,}건"
+    )
     return items
 
 
@@ -95,12 +148,10 @@ def relabel_unit_types(db: Session, complex_id: int) -> None:
 
     clusters = _cluster_unit_types(unit_types)
 
-    # 각 클러스터의 대표 면적(중앙값 정수) 계산
     def base_num(cluster: list[UnitType]) -> int:
         areas = sorted(ut.exclusive_area for ut in cluster)
         return int(areas[len(areas) // 2])
 
-    # 같은 base_num을 공유하는 클러스터 수 집계
     base_count: dict[int, int] = {}
     for cluster in clusters:
         b = base_num(cluster)
@@ -137,12 +188,26 @@ def find_or_create_unit_type(db: Session, complex_id: int, exclusive_area: float
 
 # ─── 저장 ────────────────────────────────────────────────────────────────────
 
+def _normalize_deal_type(raw: str | None) -> str | None:
+    s = (raw or "").strip()
+    if not s:
+        return None
+    if "직거래" in s:
+        return "직거래"
+    if "중개" in s:
+        return "중개거래"
+    return s[:20]
+
+
 def _parse_item(item: dict, fallback_dong_code: str) -> dict:
-    """영문(신규) / 한글(구형) API 필드명 양쪽 지원."""
+    """영문(신규) / 한글(구형) API 필드명 양쪽 지원 (해제·직거래·동·지번 포함)."""
     if "aptNm" in item:
         sgg = (item.get("sggCd") or "").strip()
         umd = (item.get("umdCd") or "").strip()
         actual_code = (sgg + umd) if (len(sgg) == 5 and len(umd) == 5) else fallback_dong_code
+        cdeal_type = (item.get("cdealType") or "").strip().upper()
+        cancel_day = (item.get("cdealDay") or "").strip() or None
+        is_canceled = 1 if (cdeal_type == "O" or bool(cancel_day)) else 0
         return {
             "apt_name":       (item.get("aptNm") or "").strip(),
             "price_raw":      (item.get("dealAmount") or "0").replace(",", "").strip(),
@@ -154,7 +219,16 @@ def _parse_item(item: dict, fallback_dong_code: str) -> dict:
             "build_year_raw": item.get("buildYear"),
             "address":        (item.get("roadNm") or "").strip(),
             "dong_code":      actual_code,
+            "deal_type":      _normalize_deal_type(item.get("dealingGbn")),
+            "is_canceled":    is_canceled,
+            "cancel_day":     cancel_day,
+            "apt_dong":       (item.get("aptDong") or "").strip() or None,
+            "jibun":          (item.get("jibun") or "").strip() or None,
+            "buyer_gbn":      (item.get("buyerGbn") or "").strip() or None,
         }
+    cdeal_type = (item.get("해제여부") or "").strip().upper()
+    cancel_day = (item.get("해제사유발생일") or "").strip() or None
+    is_canceled = 1 if (cdeal_type == "O" or bool(cancel_day)) else 0
     return {
         "apt_name":       (item.get("아파트") or "").strip(),
         "price_raw":      (item.get("거래금액") or "0").replace(",", "").strip(),
@@ -166,25 +240,58 @@ def _parse_item(item: dict, fallback_dong_code: str) -> dict:
         "build_year_raw": item.get("건축년도"),
         "address":        (item.get("도로명") or "").strip(),
         "dong_code":      fallback_dong_code,
+        "deal_type":      _normalize_deal_type(item.get("거래유형")),
+        "is_canceled":    is_canceled,
+        "cancel_day":     cancel_day,
+        "apt_dong":       (item.get("동") or "").strip() or None,
+        "jibun":          (item.get("지번") or "").strip() or None,
+        "buyer_gbn":      (item.get("매수자") or "").strip() or None,
     }
+
+
+def _tx_dedup_key(f: dict) -> tuple:
+    try:
+        price = int(f["price_raw"])
+    except ValueError:
+        price = 0
+    try:
+        area = float(f["area_raw"])
+    except ValueError:
+        area = 0.0
+    try:
+        floor = int(f["floor_raw"]) if f["floor_raw"] else None
+    except (ValueError, TypeError):
+        floor = None
+    deal_date = f"{f['year']}-{f['month']}-{f['day']}" if f["year"] else None
+    return (f["apt_name"], f["dong_code"], deal_date, price, floor, area)
 
 
 def save_transactions(db: Session, dong_code: str, raw_items: list[dict]) -> int:
     saved = 0
+    updated_meta = 0
     skipped_no_name = 0
     skipped_dup = 0
+    canceled_seen = 0
+    direct_seen = 0
     complexes_touched: set[int] = set()
 
     if raw_items:
         fmt = "영문" if "aptNm" in raw_items[0] else "한글"
         print(f"[SAVE] 수신 {len(raw_items)}건, dong_code={dong_code}, 필드형식={fmt}")
 
-    for item in raw_items:
-        f = _parse_item(item, dong_code)
+    # 사전 스캔: 동일 키에 정상 신고 건이 함께 존재하면 정상 건을 보존하고 해제 건은 별도 보관
+    parsed_items = [_parse_item(item, dong_code) for item in raw_items]
+    valid_keys = {_tx_dedup_key(f) for f in parsed_items if f["apt_name"] and f["is_canceled"] == 0}
 
+    for f in parsed_items:
         if not f["apt_name"]:
             skipped_no_name += 1
             continue
+
+        if f["is_canceled"]:
+            canceled_seen += 1
+        if f["deal_type"] == "직거래":
+            direct_seen += 1
 
         actual_code = f["dong_code"]
         complex_obj = (
@@ -227,20 +334,76 @@ def save_transactions(db: Session, dong_code: str, raw_items: list[dict]) -> int
         except (ValueError, TypeError):
             floor = None
 
-        exists = (
-            db.query(Transaction)
-            .filter(
-                Transaction.complex_id == complex_obj.id,
-                Transaction.deal_date == deal_date,
-                Transaction.price == price,
-                Transaction.floor == floor,
-                Transaction.area == exclusive_area,
-            )
-            .first()
+        is_canceled = f["is_canceled"]
+        dedup_key = (f["apt_name"], actual_code, deal_date, price, floor, exclusive_area)
+
+        base_q = db.query(Transaction).filter(
+            Transaction.complex_id == complex_obj.id,
+            Transaction.deal_date == deal_date,
+            Transaction.price == price,
+            Transaction.floor == floor,
+            Transaction.area == exclusive_area,
         )
-        if exists:
-            skipped_dup += 1
-            continue
+
+        if is_canceled == 1:
+            existing_canceled = base_q.filter(Transaction.is_canceled == 1).first()
+            if existing_canceled:
+                changed = False
+                if not existing_canceled.deal_type and f["deal_type"]:
+                    existing_canceled.deal_type = f["deal_type"]
+                    changed = True
+                if not existing_canceled.cancel_day and f["cancel_day"]:
+                    existing_canceled.cancel_day = f["cancel_day"]
+                    changed = True
+                if changed:
+                    updated_meta += 1
+                skipped_dup += 1
+                continue
+
+            # 동일 키에 정상 신고 건이 없고 기존 DB에 정상 건이 있었다면 해제 상태로 전환
+            if dedup_key not in valid_keys:
+                existing_valid = base_q.filter(
+                    or_(Transaction.is_canceled == 0, Transaction.is_canceled.is_(None))
+                ).first()
+                if existing_valid:
+                    existing_valid.is_canceled = 1
+                    existing_valid.cancel_day = f["cancel_day"] or existing_valid.cancel_day
+                    if f["deal_type"]:
+                        existing_valid.deal_type = f["deal_type"]
+                    if f["apt_dong"]:
+                        existing_valid.apt_dong = f["apt_dong"]
+                    if f["jibun"]:
+                        existing_valid.jibun = f["jibun"]
+                    if f["buyer_gbn"]:
+                        existing_valid.buyer_gbn = f["buyer_gbn"]
+                    updated_meta += 1
+                    skipped_dup += 1
+                    continue
+        else:
+            existing_valid = base_q.filter(
+                or_(Transaction.is_canceled == 0, Transaction.is_canceled.is_(None))
+            ).first()
+            if existing_valid:
+                changed = False
+                if not existing_valid.deal_type and f["deal_type"]:
+                    existing_valid.deal_type = f["deal_type"]
+                    changed = True
+                if existing_valid.is_canceled is None:
+                    existing_valid.is_canceled = 0
+                    changed = True
+                if not existing_valid.apt_dong and f["apt_dong"]:
+                    existing_valid.apt_dong = f["apt_dong"]
+                    changed = True
+                if not existing_valid.jibun and f["jibun"]:
+                    existing_valid.jibun = f["jibun"]
+                    changed = True
+                if not existing_valid.buyer_gbn and f["buyer_gbn"]:
+                    existing_valid.buyer_gbn = f["buyer_gbn"]
+                    changed = True
+                if changed:
+                    updated_meta += 1
+                skipped_dup += 1
+                continue
 
         db.add(Transaction(
             complex_id=complex_obj.id,
@@ -249,10 +412,19 @@ def save_transactions(db: Session, dong_code: str, raw_items: list[dict]) -> int
             floor=floor,
             deal_date=deal_date,
             area=exclusive_area,
+            deal_type=f["deal_type"],
+            is_canceled=is_canceled,
+            cancel_day=f["cancel_day"],
+            apt_dong=f["apt_dong"],
+            jibun=f["jibun"],
+            buyer_gbn=f["buyer_gbn"],
         ))
         saved += 1
 
-    print(f"[SAVE] 완료 → 신규={saved}, 중복={skipped_dup}, 이름없음={skipped_no_name}")
+    print(
+        f"[SAVE] 완료 → 신규={saved}, 중복={skipped_dup}(메타보강={updated_meta}), "
+        f"해제={canceled_seen}, 직거래={direct_seen}, 이름없음={skipped_no_name}"
+    )
 
     for cid in complexes_touched:
         relabel_unit_types(db, cid)
@@ -317,6 +489,6 @@ async def collect_all_dongs() -> None:
             ))
             db.commit()
 
-        print(f"[Batch] 전체 수집 완료")
+        print("[Batch] 전체 수집 완료")
     finally:
         db.close()

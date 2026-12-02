@@ -20,6 +20,8 @@ class TransactionOut(BaseModel):
     floor: Optional[int]
     deal_date: Optional[str]
     area: Optional[float]
+    deal_type: Optional[str] = None
+    is_canceled: Optional[int] = 0
 
     class Config:
         from_attributes = True
@@ -77,6 +79,7 @@ class PricePoint(BaseModel):
     price: int
     floor: Optional[int]
     area: Optional[float]
+    deal_type: Optional[str] = None
 
 
 class PriceSummary(BaseModel):
@@ -87,6 +90,10 @@ class PriceSummary(BaseModel):
     deal_count: int
     from_peak: Optional[float]   # 전고점 대비 % (음수=하락)
     last_deal_date: Optional[str]
+    canceled_count: int = 0
+    direct_count: int = 0
+    period_start: Optional[str] = None
+    period_end: Optional[str] = None
 
 
 class CollectStatus(BaseModel):

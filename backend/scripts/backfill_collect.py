@@ -23,8 +23,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from database import SessionLocal, engine
-from models import Base, CollectLog, Region, Transaction, UnitType
-from services.molit import fetch_raw, save_transactions
+from models import Base, CollectLog, Region, Transaction, UnitType, ensure_schema_migrations
+from services.molit import DEFAULT_MAX_PAGES, fetch_raw, save_transactions
 from services.region_rules import DEFAULT_BACKFILL_MONTHS, DISTRICT_LIST as DISTRICTS
 
 CALL_DELAY   = 0.7   # 기본 호출 간격 (초)
@@ -71,19 +71,16 @@ def log_result(db, lawd_cd: str, yyyymm: str, count: int, status: str, error: st
     db.commit()
 
 
-async def fetch_with_retry(lawd_cd: str, yyyymm: str) -> tuple[list, str | None]:
-    """API 호출 + 재시도. (items, error_msg) 반환."""
-    # lawd_cd(5자리)를 10자리 dong_code로 변환해 fetch_raw에 전달
-    # fetch_raw는 내부에서 dong_code[:5]를 lawd_cd로 사용
+async def fetch_with_retry(lawd_cd: str, yyyymm: str, max_pages: int = DEFAULT_MAX_PAGES) -> tuple[list, dict | None, str | None]:
+    """API 호출 + 재시도. (items, debug, error_msg) 반환."""
     fake_dong = lawd_cd + "00000"
 
     for attempt in range(MAX_RETRIES):
         try:
-            items, debug = await fetch_raw(fake_dong, yyyymm)
-            return items, None
+            items, debug = await fetch_raw(fake_dong, yyyymm, max_pages=max_pages)
+            return items, debug, None
         except Exception as e:
             err_str = str(e)
-            # 429 Rate Limit 감지
             if "429" in err_str or "Too Many" in err_str or "rate" in err_str.lower():
                 wait = RETRY_WAIT * (attempt + 1)
                 print(f"  ⚠️  Rate Limit - {wait:.0f}초 대기 후 재시도 ({attempt+1}/{MAX_RETRIES})")
@@ -92,11 +89,12 @@ async def fetch_with_retry(lawd_cd: str, yyyymm: str) -> tuple[list, str | None]
                 await asyncio.sleep(3.0)
                 print(f"  재시도 ({attempt+2}/{MAX_RETRIES}): {err_str[:80]}")
             else:
-                return [], err_str[:300]
-    return [], "최대 재시도 초과"
+                return [], None, err_str[:300]
+    return [], None, "최대 재시도 초과"
 
 
-async def run_backfill(months: int):
+async def run_backfill(months: int, max_pages: int = DEFAULT_MAX_PAGES):
+    ensure_schema_migrations(engine)
     all_months = gen_months(months)
     total_calls = len(DISTRICTS) * len(all_months)
 
@@ -136,18 +134,18 @@ async def run_backfill(months: int):
                 print(f"[{done:3d}/{todo}] {dist_name} {yyyymm[:4]}-{yyyymm[4:]} 수집 중...", end="", flush=True)
 
                 t0 = time.time()
-                items, err = await fetch_with_retry(lawd_cd, yyyymm)
+                items, debug, err = await fetch_with_retry(lawd_cd, yyyymm, max_pages=max_pages)
                 elapsed = time.time() - t0
 
                 if err:
                     print(f"  ❌ 오류: {err[:60]}")
                     log_result(db, lawd_cd, yyyymm, 0, "error", err)
                 else:
-                    # save_transactions는 dong_code 인자가 필요하지만
-                    # 실제 dong_code는 API 응답 내 sggCd+umdCd로 결정됨
                     saved = save_transactions(db, lawd_cd + "00000", items)
                     total_saved += saved
-                    print(f"  {saved:4d}건 저장 ({elapsed:.1f}s)")
+                    pages = (debug or {}).get("pages", 1)
+                    total_cnt = (debug or {}).get("total_count", len(items))
+                    print(f"  total={total_cnt:,}/pages={pages}/merged={len(items):,} → 신규 {saved:4d}건 ({elapsed:.1f}s)")
                     log_result(db, lawd_cd, yyyymm, saved, "ok", None)
 
                 # 진행률 바
@@ -204,6 +202,7 @@ async def print_eligible_predictions(db):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="SweetHome 데이터 백필 수집")
     parser.add_argument("--months", type=int, default=DEFAULT_BACKFILL_MONTHS, help="수집할 개월 수 (기본 36 = 3년)")
+    parser.add_argument("--max-pages", type=int, default=DEFAULT_MAX_PAGES, help="월별 최대 페이지 수 (기본 10)")
     args = parser.parse_args()
 
-    asyncio.run(run_backfill(args.months))
+    asyncio.run(run_backfill(args.months, max_pages=args.max_pages))

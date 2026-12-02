@@ -54,7 +54,7 @@ async function fetchJson(file) {
   return promise
 }
 
-async function getTxForComplex(complexId) {
+async function getTxForComplex(complexId, { includeCanceled = false } = {}) {
   const complexes = await fetchJson('complexes.json')
   const c = complexes.find(x => x.id === Number(complexId))
   if (!c) return []
@@ -62,15 +62,22 @@ async function getTxForComplex(complexId) {
   try {
     const bucket = await fetchJson(`tx_${lawd}.json`)
     const rows = bucket[String(c.id)] || []
-    // [id, unit_type_id, deal_date, price, floor, area]
-    return rows.map(r => ({
-      id: r[0],
-      unit_type_id: r[1],
-      deal_date: r[2],
-      price: r[3],
-      floor: r[4],
-      area: r[5],
-    }))
+    // [id, unit_type_id, deal_date, price, floor, area, deal_type_code?, is_canceled?]
+    const parsed = rows.map(r => {
+      const dtCode = r.length > 6 ? r[6] : 0
+      const isCanc = r.length > 7 ? Boolean(r[7]) : false
+      return {
+        id: r[0],
+        unit_type_id: r[1],
+        deal_date: r[2],
+        price: r[3],
+        floor: r[4],
+        area: r[5],
+        deal_type: dtCode === 1 ? '직거래' : dtCode === 2 ? '중개거래' : null,
+        is_canceled: isCanc,
+      }
+    })
+    return includeCanceled ? parsed : parsed.filter(t => !t.is_canceled)
   } catch {
     return []
   }
@@ -80,6 +87,7 @@ function periodMonths(period) {
   if (period === '3m') return 3
   if (period === '6m') return 6
   if (period === '1y') return 12
+  if (period === '2y') return 24
   if (period === '3y') return 36
   return null
 }
@@ -90,14 +98,17 @@ function cutoffDateStr(refDateStr, months) {
   return base.toISOString().slice(0, 10)
 }
 
-function filterTxs(txs, { unitTypeId, period } = {}) {
+function filterTxs(txs, { unitTypeId, period, includeDirect = true, refDate = null } = {}) {
   let list = txs
   if (unitTypeId != null) {
     list = list.filter(t => t.unit_type_id === Number(unitTypeId))
   }
+  if (!includeDirect) {
+    list = list.filter(t => t.deal_type !== '직거래')
+  }
   const m = periodMonths(period)
   if (m && list.length > 0) {
-    const latestDate = list[0]?.deal_date
+    const latestDate = refDate || list[0]?.deal_date
     const cut = cutoffDateStr(latestDate, m)
     list = list.filter(t => (t.deal_date || '') >= cut)
   }
@@ -394,19 +405,43 @@ export const staticApi = {
       message: '정적 라이브 데모 모드입니다. 이미 최신 스냅샷 실거래 데이터가 로드되어 있습니다. (실시간 API 수집은 로컬 서버 실행 시 지원)',
     }
   },
-  async getPrices(complexId, { unitTypeId, period } = {}) {
-    const txs = await getTxForComplex(complexId)
-    return filterTxs(txs, { unitTypeId, period })
+  async getPrices(complexId, { unitTypeId, period, includeDirect = false } = {}) {
+    const [txs, meta] = await Promise.all([
+      getTxForComplex(complexId),
+      fetchJson('meta.json').catch(() => ({})),
+    ])
+    const refDate = meta.data_latest_deal_date || txs[0]?.deal_date
+    return filterTxs(txs, { unitTypeId, period, includeDirect, refDate })
       .slice()
       .reverse()
-      .map(t => ({ deal_date: t.deal_date, price: t.price, floor: t.floor, area: t.area }))
+      .map(t => ({ deal_date: t.deal_date, price: t.price, floor: t.floor, area: t.area, deal_type: t.deal_type }))
   },
-  async getPriceSummary(complexId, { unitTypeId, period } = {}) {
-    const allTxs = await getTxForComplex(complexId)
+  async getPriceSummary(complexId, { unitTypeId, period, includeDirect = false } = {}) {
+    const [allWithCanceled, meta] = await Promise.all([
+      getTxForComplex(complexId, { includeCanceled: true }),
+      fetchJson('meta.json').catch(() => ({})),
+    ])
+    const allTxs = allWithCanceled.filter(t => !t.is_canceled)
+    const refDate = meta.data_latest_deal_date || allTxs[0]?.deal_date
+    const m = periodMonths(period)
+    const cut = m && refDate ? cutoffDateStr(refDate, m) : null
+
+    const periodAll = allWithCanceled.filter(t => {
+      if (unitTypeId != null && t.unit_type_id !== Number(unitTypeId)) return false
+      if (cut && (t.deal_date || '') < cut) return false
+      return true
+    })
+    const canceled_count = periodAll.filter(t => t.is_canceled).length
+    const direct_count = periodAll.filter(t => !t.is_canceled && t.deal_type === '직거래').length
+
     const unitTxs = unitTypeId != null ? allTxs.filter(t => t.unit_type_id === Number(unitTypeId)) : allTxs
-    const scoped = filterTxs(allTxs, { unitTypeId, period })
+    const scoped = filterTxs(allTxs, { unitTypeId, period, includeDirect, refDate })
     if (!scoped.length) {
-      return { recent_price: null, max_price: null, min_price: null, avg_price: null, deal_count: 0, from_peak: null, last_deal_date: null }
+      return {
+        recent_price: null, max_price: null, min_price: null, avg_price: null,
+        deal_count: 0, from_peak: null, last_deal_date: null,
+        canceled_count, direct_count, period_start: cut, period_end: refDate || null,
+      }
     }
     const prices = scoped.map(t => t.price)
     const recent_price = scoped[0].price
@@ -423,6 +458,10 @@ export const staticApi = {
       deal_count: scoped.length,
       from_peak,
       last_deal_date: scoped[0].deal_date,
+      canceled_count,
+      direct_count,
+      period_start: cut,
+      period_end: refDate || scoped[0].deal_date,
     }
   },
   async getCollectStatus() {
@@ -587,7 +626,13 @@ export const staticApi = {
   // Admin
   async getBackfillStatus() {
     const meta = await fetchJson('meta.json')
-    return meta.backfill_status
+    return {
+      ...meta.backfill_status,
+      canceled_count: meta.canceled_count ?? 0,
+      direct_deal_count: meta.direct_deal_count ?? 0,
+      data_latest_deal_date: meta.data_latest_deal_date ?? null,
+      data_stale_days: meta.data_stale_days ?? null,
+    }
   },
   async getTxStats() {
     const meta = await fetchJson('meta.json')

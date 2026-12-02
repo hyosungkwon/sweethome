@@ -1,12 +1,17 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from typing import Optional
 from datetime import date, timedelta
 from database import get_db
 from models import Complex, UnitType, Transaction, News, Prediction, Region
 from services.scorer import compute_score
-from services.region_rules import REGION_LTV, REGULATION_NAME
+from services.simulator import simulate as _simulate_loan
+from services.region_rules import REGULATION_NAME
+
+
+def _not_canceled():
+    return or_(Transaction.is_canceled == 0, Transaction.is_canceled.is_(None))
 
 PYEONG = 3.3058
 
@@ -27,6 +32,7 @@ def _avg_price(db, cid, utid, from_str, to_str):
         Transaction.complex_id == cid,
         Transaction.deal_date >= from_str,
         Transaction.deal_date <= to_str,
+        _not_canceled(),
     )
     if utid:
         q = q.filter(Transaction.unit_type_id == utid)
@@ -47,6 +53,7 @@ def _monthly_history(db, cid, utid, months: int = 18):
             Transaction.complex_id == cid,
             Transaction.deal_date >= f"{ym}-01",
             Transaction.deal_date <= f"{ym}-31",
+            _not_canceled(),
         )
         if utid:
             q = q.filter(Transaction.unit_type_id == utid)
@@ -59,47 +66,32 @@ def _monthly_history(db, cid, utid, months: int = 18):
 def _loan_sim(current_price, dong_code, annual_income, cash, is_no_home, existing_monthly, interest_rate, loan_period):
     if not annual_income or not current_price:
         return None
-    region_code = (dong_code or '')[:5]
-    rule = REGION_LTV.get(region_code, {"ltv_no_home": 70, "ltv_1home": 60})
-    ltv_pct = rule["ltv_no_home"] if is_no_home else rule["ltv_1home"]
-    ltv_limit = current_price * ltv_pct / 100
-
-    monthly_income = annual_income / 12
-    max_monthly_new = monthly_income * 0.4 - existing_monthly
-
-    r = interest_rate / 100 / 12
-    n = loan_period * 12
-    if r == 0:
-        dsr_limit = max_monthly_new * n
-    else:
-        factor = (1 + r) ** n
-        dsr_limit = max_monthly_new * (factor - 1) / (r * factor)
-
-    max_loan = min(ltv_limit, max(0.0, dsr_limit))
-    required_cash = current_price - max_loan
-
-    if max_loan > 0 and r > 0:
-        factor = (1 + r) ** n
-        monthly = max_loan * r * factor / (factor - 1)
-    else:
-        monthly = max_loan / n if n else 0
-
-    dsr = (monthly + existing_monthly) / monthly_income * 100 if monthly_income > 0 else 0
-
+    sim = _simulate_loan(
+        property_price=current_price,
+        cash=cash or 0,
+        annual_income=annual_income,
+        existing_monthly=existing_monthly,
+        is_no_home=is_no_home,
+        interest_rate=interest_rate,
+        loan_period=loan_period,
+        region_code=(dong_code or "")[:5],
+    )
     user_cash = cash or 0
-    if user_cash >= required_cash and dsr <= 40:
-        affordability = 'ok' if dsr <= 37 else 'tight'
-    elif user_cash >= required_cash * 0.92 and dsr <= 40:
+    stress_dsr = sim["stress_dsr"]
+    if user_cash >= sim["required_cash"] and stress_dsr <= 40:
+        affordability = 'ok' if stress_dsr <= 37 else 'tight'
+    elif user_cash >= sim["required_cash"] * 0.92 and stress_dsr <= 40:
         affordability = 'tight'
     else:
         affordability = 'no'
 
     return {
-        "max_loan": round(max_loan),
-        "required_cash": round(required_cash),
-        "monthly_payment": round(monthly),
-        "dsr": round(dsr, 1),
-        "ltv_pct": ltv_pct,
+        "max_loan": sim["max_loan"],
+        "required_cash": sim["required_cash"],
+        "monthly_payment": round(sim["monthly_payment"]),
+        "dsr": sim["dsr"],
+        "stress_dsr": sim["stress_dsr"],
+        "ltv_pct": sim["ltv_pct"],
         "affordability": affordability,
     }
 

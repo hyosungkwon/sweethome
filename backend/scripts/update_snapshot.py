@@ -32,7 +32,7 @@ load_dotenv(BACKEND_DIR / ".env")
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from models import Base, CollectLog, Complex, News, Prediction, Region, Transaction, UnitType
+from models import Base, CollectLog, Complex, News, Prediction, Region, Transaction, UnitType, ensure_schema_migrations
 from scripts.export_static import export_static
 from services.region_rules import DEFAULT_BACKFILL_MONTHS, DISTRICT_LIST, SEED_REGIONS
 
@@ -129,10 +129,13 @@ def hydrate_db_from_snapshot(db, snapshot_dir: Path) -> None:
             lawd = complex_lawd.get(cid, tx_file.stem.replace("tx_", ""))
             m_set = seen_lawd_months.setdefault(lawd, set())
             for r in rows:
-                # [id, unit_type_id, deal_date, price, floor, area]
+                # [id, unit_type_id, deal_date, price, floor, area, deal_type_code?, is_canceled?]
                 deal_date = r[2]
                 if deal_date and len(deal_date) >= 7:
                     m_set.add(deal_date[:7].replace("-", ""))
+                deal_type_code = r[6] if len(r) > 6 else 0
+                is_canceled = int(r[7]) if len(r) > 7 and r[7] is not None else 0
+                deal_type = "직거래" if deal_type_code == 1 else ("중개거래" if deal_type_code == 2 else None)
                 batch.append(Transaction(
                     id=r[0],
                     complex_id=cid,
@@ -141,6 +144,8 @@ def hydrate_db_from_snapshot(db, snapshot_dir: Path) -> None:
                     price=r[3],
                     floor=r[4],
                     area=r[5],
+                    deal_type=deal_type,
+                    is_canceled=is_canceled,
                 ))
         if batch:
             db.bulk_save_objects(batch)
@@ -226,13 +231,13 @@ def hydrate_db_from_snapshot(db, snapshot_dir: Path) -> None:
         print(f"[Hydrate] 예측 {len(pred_map):,}건 복원")
 
 
-async def fetch_with_retry(lawd_cd: str, yyyymm: str) -> tuple[list, str | None]:
+async def fetch_with_retry(lawd_cd: str, yyyymm: str, max_pages: int = 10) -> tuple[list, dict | None, str | None]:
     from services.molit import fetch_raw
     fake_dong = lawd_cd + "00000"
     for attempt in range(MAX_RETRIES):
         try:
-            items, _ = await fetch_raw(fake_dong, yyyymm)
-            return items, None
+            items, debug = await fetch_raw(fake_dong, yyyymm, max_pages=max_pages)
+            return items, debug, None
         except Exception as e:
             err_str = str(e)
             if "429" in err_str or "Too Many" in err_str or "rate" in err_str.lower():
@@ -242,8 +247,8 @@ async def fetch_with_retry(lawd_cd: str, yyyymm: str) -> tuple[list, str | None]
             elif attempt < MAX_RETRIES - 1:
                 await asyncio.sleep(3.0)
             else:
-                return [], err_str[:300]
-    return [], "최대 재시도 초과"
+                return [], None, err_str[:300]
+    return [], None, "최대 재시도 초과"
 
 
 def upsert_backfill_log(db, lawd_cd: str, yyyymm: str, count: int, status: str, error: str | None) -> None:
@@ -275,7 +280,7 @@ def upsert_backfill_log(db, lawd_cd: str, yyyymm: str, count: int, status: str, 
     db.commit()
 
 
-async def run_molit_incremental(db, backfill_months: int, recent_months: int) -> int:
+async def run_molit_incremental(db, backfill_months: int, recent_months: int, max_pages: int = 10) -> int:
     api_key = (os.getenv("MOLIT_API_KEY") or "").strip()
     if not api_key:
         print("[MOLIT] MOLIT_API_KEY가 설정되지 않아 실거래 수집을 건너뜁니다.")
@@ -298,18 +303,20 @@ async def run_molit_incremental(db, backfill_months: int, recent_months: int) ->
             if (lawd_cd, ym) not in existing_ok or ym in recent_set:
                 tasks.append((lawd_cd, name, ym))
 
-    print(f"[MOLIT] 증분/백필 수집 대상: {len(tasks)}건 (백필 {backfill_months}개월 · 최신 {recent_months}개월 재조회)")
+    print(f"[MOLIT] 증분/백필 수집 대상: {len(tasks)}건 (백필 {backfill_months}개월 · 최신 {recent_months}개월 재조회 · max_pages={max_pages})")
     total_saved = 0
     for idx, (lawd_cd, name, ym) in enumerate(tasks, 1):
-        items, err = await fetch_with_retry(lawd_cd, ym)
+        items, debug, err = await fetch_with_retry(lawd_cd, ym, max_pages=max_pages)
         if err:
             print(f"  [{idx}/{len(tasks)}] {name} {ym} ❌ {err[:80]}")
             upsert_backfill_log(db, lawd_cd, ym, 0, "error", err)
         else:
             saved = save_transactions(db, lawd_cd + "00000", items)
             total_saved += saved
-            print(f"  [{idx}/{len(tasks)}] {name} {ym} → 신규 {saved}건")
-            upsert_backfill_log(db, lawd_cd, ym, saved, "ok", None)
+            pages = (debug or {}).get("pages", 1)
+            total_cnt = (debug or {}).get("total_count", len(items))
+            print(f"  [{idx}/{len(tasks)}] {name} {ym} → total={total_cnt:,} / pages={pages} / merged={len(items):,} / 신규 {saved}건")
+            upsert_backfill_log(db, lawd_cd, ym, max(saved, len(items)), "ok", None)
         await asyncio.sleep(CALL_DELAY)
 
     print(f"[MOLIT] 완료 — 총 신규 {total_saved:,}건")
@@ -323,11 +330,13 @@ async def run_update(
     recent_months: int,
     skip_molit: bool,
     skip_news: bool,
+    max_pages: int = 10,
 ) -> None:
     existed = db_path.exists() and db_path.stat().st_size > 0
     db_path.parent.mkdir(parents=True, exist_ok=True)
     engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(bind=engine)
+    ensure_schema_migrations(engine)
     Session = sessionmaker(bind=engine)
     db = Session()
 
@@ -336,7 +345,12 @@ async def run_update(
             hydrate_db_from_snapshot(db, out_dir)
 
         if not skip_molit:
-            await run_molit_incremental(db, backfill_months=backfill_months, recent_months=recent_months)
+            await run_molit_incremental(
+                db,
+                backfill_months=backfill_months,
+                recent_months=recent_months,
+                max_pages=max_pages,
+            )
 
         if not skip_news:
             try:
@@ -358,6 +372,7 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, default=BACKEND_DIR.parent / "frontend" / "public" / "data", help="스냅샷 JSON 경로")
     parser.add_argument("--backfill-months", type=int, default=DEFAULT_BACKFILL_MONTHS, help="미수집 구 자동 백필 개월 수 (기본 36 = 3년)")
     parser.add_argument("--recent-months", type=int, default=2, help="전 구 최근 재조회 개월 수")
+    parser.add_argument("--max-pages", type=int, default=10, help="월별 API 최대 페이지 수 (기본 10)")
     parser.add_argument("--skip-molit", action="store_true", help="실거래가 수집 건너뛰기")
     parser.add_argument("--skip-news", action="store_true", help="RSS 뉴스 수집 건너뛰기")
     args = parser.parse_args()
@@ -370,5 +385,6 @@ if __name__ == "__main__":
             recent_months=args.recent_months,
             skip_molit=args.skip_molit,
             skip_news=args.skip_news,
+            max_pages=args.max_pages,
         )
     )

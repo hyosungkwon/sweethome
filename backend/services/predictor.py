@@ -1,34 +1,31 @@
 from __future__ import annotations
+import sys
 from collections import defaultdict
 from datetime import date, datetime
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from models import Complex, Transaction, News, Prediction, Region
 
-# Python 3.14에서 subprocess 텍스트 모드 기본 인코딩이 UTF-8로 변경됐다.
-# cmdstanpy는 초기화 시 `where.exe tbb.dll`을 포함한 여러 subprocess를
-# universal_newlines=True로 실행하는데, 한국어 Windows(CP949) 출력과
-# 충돌해 UnicodeDecodeError가 발생한다.
-# → `_load_stan_backend`가 예외를 삼켜 stan_backend가 설정되지 않고
-#   AttributeError('Prophet' has no attribute 'stan_backend')로 이어진다.
-# errors='replace'를 주입해 디코딩 실패를 크래시 없이 처리한다.
-import subprocess as _sp, os as _os, tempfile as _tempfile
+# Windows Python 3.14에서 cmdstanpy subprocess UTF-8/CP949 충돌 우회 (win32 전용)
+if sys.platform == "win32":
+    import subprocess as _sp, os as _os, tempfile as _tempfile
 
-_orig_popen = _sp.Popen.__init__
+    _orig_popen = _sp.Popen.__init__
 
-def _popen_utf8_safe(self, *args, **kwargs):
-    if (kwargs.get('universal_newlines') or kwargs.get('text')) \
-            and 'encoding' not in kwargs and 'errors' not in kwargs:
-        kwargs['errors'] = 'replace'
-    _orig_popen(self, *args, **kwargs)
+    def _popen_utf8_safe(self, *args, **kwargs):
+        if (kwargs.get('universal_newlines') or kwargs.get('text')) \
+                and 'encoding' not in kwargs and 'errors' not in kwargs:
+            kwargs['errors'] = 'replace'
+        _orig_popen(self, *args, **kwargs)
 
-_sp.Popen.__init__ = _popen_utf8_safe
+    _sp.Popen.__init__ = _popen_utf8_safe
 
-# cmdstan CSV 헤더에 TEMP 경로가 기록되므로 한글 없는 경로로도 우회
-_safe_tmp = r'C:\Temp\sweethome'
-_os.makedirs(_safe_tmp, exist_ok=True)
-_os.environ['TEMP'] = _safe_tmp
-_os.environ['TMP']  = _safe_tmp
-_tempfile.tempdir   = _safe_tmp
+    # cmdstan CSV 헤더에 TEMP 경로가 기록되므로 한글 없는 경로로도 우회
+    _safe_tmp = r'C:\Temp\sweethome'
+    _os.makedirs(_safe_tmp, exist_ok=True)
+    _os.environ['TEMP'] = _safe_tmp
+    _os.environ['TMP']  = _safe_tmp
+    _tempfile.tempdir   = _safe_tmp
 
 
 def _add_months(d: date, months: int) -> date:
@@ -46,6 +43,7 @@ def _get_monthly_df(db: Session, complex_id: int, unit_type_id: int):
             Transaction.complex_id == complex_id,
             Transaction.unit_type_id == unit_type_id,
             Transaction.deal_date.isnot(None),
+            or_(Transaction.is_canceled == 0, Transaction.is_canceled.is_(None)),
         )
         .all()
     )

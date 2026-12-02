@@ -6,14 +6,14 @@ from datetime import datetime, timedelta
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from database import engine, SessionLocal
-from models import Base, Region
+from models import Base, Region, ensure_schema_migrations
 from routers import regions, prices, watchlist, simulator, news as news_router, predictions as pred_router, recommend as rec_router, test_api, admin as admin_router, district_compare as district_router, compare as compare_router
 from services.molit import collect_all_dongs
 from services.region_rules import SEED_REGIONS
 
 load_dotenv()
 
-app = FastAPI(title="SweetHome API", version="1.7.0")
+app = FastAPI(title="SweetHome API", version="1.7.1")
 
 app.add_middleware(
     CORSMiddleware,
@@ -229,29 +229,7 @@ def shutdown():
 
 def _run_migrations():
     """기존 DB에 새 컬럼이 없는 경우 추가 (멱등)."""
-    migrations = [
-        "ALTER TABLE watchlist ADD COLUMN alert_types TEXT DEFAULT '[]'",
-        "ALTER TABLE watchlist ADD COLUMN is_active INTEGER DEFAULT 1",
-        "ALTER TABLE predictions ADD COLUMN pred_3m_low INTEGER",
-        "ALTER TABLE predictions ADD COLUMN pred_3m_high INTEGER",
-        "ALTER TABLE predictions ADD COLUMN pred_6m_low INTEGER",
-        "ALTER TABLE predictions ADD COLUMN pred_6m_high INTEGER",
-        "ALTER TABLE predictions ADD COLUMN pred_12m_low INTEGER",
-        "ALTER TABLE predictions ADD COLUMN pred_12m_high INTEGER",
-        "ALTER TABLE predictions ADD COLUMN pred_target INTEGER",
-        "ALTER TABLE predictions ADD COLUMN pred_target_date TEXT",
-        "ALTER TABLE predictions ADD COLUMN confidence TEXT",
-        "ALTER TABLE predictions ADD COLUMN reason TEXT",
-        "ALTER TABLE collect_logs ADD COLUMN yyyymm TEXT",
-        "ALTER TABLE collect_logs ADD COLUMN source TEXT",
-    ]
-    with engine.connect() as conn:
-        for sql in migrations:
-            try:
-                conn.execute(text(sql))
-                conn.commit()
-            except Exception:
-                pass  # 이미 존재하면 무시
+    ensure_schema_migrations(engine)
 
 
 def _seed_regions():
@@ -284,4 +262,4 @@ def _seed_regions():
 
 @app.get("/")
 def root():
-    return {"status": "ok", "version": "1.7.0", "message": "SweetHome API v1.7.0 가동 중"}
+    return {"status": "ok", "version": "1.7.1", "message": "SweetHome API v1.7.1 가동 중"}

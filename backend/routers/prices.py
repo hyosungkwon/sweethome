@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import date, timedelta
@@ -8,7 +9,15 @@ from schemas import PricePoint, PriceSummary, CollectStatus
 
 router = APIRouter()
 
-PERIOD_DAYS = {"3m": 90, "6m": 180, "1y": 365, "3y": 1095}
+PERIOD_DAYS = {"3m": 90, "6m": 180, "1y": 365, "2y": 730, "3y": 1095}
+
+
+def _not_canceled():
+    return or_(Transaction.is_canceled == 0, Transaction.is_canceled.is_(None))
+
+
+def _not_direct():
+    return or_(Transaction.deal_type.is_(None), Transaction.deal_type != "직거래")
 
 
 def _cutoff_date(period: str) -> str:
@@ -21,6 +30,7 @@ def get_prices(
     complex_id: int,
     unit_type_id: Optional[int] = None,
     period: str = "1y",
+    include_direct: bool = False,
     db: Session = Depends(get_db),
 ):
     if not db.query(Complex).filter(Complex.id == complex_id).first():
@@ -29,15 +39,26 @@ def get_prices(
     cutoff = _cutoff_date(period)
     q = (
         db.query(Transaction)
-        .filter(Transaction.complex_id == complex_id)
-        .filter(Transaction.deal_date >= cutoff)
+        .filter(
+            Transaction.complex_id == complex_id,
+            Transaction.deal_date >= cutoff,
+            _not_canceled(),
+        )
     )
+    if not include_direct:
+        q = q.filter(_not_direct())
     if unit_type_id is not None:
         q = q.filter(Transaction.unit_type_id == unit_type_id)
 
     txs = q.order_by(Transaction.deal_date.asc(), Transaction.price.asc()).all()
     return [
-        PricePoint(deal_date=tx.deal_date, price=tx.price, floor=tx.floor, area=tx.area)
+        PricePoint(
+            deal_date=tx.deal_date,
+            price=tx.price,
+            floor=tx.floor,
+            area=tx.area,
+            deal_type=tx.deal_type,
+        )
         for tx in txs
     ]
 
@@ -47,21 +68,27 @@ def get_price_summary(
     complex_id: int,
     unit_type_id: Optional[int] = None,
     period: str = "1y",
+    include_direct: bool = False,
     db: Session = Depends(get_db),
 ):
     if not db.query(Complex).filter(Complex.id == complex_id).first():
         raise HTTPException(status_code=404, detail="단지를 찾을 수 없습니다.")
 
     cutoff = _cutoff_date(period)
-    q = (
-        db.query(Transaction)
-        .filter(Transaction.complex_id == complex_id)
-        .filter(Transaction.deal_date >= cutoff)
+    base_q = db.query(Transaction).filter(
+        Transaction.complex_id == complex_id,
+        Transaction.deal_date >= cutoff,
     )
     if unit_type_id is not None:
-        q = q.filter(Transaction.unit_type_id == unit_type_id)
+        base_q = base_q.filter(Transaction.unit_type_id == unit_type_id)
 
-    # 최신 순 정렬로 recent_price 와 last_deal_date 를 첫 번째 행에서 가져옴
+    canceled_count = base_q.filter(Transaction.is_canceled == 1).count()
+    direct_count = base_q.filter(_not_canceled(), Transaction.deal_type == "직거래").count()
+
+    q = base_q.filter(_not_canceled())
+    if not include_direct:
+        q = q.filter(_not_direct())
+
     txs = q.order_by(Transaction.deal_date.desc(), Transaction.id.desc()).all()
 
     if not txs:
@@ -73,6 +100,10 @@ def get_price_summary(
             deal_count=0,
             from_peak=None,
             last_deal_date=None,
+            canceled_count=canceled_count,
+            direct_count=direct_count,
+            period_start=cutoff,
+            period_end=date.today().isoformat(),
         )
 
     prices = [tx.price for tx in txs]
@@ -91,6 +122,10 @@ def get_price_summary(
         deal_count=deal_count,
         from_peak=from_peak,
         last_deal_date=txs[0].deal_date,
+        canceled_count=canceled_count,
+        direct_count=direct_count,
+        period_start=cutoff,
+        period_end=txs[0].deal_date,
     )
 
 

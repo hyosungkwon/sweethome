@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.7.0)
+## 주요 기능 (v1.7.1)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -135,6 +135,11 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.7.1** (A-5 페이지네이션 · A-4 해제 신고·직거래 필터링 · `predictor.py` 플랫폼 가드):
+  - **국토부 API 자동 페이지네이션 (`molit.py`)**: `totalCount` 기반 `pageNo=1..min(max_pages, ceil(totalCount/1000))` 다중 페이지 순차 조회·병합 구현(월 1,000건 초과 누락 방지), `update_snapshot.py`·`backfill_collect.py` `--max-pages` 옵션 지원
+  - **해제 신고·직거래 파싱 및 필터링 (`models.py`, `molit.py`, `prices.py`, `export_static.py`, `ComplexDetail.jsx`)**: `cdealType`/`cdealDay`/`dealingGbn`/`aptDong`/`jibun`/`buyerGbn` 컬럼 및 자동 마이그레이션 추가, 모든 시세·통계·예측에서 해제 건 기본 제외, 단지 상세 `직거래 포함/제외` 토글(기본 제외) 및 제외 건수 캡션 표시
+  - **이식성 & 중복 제거**: `predictor.py` `C:\Temp` 우회를 `sys.platform == 'win32'` 가드로 제한, `compare.py` 대출 계산 중복을 `simulator.py` 단일 정본으로 통합
 
 - **v1.7.0** (Phase 12-2 / A-3 — 규제·LTV 40% 정정 · 시가별 대출한도 캡 · 스트레스 DSR):
   - **규제 상수 정정 (`region_rules.py` ↔ `regionRules.js` 1:1 동기화)**: 용인 기흥구(`41463`, 2026-07-01 지정)·성남 3구·용인 수지구 투기과열·조정대상지역(`LTV 40% / 유주택 0%`, 토지거래허가구역) 및 용인 처인구 비규제(`LTV 70% / 유주택 60%`) 공식 공고 근거·기준일(`effective_from`, `source`, `verified`) 반영

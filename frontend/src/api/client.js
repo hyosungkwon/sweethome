@@ -34,17 +34,19 @@ const httpApi = {
   getComplexDetail: (id) => request(`/complexes/${id}`),
   collectTransactions: (dongCode, months = 12) =>
     request(`/collect/${dongCode}?months=${months}`, { method: 'POST' }),
-  getPrices: (complexId, { unitTypeId, period } = {}) => {
+  getPrices: (complexId, { unitTypeId, period, includeDirect = false } = {}) => {
     const params = new URLSearchParams()
     if (unitTypeId != null) params.set('unit_type_id', unitTypeId)
     if (period) params.set('period', period)
+    if (includeDirect) params.set('include_direct', 'true')
     const qs = params.toString()
     return request(`/prices/${complexId}${qs ? `?${qs}` : ''}`)
   },
-  getPriceSummary: (complexId, { unitTypeId, period } = {}) => {
+  getPriceSummary: (complexId, { unitTypeId, period, includeDirect = false } = {}) => {
     const params = new URLSearchParams()
     if (unitTypeId != null) params.set('unit_type_id', unitTypeId)
     if (period) params.set('period', period)
+    if (includeDirect) params.set('include_direct', 'true')
     const qs = params.toString()
     return request(`/prices/${complexId}/summary${qs ? `?${qs}` : ''}`)
   },

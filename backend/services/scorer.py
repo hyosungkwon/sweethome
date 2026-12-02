@@ -1,6 +1,7 @@
 from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Optional
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 
@@ -52,8 +53,11 @@ def compute_score(
 ) -> dict:
     from models import Complex, Transaction, News, Prediction, Region
 
-    # Current price & all-time peak (모든 거래 기준)
-    q = db.query(Transaction).filter(Transaction.complex_id == complex_id)
+    # Current price & all-time peak (해제 건 제외)
+    q = db.query(Transaction).filter(
+        Transaction.complex_id == complex_id,
+        or_(Transaction.is_canceled == 0, Transaction.is_canceled.is_(None)),
+    )
     if unit_type_id:
         q = q.filter(Transaction.unit_type_id == unit_type_id)
     all_txs = q.all()

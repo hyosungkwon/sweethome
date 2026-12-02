@@ -1,7 +1,40 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Text
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Text, text
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from database import Base
+
+
+def ensure_schema_migrations(engine) -> None:
+    """기존 SQLite DB에 신규 컬럼이 없으면 멱등하게 추가한다."""
+    migrations = [
+        "ALTER TABLE watchlist ADD COLUMN alert_types TEXT DEFAULT '[]'",
+        "ALTER TABLE watchlist ADD COLUMN is_active INTEGER DEFAULT 1",
+        "ALTER TABLE predictions ADD COLUMN pred_3m_low INTEGER",
+        "ALTER TABLE predictions ADD COLUMN pred_3m_high INTEGER",
+        "ALTER TABLE predictions ADD COLUMN pred_6m_low INTEGER",
+        "ALTER TABLE predictions ADD COLUMN pred_6m_high INTEGER",
+        "ALTER TABLE predictions ADD COLUMN pred_12m_low INTEGER",
+        "ALTER TABLE predictions ADD COLUMN pred_12m_high INTEGER",
+        "ALTER TABLE predictions ADD COLUMN pred_target INTEGER",
+        "ALTER TABLE predictions ADD COLUMN pred_target_date TEXT",
+        "ALTER TABLE predictions ADD COLUMN confidence TEXT",
+        "ALTER TABLE predictions ADD COLUMN reason TEXT",
+        "ALTER TABLE collect_logs ADD COLUMN yyyymm TEXT",
+        "ALTER TABLE collect_logs ADD COLUMN source TEXT",
+        "ALTER TABLE transactions ADD COLUMN deal_type VARCHAR(20)",
+        "ALTER TABLE transactions ADD COLUMN is_canceled INTEGER DEFAULT 0",
+        "ALTER TABLE transactions ADD COLUMN cancel_day VARCHAR(20)",
+        "ALTER TABLE transactions ADD COLUMN apt_dong VARCHAR(30)",
+        "ALTER TABLE transactions ADD COLUMN jibun VARCHAR(30)",
+        "ALTER TABLE transactions ADD COLUMN buyer_gbn VARCHAR(20)",
+    ]
+    with engine.connect() as conn:
+        for sql in migrations:
+            try:
+                conn.execute(text(sql))
+                conn.commit()
+            except Exception:
+                pass
 
 
 class Region(Base):
@@ -54,6 +87,12 @@ class Transaction(Base):
     floor = Column(Integer)
     deal_date = Column(String(10))  # YYYY-MM-DD
     area = Column(Float)
+    deal_type = Column(String(20), nullable=True)     # 중개거래 / 직거래
+    is_canceled = Column(Integer, default=0, nullable=True)  # 1=해제, 0=정상
+    cancel_day = Column(String(20), nullable=True)    # 해제사유발생일
+    apt_dong = Column(String(30), nullable=True)      # 아파트 동
+    jibun = Column(String(30), nullable=True)         # 지번
+    buyer_gbn = Column(String(20), nullable=True)     # 매수자 구분
 
     complex = relationship("Complex", back_populates="transactions")
     unit_type = relationship("UnitType", back_populates="transactions")

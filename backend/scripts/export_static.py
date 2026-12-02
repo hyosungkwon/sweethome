@@ -19,10 +19,10 @@ from pathlib import Path
 BACKEND_DIR = Path(__file__).parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
 
-from sqlalchemy import create_engine, func
+from sqlalchemy import create_engine, func, or_
 from sqlalchemy.orm import sessionmaker
 
-from models import CollectLog, Complex, News, Prediction, Region, Transaction, UnitType
+from models import CollectLog, Complex, News, Prediction, Region, Transaction, UnitType, ensure_schema_migrations
 from services.district_stats import PYEONG, get_district_stats, get_complex_ids_for_district
 from services.region_rules import DEFAULT_BACKFILL_MONTHS, DISTRICT_LIST, REGION_RULES, SEED_REGIONS
 
@@ -39,6 +39,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
         raise FileNotFoundError(f"DB 파일을 찾을 수 없습니다: {db_path}")
 
     engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
+    ensure_schema_migrations(engine)
     Session = sessionmaker(bind=engine)
     db = Session()
 
@@ -88,6 +89,8 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 Transaction.floor,
                 Transaction.deal_date,
                 Transaction.area,
+                Transaction.deal_type,
+                Transaction.is_canceled,
             )
             .order_by(Transaction.deal_date.desc(), Transaction.id.desc())
             .all()
@@ -131,13 +134,23 @@ def export_static(db_path: Path, out_dir: Path) -> None:
         complex_tx_count: dict[int, int] = defaultdict(int)
         tx_by_lawd: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
         complex_lawd = {c.id: (c.dong_code or "")[:5] for c in complexes}
+        canceled_count = 0
+        direct_deal_count = 0
 
-        for tid, cid, utid, price, floor, deal_date, area in all_txs:
-            complex_tx_count[cid] += 1
-            if cid not in complex_latest:
-                complex_latest[cid] = (price, deal_date)
+        for tid, cid, utid, price, floor, deal_date, area, deal_type, is_canceled in all_txs:
+            is_canc = 1 if is_canceled else 0
+            # deal_type_code: 0=미상/중개, 1=직거래, 2=중개거래
+            dt_code = 1 if deal_type == "직거래" else (2 if deal_type == "중개거래" else 0)
+            if is_canc:
+                canceled_count += 1
+            else:
+                if dt_code == 1:
+                    direct_deal_count += 1
+                complex_tx_count[cid] += 1
+                if cid not in complex_latest:
+                    complex_latest[cid] = (price, deal_date)
             lawd = complex_lawd.get(cid, "other")
-            # 압축 튜플: [id, unit_type_id, deal_date, price, floor, area]
+            # 압축 튜플: [id, unit_type_id, deal_date, price, floor, area, deal_type_code, is_canceled]
             tx_by_lawd[lawd][str(cid)].append([
                 tid,
                 utid,
@@ -145,6 +158,8 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 price,
                 floor,
                 round(area, 2) if area is not None else None,
+                dt_code,
+                is_canc,
             ])
 
         complexes_index = []
@@ -200,7 +215,10 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                     func.avg(Transaction.price).label("avg_price"),
                     func.avg(Transaction.area).label("avg_area"),
                 )
-                .filter(Transaction.complex_id.in_(cids))
+                .filter(
+                    Transaction.complex_id.in_(cids),
+                    or_(Transaction.is_canceled == 0, Transaction.is_canceled.is_(None)),
+                )
                 .group_by(Transaction.complex_id)
                 .order_by(func.count().desc())
                 .limit(5)
@@ -278,7 +296,10 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             cids = get_complex_ids_for_district(db, lawd_cd)
             tx_cnt = (
                 db.query(func.count(Transaction.id))
-                .filter(Transaction.complex_id.in_(cids))
+                .filter(
+                    Transaction.complex_id.in_(cids),
+                    or_(Transaction.is_canceled == 0, Transaction.is_canceled.is_(None)),
+                )
                 .scalar() or 0
             ) if cids else 0
             total_collected += months_done
@@ -303,7 +324,10 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 Transaction.unit_type_id,
                 func.count().label("cnt"),
             )
-            .filter(Transaction.unit_type_id.isnot(None))
+            .filter(
+                Transaction.unit_type_id.isnot(None),
+                or_(Transaction.is_canceled == 0, Transaction.is_canceled.is_(None)),
+            )
             .group_by(Transaction.complex_id, Transaction.unit_type_id)
             .order_by(func.count().desc())
             .all()
@@ -336,7 +360,9 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             "last_collected_at": backfill_status["last_run_at"],
             "last_dong_code": last_log.dong_code if last_log else None,
             "total_complexes": len(complexes_index),
-            "total_transactions": len(all_txs),
+            "total_transactions": len(all_txs) - canceled_count,
+            "canceled_count": canceled_count,
+            "direct_deal_count": direct_deal_count,
             "total_news": len(news_list),
             "backfill_status": backfill_status,
             "tx_stats": tx_stats,
