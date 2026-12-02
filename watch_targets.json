@@ -1,0 +1,20 @@
+[
+  {
+    "complex_id": 1040,
+    "unit_type_label": "84",
+    "target_price": 95000,
+    "alert": ["BELOW_TARGET", "NEW_LOW_52W", "DISCOUNT_5"]
+  },
+  {
+    "complex_id": 17,
+    "unit_type_label": "84",
+    "target_price": 105000,
+    "alert": ["BELOW_TARGET", "DISCOUNT_5"]
+  },
+  {
+    "complex_id": 36,
+    "unit_type_label": "84",
+    "target_price": 110000,
+    "alert": ["BELOW_TARGET", "DISCOUNT_5"]
+  }
+]

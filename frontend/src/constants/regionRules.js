@@ -389,3 +389,88 @@ export function getProfileMaxBudget(profile, includeClosingCost = true) {
   }
   return best
 }
+
+/**
+ * 매수 vs 보유(월세/전세) 손익분기 계산기 (B-7 / 12-3-B).
+ * 정본: backend/services/simulator.py::calc_hold_vs_buy 와 1:1 동일 공식.
+ */
+export function calcHoldVsBuy({
+  property_price = 97000,
+  cash = 45000,
+  loan_rate = 5.1,
+  deposit_rate = 3.5,
+  monthly_rent = 170,
+  rent_deposit = 10000,
+  years = 2,
+  acq_tax_rate = 3.8,
+  expected_appreciation_pct = 0.0,
+}) {
+  const yrsBase = Math.max(1, Math.min(10, Math.round(years || 2)))
+  const loan = Math.max(0, Math.round(property_price) - Math.round(cash))
+  const idle_cash = Math.max(0, Math.round(cash) - Math.round(rent_deposit))
+  const closing_cost = Math.round(property_price * (acq_tax_rate / 100))
+
+  const forRateYears = (rLoan, yrs) => {
+    const annual_loan_interest = loan * (rLoan / 100)
+    const cum_loan_interest = annual_loan_interest * yrs
+    const annual_acq_amort = yrs > 0 ? closing_cost / yrs : 0
+
+    const annual_rent = monthly_rent * 12
+    const annual_dep_pretax = idle_cash * (deposit_rate / 100)
+    const annual_dep_aftertax = annual_dep_pretax * (1 - 0.154)
+
+    const buy_annual_total = annual_loan_interest + annual_acq_amort - (property_price * expected_appreciation_pct / 100)
+    const hold_annual_pretax = annual_rent - annual_dep_pretax
+    const hold_annual_aftertax = annual_rent - annual_dep_aftertax
+
+    const cum_hold_pretax = hold_annual_pretax * yrs
+    const cum_hold_aftertax = hold_annual_aftertax * yrs
+
+    const be_pretax_ex_acq = Math.round(property_price + cum_loan_interest - cum_hold_pretax)
+    const be_aftertax_ex_acq = Math.round(property_price + cum_loan_interest - cum_hold_aftertax)
+    const be_pretax = Math.round(property_price + cum_loan_interest + closing_cost - cum_hold_pretax)
+    const be_aftertax = Math.round(property_price + cum_loan_interest + closing_cost - cum_hold_aftertax)
+
+    return {
+      years: yrs,
+      loan_rate: rLoan,
+      loan_amount: loan,
+      idle_cash,
+      closing_cost,
+      annual_loan_interest: Math.round(annual_loan_interest),
+      annual_acq_amort: Math.round(annual_acq_amort),
+      annual_buy_cost: Math.round(buy_annual_total),
+      annual_rent: Math.round(annual_rent),
+      annual_deposit_interest_pretax: Math.round(annual_dep_pretax),
+      annual_deposit_interest_aftertax: Math.round(annual_dep_aftertax),
+      annual_hold_cost_pretax: Math.round(hold_annual_pretax),
+      annual_hold_cost_aftertax: Math.round(hold_annual_aftertax),
+      breakeven_pretax_ex_acq: be_pretax_ex_acq,
+      breakeven_aftertax_ex_acq: be_aftertax_ex_acq,
+      breakeven_pretax: be_pretax,
+      breakeven_aftertax: be_aftertax,
+      required_rise_pct_pretax: property_price > 0 ? Number((((be_pretax - property_price) / property_price) * 100).toFixed(2)) : 0,
+      required_rise_pct_aftertax: property_price > 0 ? Number((((be_aftertax - property_price) / property_price) * 100).toFixed(2)) : 0,
+    }
+  }
+
+  const primary = forRateYears(loan_rate, yrsBase)
+  const rates = [...new Set([4.5, Number(Number(loan_rate).toFixed(2)), 5.1, 6.0])].sort((a, b) => a - b)
+  const sensitivity = rates.map(rVal => ({
+    loan_rate: rVal,
+    y1: forRateYears(rVal, 1),
+    y2: forRateYears(rVal, 2),
+    y3: forRateYears(rVal, 3),
+  }))
+
+  return {
+    property_price: Math.round(property_price),
+    cash: Math.round(cash),
+    rent_deposit: Math.round(rent_deposit),
+    monthly_rent: Math.round(monthly_rent),
+    deposit_rate: Number(deposit_rate),
+    acq_tax_rate: Number(acq_tax_rate),
+    primary,
+    sensitivity,
+  }
+}

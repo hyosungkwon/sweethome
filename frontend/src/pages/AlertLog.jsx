@@ -7,6 +7,7 @@ const ALERT_LABELS = {
   PRICE_DROP_5:  { label: '5% 급락',    color: 'text-orange-400 bg-orange-900/30 border-orange-700' },
   NEW_LOW_52W:   { label: '52주 신저가', color: 'text-purple-400 bg-purple-900/30 border-purple-700' },
   VOLUME_SPIKE:  { label: '거래량 급증', color: 'text-green-400 bg-green-900/30 border-green-700' },
+  DISCOUNT_5:    { label: '🔥 5% 급매',  color: 'text-red-300 bg-red-900/30 border-red-700' },
 }
 
 export default function AlertLog() {
@@ -37,12 +38,16 @@ export default function AlertLog() {
     <div className="space-y-5 max-w-4xl">
       <div>
         <h1 className="text-lg sm:text-xl font-bold text-gray-100">알림 이력</h1>
-        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">텔레그램 발송 이력 (최근 30건)</p>
+        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+          {IS_STATIC_MODE
+            ? '서버리스 감시 조건 충족 기록 (watch_targets.json → 매일 자동 평가)'
+            : '텔레그램 발송 이력 (최근 30건)'}
+        </p>
       </div>
 
       {IS_STATIC_MODE && (
         <div className="px-4 py-3 bg-blue-950/30 border border-blue-800/60 rounded-xl text-xs text-blue-300 leading-relaxed">
-          공개 라이브 데모 모드에서는 텔레그램 푸시 발송이 비활성화되어 있습니다. 로컬 백엔드 서버를 실행하면 매일 자동 실거래 수집 및 텔레그램 알림을 받을 수 있습니다.
+          정적 배포 모드에서는 저장소 루트의 <code className="px-1 bg-blue-950 rounded">watch_targets.json</code> 조건을 매일 07:00 스냅샷 갱신 시 자동 평가해 아래에 기록합니다. (실시간 텔레그램 푸시는 로컬 서버 실행 시 지원)
         </div>
       )}
 
@@ -58,8 +63,14 @@ export default function AlertLog() {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
               d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
           </svg>
-          <p className="text-gray-400 text-sm">발송된 알림이 없습니다.</p>
-          <p className="text-gray-500 text-xs mt-1">즐겨찾기 등록 후 조건 충족 시 자동 발송됩니다.</p>
+          <p className="text-gray-400 text-sm">
+            {IS_STATIC_MODE ? '조건을 충족한 감시 대상이 없습니다.' : '발송된 알림이 없습니다.'}
+          </p>
+          <p className="text-gray-500 text-xs mt-1">
+            {IS_STATIC_MODE
+              ? 'watch_targets.json에 목표가를 등록하면 매일 07:00 스냅샷 갱신 시 자동 평가됩니다.'
+              : '즐겨찾기 등록 후 조건 충족 시 자동 발송됩니다.'}
+          </p>
         </div>
       ) : (
         <>

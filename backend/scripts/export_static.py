@@ -23,7 +23,7 @@ from sqlalchemy import create_engine, func, or_
 from sqlalchemy.orm import sessionmaker
 
 from models import Base, CollectLog, Complex, News, Prediction, Region, Rent, Transaction, UnitType, ensure_schema_migrations
-from services.district_stats import PYEONG, get_district_stats, get_complex_ids_for_district
+from services.district_stats import PYEONG, get_district_stats, get_complex_ids_for_district, get_volume_matrix
 from services.market_analytics import (
     BARGAIN_MIN_SAMPLES,
     classify_discount_badge,
@@ -352,11 +352,12 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 if len(sample_watchlist) >= 3:
                     break
 
-        # 3. Districts compare + top complexes
+        # 3. Districts compare + top complexes + 36개월 거래량 히트맵 (B-6)
         district_compare = get_district_stats(db)
         for row in district_compare:
             ratios = district_jeonse_ratios.get(row["district_code"], [])
             row["avg_jeonse_ratio"] = round(sum(ratios) / len(ratios), 1) if ratios else None
+        volume_matrix = get_volume_matrix(db, months=DEFAULT_BACKFILL_MONTHS)
         district_top: dict[str, list[dict]] = {}
         for lawd_cd, _ in DISTRICT_LIST:
             cids = get_complex_ids_for_district(db, lawd_cd)
@@ -571,6 +572,85 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             "region_rules": REGION_RULES,
         }
 
+        # 6. 서버리스 알림 평가 (12-3-F: watch_targets.json -> alerts.json)
+        serverless_alerts = []
+        watch_targets_path = BACKEND_DIR.parent / "watch_targets.json"
+        if watch_targets_path.exists():
+            try:
+                targets = json.loads(watch_targets_path.read_text(encoding="utf-8"))
+                alert_id = 1
+                now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+                cut_52w = (date.today() - timedelta(days=365)).isoformat()
+                for tgt in targets:
+                    cid = int(tgt.get("complex_id", 0))
+                    c_info = complex_lookup_dict.get(cid)
+                    if not c_info:
+                        continue
+                    label_filter = str(tgt.get("unit_type_label") or "").strip()
+                    matching_ut_ids = {
+                        u["id"] for u in c_info.get("unit_types", [])
+                        if not label_filter or str(u.get("area_type") or "").startswith(label_filter)
+                    }
+                    c_txs = [
+                        t for t in valid_tx_dicts
+                        if t["complex_id"] == cid and (not matching_ut_ids or t["unit_type_id"] in matching_ut_ids)
+                    ]
+                    if not c_txs:
+                        continue
+                    c_txs.sort(key=lambda x: (x["deal_date"], x["id"]), reverse=True)
+                    latest = c_txs[0]
+                    cur_price = latest["price"]
+                    target_price = tgt.get("target_price")
+                    alerts_cfg = set(tgt.get("alert") or ["BELOW_TARGET"])
+                    if "BELOW_TARGET" in alerts_cfg and target_price and cur_price <= target_price:
+                        rate = round(target_price / cur_price * 100, 1) if cur_price else None
+                        serverless_alerts.append({
+                            "id": alert_id,
+                            "complex_id": cid,
+                            "complex_name": c_info["name"],
+                            "unit_type_label": label_filter or None,
+                            "alert_type": "BELOW_TARGET",
+                            "price": cur_price,
+                            "target_price": target_price,
+                            "achievement_rate": rate,
+                            "deal_date": latest["deal_date"],
+                            "sent_at": now_str,
+                            "message": f"목표가({target_price:,}만) 이하 거래 도달: {cur_price:,}만 ({latest['deal_date']})",
+                        })
+                        alert_id += 1
+                    if "NEW_LOW_52W" in alerts_cfg:
+                        txs_52w = [t["price"] for t in c_txs if t["deal_date"] >= cut_52w]
+                        if len(txs_52w) >= 3 and cur_price <= min(txs_52w):
+                            serverless_alerts.append({
+                                "id": alert_id,
+                                "complex_id": cid,
+                                "complex_name": c_info["name"],
+                                "unit_type_label": label_filter or None,
+                                "alert_type": "NEW_LOW_52W",
+                                "price": cur_price,
+                                "target_price": target_price,
+                                "deal_date": latest["deal_date"],
+                                "sent_at": now_str,
+                                "message": f"52주 신저가 도달: {cur_price:,}만 ({latest['deal_date']})",
+                            })
+                            alert_id += 1
+                    if "DISCOUNT_5" in alerts_cfg and (c_info.get("discount_pct") or 0) >= 5.0:
+                        serverless_alerts.append({
+                            "id": alert_id,
+                            "complex_id": cid,
+                            "complex_name": c_info["name"],
+                            "unit_type_label": label_filter or None,
+                            "alert_type": "DISCOUNT_5",
+                            "price": cur_price,
+                            "target_price": target_price,
+                            "deal_date": latest["deal_date"],
+                            "sent_at": now_str,
+                            "message": f"직전 3개월 중위가 대비 -{c_info['discount_pct']}% 급매 포착",
+                        })
+                        alert_id += 1
+            except Exception as e:
+                print(f"[Alerts] watch_targets.json 평가 경고: {e}")
+
         # 파일 쓰기
         total_bytes = 0
         total_bytes += _write_json(out_dir / "meta.json", meta)
@@ -580,6 +660,11 @@ def export_static(db_path: Path, out_dir: Path) -> None:
         total_bytes += _write_json(out_dir / "districts.json", {
             "compare": district_compare,
             "top_complexes": district_top,
+            "volume_matrix": volume_matrix,
+        })
+        total_bytes += _write_json(out_dir / "alerts.json", {
+            "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "items": serverless_alerts,
         })
         total_bytes += _write_json(out_dir / "news.json", {
             "items": news_list,

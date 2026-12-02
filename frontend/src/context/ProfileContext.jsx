@@ -3,15 +3,17 @@ import { createContext, useContext, useState } from 'react'
 const STORAGE_KEY = 'sweethome_profile'
 const WL_STORAGE_KEY = 'sweethome_static_watchlist_v1'
 const PRED_STORAGE_KEY = 'sweethome_static_predictions_v1'
+const DEALS_STORAGE_KEY = 'sweethome_deals_v1'
 
 const DEFAULT_PROFILE = {
   cash: 0,
   annual_income: 0,
   existing_monthly: 0,
   is_no_home: true,
-  interest_rate: 3.5,
+  interest_rate: 5.0,
   loan_period: 30,
   user_type: 'buyer',
+  is_couple_income: true,
 }
 
 function loadProfile() {
@@ -37,18 +39,25 @@ export function ProfileProvider({ children }) {
 
   function exportSyncData() {
     let watchlist = []
+    let deals = []
     try {
       watchlist = JSON.parse(localStorage.getItem(WL_STORAGE_KEY) || '[]')
     } catch {
       watchlist = []
     }
+    try {
+      deals = JSON.parse(localStorage.getItem(DEALS_STORAGE_KEY) || '[]')
+    } catch {
+      deals = []
+    }
     return JSON.stringify(
       {
         app: 'SweetHome',
-        version: 1,
+        version: 2,
         exported_at: new Date().toISOString(),
         profile,
         watchlist,
+        deals,
       },
       null,
       2
@@ -68,12 +77,16 @@ export function ProfileProvider({ children }) {
     if (Array.isArray(parsed.watchlist)) {
       localStorage.setItem(WL_STORAGE_KEY, JSON.stringify(parsed.watchlist))
     }
+    if (Array.isArray(parsed.deals)) {
+      localStorage.setItem(DEALS_STORAGE_KEY, JSON.stringify(parsed.deals))
+    }
     if (parsed.predictions && typeof parsed.predictions === 'object') {
       localStorage.setItem(PRED_STORAGE_KEY, JSON.stringify(parsed.predictions))
     }
     return {
       hasProfile: Boolean(parsed.profile),
       watchlistCount: Array.isArray(parsed.watchlist) ? parsed.watchlist.length : 0,
+      dealsCount: Array.isArray(parsed.deals) ? parsed.deals.length : 0,
     }
   }
 

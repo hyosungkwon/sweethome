@@ -209,7 +209,10 @@ const SORT_COLS = [
 ]
 
 export default function DistrictCompare() {
+  const [tab, setTab] = useState('compare') // 'compare' | 'heatmap'
   const [data, setData] = useState([])
+  const [matrix, setMatrix] = useState(null)
+  const [selectedCell, setSelectedCell] = useState(null)
   const [loading, setLoading] = useState(true)
   const [sortBy, setSortBy] = useState('avg_price_per_pyeong')
   const [sortDir, setSortDir] = useState('desc')
@@ -220,8 +223,12 @@ export default function DistrictCompare() {
   async function load() {
     setLoading(true)
     try {
-      const d = await api.getDistrictCompare()
+      const [d, m] = await Promise.all([
+        api.getDistrictCompare(),
+        api.getDistrictVolumeMatrix(36).catch(() => null),
+      ])
       setData(d)
+      setMatrix(m)
     } catch (e) {
       console.error(e)
     } finally {
@@ -269,11 +276,32 @@ export default function DistrictCompare() {
   return (
     <div className="space-y-5 sm:space-y-6 max-w-5xl">
       {/* 헤더 */}
-      <div className="flex items-start sm:items-center justify-between gap-2">
+      <div className="flex items-start sm:items-center justify-between gap-2 flex-wrap">
         <div>
           <h1 className="text-lg sm:text-xl font-bold text-gray-100">구별 비교</h1>
-          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">6개 구 평당가 · 가격 추이 · 규제 현황 비교</p>
+          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">6개 구 평당가 · 36개월 거래량 히트맵 · 규제 현황 비교</p>
         </div>
+        <div className="flex items-center gap-2">
+          <div className="grid grid-cols-2 gap-1 p-1 bg-gray-900 border border-gray-800 rounded-lg text-xs">
+            <button
+              type="button"
+              onClick={() => setTab('compare')}
+              className={`px-3 py-1 rounded-md transition-colors ${
+                tab === 'compare' ? 'bg-blue-600 text-white font-medium' : 'text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              구별 현황
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('heatmap')}
+              className={`px-3 py-1 rounded-md transition-colors ${
+                tab === 'heatmap' ? 'bg-blue-600 text-white font-medium' : 'text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              36개월 히트맵
+            </button>
+          </div>
         <button
           onClick={load}
           disabled={loading}
@@ -285,7 +313,74 @@ export default function DistrictCompare() {
           }
           새로고침
         </button>
+        </div>
       </div>
+
+      {/* 36개월 거래량 히트맵 탭 (B-6) */}
+      {tab === 'heatmap' && (
+        <div className="card space-y-4">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h2 className="text-sm font-semibold text-gray-200">36개월 구별 거래량 히트맵 (6구 × 36개월 = 216셀)</h2>
+              <p className="text-xs text-gray-500 mt-0.5">셀을 탭하면 해당 월의 거래 건수와 평균가를 확인할 수 있습니다</p>
+            </div>
+            {selectedCell && (
+              <div className="px-3 py-1.5 rounded-lg bg-blue-950/40 border border-blue-700/70 text-xs text-blue-200">
+                <strong>{selectedCell.district_name}</strong> · {selectedCell.ym} ·{' '}
+                <span className="text-blue-400 font-bold">{selectedCell.count.toLocaleString()}건</span>
+                {selectedCell.avg_price ? ` · 평균 ${fmtPrice(selectedCell.avg_price)}` : ''}
+              </div>
+            )}
+          </div>
+
+          {!matrix?.rows?.length ? (
+            <p className="text-xs text-gray-500 py-8 text-center">히트맵 데이터를 불러오는 중입니다.</p>
+          ) : (
+            <div className="overflow-x-auto pb-2">
+              <table className="border-separate border-spacing-1 text-[10px]">
+                <thead>
+                  <tr>
+                    <th className="sticky left-0 z-10 bg-gray-900 text-left pr-2 py-1 text-gray-400 font-medium whitespace-nowrap">구</th>
+                    {matrix.months.map((ym, i) => (
+                      <th key={ym} className="text-center text-gray-500 font-normal px-0.5 whitespace-nowrap">
+                        {i % 3 === 0 ? ym.slice(2) : ''}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {matrix.rows.map(r => (
+                    <tr key={r.district_code}>
+                      <td className="sticky left-0 z-10 bg-gray-900 pr-2 py-0.5 text-xs text-gray-300 font-medium whitespace-nowrap">
+                        {r.district_name}
+                      </td>
+                      {r.cells.map(cell => {
+                        const ratio = matrix.max_count > 0 ? cell.count / matrix.max_count : 0
+                        const bg =
+                          cell.count === 0 ? 'bg-gray-800/40' :
+                          ratio >= 0.75 ? 'bg-blue-500' :
+                          ratio >= 0.50 ? 'bg-blue-600/80' :
+                          ratio >= 0.25 ? 'bg-blue-700/60' : 'bg-blue-900/50'
+                        const isSel = selectedCell?.district_code === r.district_code && selectedCell?.ym === cell.ym
+                        return (
+                          <td key={cell.ym} className="p-0">
+                            <button
+                              type="button"
+                              title={`${r.district_name} ${cell.ym}: ${cell.count}건${cell.avg_price ? ` / 평균 ${fmtPrice(cell.avg_price)}` : ''}`}
+                              onClick={() => setSelectedCell({ ...cell, district_code: r.district_code, district_name: r.district_name })}
+                              className={`w-5 h-5 sm:w-6 sm:h-6 rounded ${bg} ${isSel ? 'ring-2 ring-white' : 'hover:ring-1 hover:ring-blue-300'} transition-all`}
+                            />
+                          </td>
+                        )
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 하이라이트 카드 */}
       {!loading && data.length > 0 && (

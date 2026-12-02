@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 from database import get_db
 from models import Complex, Transaction
-from services.district_stats import get_district_stats, get_complex_ids_for_district, PYEONG
+from services.district_stats import get_district_stats, get_complex_ids_for_district, get_volume_matrix, PYEONG
 
 router = APIRouter()
 
@@ -11,6 +11,11 @@ router = APIRouter()
 @router.get("/districts/compare")
 def district_compare(db: Session = Depends(get_db)):
     return get_district_stats(db)
+
+
+@router.get("/districts/volume-matrix")
+def district_volume_matrix(months: int = 36, db: Session = Depends(get_db)):
+    return get_volume_matrix(db, months=months)
 
 
 @router.get("/districts/{district_code}/top-complexes")

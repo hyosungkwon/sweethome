@@ -15,8 +15,10 @@ import AlertLog from './pages/AlertLog'
 import Manual from './pages/Manual'
 import DistrictCompare from './pages/DistrictCompare'
 import ComplexCompare from './pages/ComplexCompare'
+import HoldVsBuy from './pages/HoldVsBuy'
+import Deals from './pages/Deals'
 
-const APP_VERSION = 'v1.11.0'
+const APP_VERSION = 'v1.12.0'
 
 const NAV_ITEMS = [
   {
@@ -73,6 +75,28 @@ const NAV_ITEMS = [
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8}
           d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+      </svg>
+    ),
+  },
+  {
+    to: '/hold-vs-buy',
+    label: '손익분기',
+    shortLabel: '손익분기',
+    icon: (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8}
+          d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+      </svg>
+    ),
+  },
+  {
+    to: '/deals',
+    label: '매물트래커',
+    shortLabel: '매물',
+    icon: (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8}
+          d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
       </svg>
     ),
   },
@@ -134,7 +158,7 @@ const NAV_ITEMS = [
 ]
 
 const MOBILE_PRIMARY_PATHS = ['/', '/explorer', '/watchlist', '/calculator']
-const MOBILE_MORE_PATHS = ['/simulator', '/side-compare', '/compare', '/news', '/analysis', '/alerts']
+const MOBILE_MORE_PATHS = ['/simulator', '/hold-vs-buy', '/deals', '/side-compare', '/compare', '/news', '/analysis', '/alerts']
 
 function BrandMark() {
   return (
@@ -432,6 +456,8 @@ function AppShell() {
               <Route path="/watchlist" element={<Watchlist />} />
               <Route path="/simulator" element={<Simulator />} />
               <Route path="/calculator" element={<Calculator />} />
+              <Route path="/hold-vs-buy" element={<HoldVsBuy />} />
+              <Route path="/deals" element={<Deals />} />
               <Route path="/news" element={<News />} />
               <Route path="/side-compare" element={<ComplexCompare />} />
               <Route path="/compare" element={<DistrictCompare />} />

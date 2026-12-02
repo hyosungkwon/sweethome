@@ -95,6 +95,7 @@ const httpApi = {
   // Simulator & Budget
   simulate: (body) => request('/simulator/calculate', { method: 'POST', body: JSON.stringify(body) }),
   calculateBudget: (body) => request('/simulator/budget', { method: 'POST', body: JSON.stringify(body) }),
+  holdVsBuy: (body) => request('/simulator/hold-vs-buy', { method: 'POST', body: JSON.stringify(body) }),
   getSimulatorRegions: () => request('/simulator/regions'),
 
   // Prediction
@@ -123,6 +124,7 @@ const httpApi = {
 
   // District Compare
   getDistrictCompare: () => request('/districts/compare'),
+  getDistrictVolumeMatrix: (months = 36) => request(`/districts/volume-matrix?months=${months}`),
   getDistrictTopComplexes: (code) => request(`/districts/${code}/top-complexes`),
 
   // Unit Side-by-Side Compare

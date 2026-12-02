@@ -158,3 +158,61 @@ def get_district_stats(db: Session) -> list[dict]:
         })
 
     return results
+
+
+def get_volume_matrix(db: Session, months: int = 36) -> dict:
+    """구별 36개월(월 × 6구 = 216셀) 거래량·평균가 히트맵 매트릭스 (B-6)."""
+    ref = _resolve_ref_date(db)
+    ym_list: list[str] = []
+    y, m = ref.year, ref.month
+    for _ in range(months):
+        ym_list.append(f"{y}-{m:02d}")
+        m -= 1
+        if m == 0:
+            m = 12
+            y -= 1
+    ym_list.reverse()  # 오래된 월 → 최신 월 순
+    min_date = f"{ym_list[0]}-01"
+
+    rows_out = []
+    max_count = 0
+    for lawd_cd, name, _ in DISTRICTS:
+        cids = get_complex_ids_for_district(db, lawd_cd)
+        by_ym: dict[str, list[int]] = {ym: [] for ym in ym_list}
+        if cids:
+            txs = (
+                db.query(Transaction.deal_date, Transaction.price)
+                .filter(
+                    Transaction.complex_id.in_(cids),
+                    Transaction.deal_date >= min_date,
+                    _not_canceled(),
+                )
+                .all()
+            )
+            for dd, p in txs:
+                if dd and len(dd) >= 7 and p:
+                    ym = dd[:7]
+                    if ym in by_ym:
+                        by_ym[ym].append(int(p))
+        cells = []
+        for ym in ym_list:
+            ps = by_ym[ym]
+            cnt = len(ps)
+            if cnt > max_count:
+                max_count = cnt
+            cells.append({
+                "ym": ym,
+                "count": cnt,
+                "avg_price": int(round(sum(ps) / cnt)) if cnt else None,
+            })
+        rows_out.append({
+            "district_code": lawd_cd,
+            "district_name": name,
+            "cells": cells,
+        })
+
+    return {
+        "months": ym_list,
+        "max_count": max_count,
+        "rows": rows_out,
+    }

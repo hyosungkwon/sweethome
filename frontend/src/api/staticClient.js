@@ -8,6 +8,7 @@ import {
   DEFAULT_REGION_RULE,
   PRED_CONF_HIGH_MONTHS,
   PRED_CONF_MID_MONTHS,
+  calcHoldVsBuy,
   simulateLoan,
 } from '../constants/regionRules'
 import { computeFloorStats, computeRentMetrics } from '../utils/marketAnalytics'
@@ -575,13 +576,21 @@ export const staticApi = {
     return { ok: true }
   },
 
-  async getAlertLogs() {
-    return []
+  async getAlertLogs(limit = 30) {
+    try {
+      const data = await fetchJson('alerts.json')
+      return (data.items || []).slice(0, limit)
+    } catch {
+      return []
+    }
   },
 
-  // Simulator & Budget
+  // Simulator & Budget & HoldVsBuy
   async simulate(body) {
     return simulateLocal(body)
+  },
+  async holdVsBuy(body) {
+    return calcHoldVsBuy(body)
   },
   async getSimulatorRegions() {
     return Object.entries(REGION_RULES).map(([code, info]) => ({
@@ -709,6 +718,10 @@ export const staticApi = {
   async getDistrictCompare() {
     const data = await fetchJson('districts.json')
     return data.compare || []
+  },
+  async getDistrictVolumeMatrix() {
+    const data = await fetchJson('districts.json')
+    return data.volume_matrix || { months: [], max_count: 0, rows: [] }
   },
   async getDistrictTopComplexes(code) {
     const data = await fetchJson('districts.json')

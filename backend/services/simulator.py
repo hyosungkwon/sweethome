@@ -270,3 +270,97 @@ def calculate_budget(
         },
         "by_region": by_region,
     }
+
+
+def calc_hold_vs_buy(
+    property_price: int,
+    cash: int,
+    loan_rate: float = 5.1,
+    deposit_rate: float = 3.5,
+    monthly_rent: int = 170,
+    rent_deposit: int = 10000,
+    years: int = 2,
+    acq_tax_rate: float = 3.8,
+    expected_appreciation_pct: float = 0.0,
+) -> dict:
+    """매수 vs 월세/전세 보유 손익분기 계산기 (B-7 / 12-3-B).
+
+    정본 공식 (프론트 frontend/src/constants/regionRules.js::calcHoldVsBuy 동일):
+    - 대출금 = max(0, 매매가 - 자기자본)
+    - 매수 연간 이자비용 = 대출금 × 대출금리
+    - 취득·중개비용 = 매매가 × acq_tax_rate(%) (기본 3.8% = 취득세 3.3% + 중개보수 0.5%)
+    - 유지 연간비용 = 월세 × 12 − 가용예금(max(0, 자기자본 − 보증금)) × 예금금리 (세전 / 세후 15.4%)
+    - 손익분기 집값 = 매매가 + (매수 누적비용 − 유지 누적비용)
+    """
+    years = max(1, min(10, int(years)))
+    loan = max(0, int(property_price) - int(cash))
+    idle_cash = max(0, int(cash) - int(rent_deposit))
+    closing_cost = int(round(property_price * (acq_tax_rate / 100.0)))
+
+    def _for_rate_years(r_loan: float, yrs: int) -> dict:
+        annual_loan_interest = loan * (r_loan / 100.0)
+        cum_loan_interest = annual_loan_interest * yrs
+        annual_acq_amort = closing_cost / yrs if yrs > 0 else 0.0
+
+        annual_rent = monthly_rent * 12.0
+        annual_dep_pretax = idle_cash * (deposit_rate / 100.0)
+        annual_dep_aftertax = annual_dep_pretax * (1.0 - 0.154)
+
+        buy_annual_total = annual_loan_interest + annual_acq_amort - (property_price * expected_appreciation_pct / 100.0)
+        hold_annual_pretax = annual_rent - annual_dep_pretax
+        hold_annual_aftertax = annual_rent - annual_dep_aftertax
+
+        cum_hold_pretax = hold_annual_pretax * yrs
+        cum_hold_aftertax = hold_annual_aftertax * yrs
+
+        # 취득·중개비용 제외 (순이자 vs 월세·예금이자 손익분기)
+        be_pretax_ex_acq = int(round(property_price + cum_loan_interest - cum_hold_pretax))
+        be_aftertax_ex_acq = int(round(property_price + cum_loan_interest - cum_hold_aftertax))
+
+        # 취득세·중개보수 포함 (실질 총비용 손익분기)
+        be_pretax = int(round(property_price + cum_loan_interest + closing_cost - cum_hold_pretax))
+        be_aftertax = int(round(property_price + cum_loan_interest + closing_cost - cum_hold_aftertax))
+
+        return {
+            "years": yrs,
+            "loan_rate": r_loan,
+            "loan_amount": loan,
+            "idle_cash": idle_cash,
+            "closing_cost": closing_cost,
+            "annual_loan_interest": int(round(annual_loan_interest)),
+            "annual_acq_amort": int(round(annual_acq_amort)),
+            "annual_buy_cost": int(round(buy_annual_total)),
+            "annual_rent": int(round(annual_rent)),
+            "annual_deposit_interest_pretax": int(round(annual_dep_pretax)),
+            "annual_deposit_interest_aftertax": int(round(annual_dep_aftertax)),
+            "annual_hold_cost_pretax": int(round(hold_annual_pretax)),
+            "annual_hold_cost_aftertax": int(round(hold_annual_aftertax)),
+            "breakeven_pretax_ex_acq": be_pretax_ex_acq,
+            "breakeven_aftertax_ex_acq": be_aftertax_ex_acq,
+            "breakeven_pretax": be_pretax,
+            "breakeven_aftertax": be_aftertax,
+            "required_rise_pct_pretax": round((be_pretax - property_price) / property_price * 100, 2) if property_price > 0 else 0.0,
+            "required_rise_pct_aftertax": round((be_aftertax - property_price) / property_price * 100, 2) if property_price > 0 else 0.0,
+        }
+
+    primary = _for_rate_years(loan_rate, years)
+    rates = sorted({4.5, round(float(loan_rate), 2), 5.1, 6.0})
+    sensitivity = []
+    for r_val in rates:
+        sensitivity.append({
+            "loan_rate": r_val,
+            "y1": _for_rate_years(r_val, 1),
+            "y2": _for_rate_years(r_val, 2),
+            "y3": _for_rate_years(r_val, 3),
+        })
+
+    return {
+        "property_price": int(property_price),
+        "cash": int(cash),
+        "rent_deposit": int(rent_deposit),
+        "monthly_rent": int(monthly_rent),
+        "deposit_rate": float(deposit_rate),
+        "acq_tax_rate": float(acq_tax_rate),
+        "primary": primary,
+        "sensitivity": sensitivity,
+    }
