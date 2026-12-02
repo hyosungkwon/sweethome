@@ -56,6 +56,7 @@
 1. **수집 기간 기본값 24개월 → 36개월(3년)** — `backend/services/region_rules.py`의 `DEFAULT_BACKFILL_MONTHS = 36` 단일 상수를 `update_snapshot.py`·`backfill_collect.py`·`export_static.py`·`routers/admin.py`가 공통 참조, `.github/workflows/update-snapshot.yml` 입력 기본값도 36
 2. **수집현황 UI·매뉴얼 정합** — `Analysis.jsx`의 24개월 고정 문구를 `EXPECTED_MONTHS = 36` 기준으로 교체, 매뉴얼 기간 안내 갱신
 3. **개선·신규기능 문서** — [`FEATURE_IDEAS_AND_IMPROVEMENTS.md`](FEATURE_IDEAS_AND_IMPROVEMENTS.md) 신규(개선 A 7건·신규 기능 B 8건, 실거주 매수 의사결정 특화), `REVIEW_AND_ROADMAP.md` §7과 이 문서 §4에서 연결
+4. **36개월 재수집 완료** — 6개 구 216/216(100%), 실거래 61,988 → **95,640건**(+33,652), 단지 1,069개, API 오류 0건. 기흥역더퍼스트푸르지오 6 → 99건(2024-01~2026-11)
 
 ---
 
