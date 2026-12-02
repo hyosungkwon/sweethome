@@ -1,3 +1,6 @@
+# 대시보드 뉴스 하이라이트 및 텔레그램 주요 뉴스 최소 영향도 점수 (프론트 NEWS_HIGHLIGHT_MIN_IMPACT 와 동일)
+NEWS_HIGHLIGHT_MIN_IMPACT: float = 4.0
+
 REGION_MAP: dict[str, str] = {
     "정자동": "성남시 분당구",
     "판교":   "성남시 분당구",

@@ -16,7 +16,7 @@ import Manual from './pages/Manual'
 import DistrictCompare from './pages/DistrictCompare'
 import ComplexCompare from './pages/ComplexCompare'
 
-const APP_VERSION = 'v1.7.1'
+const APP_VERSION = 'v1.8.0'
 
 const NAV_ITEMS = [
   {
@@ -403,11 +403,16 @@ function AppShell() {
           </button>
 
           {/* 데스크톱: 상태 표시 */}
-          <div className="hidden lg:flex items-center min-w-0">
+          <div className="hidden lg:flex items-center gap-2 min-w-0">
             {IS_STATIC_MODE && (
               <span className="text-xs text-gray-500 truncate">
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-green-400 mr-1.5 align-middle" />
-                공개 스냅샷 데모 (성남·용인 실거래 · 즐겨찾기/프로필은 브라우저 저장 및 백업 지원)
+                <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 align-middle ${
+                  (collectStatus?.data_stale_days ?? 0) > 30 ? 'bg-red-400' : 'bg-green-400'
+                }`} />
+                공개 스냅샷 데모
+                {collectStatus?.data_latest_deal_date && (
+                  <> · 거래 기준 {collectStatus.data_latest_deal_date} ({collectStatus.data_stale_days ?? 0}일 전)</>
+                )}
               </span>
             )}
           </div>

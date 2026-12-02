@@ -140,6 +140,11 @@ export default function Analysis() {
           <p className="text-xs text-gray-500 mt-2">
             {status.total_months_collected}개월 완료 / {status.total_months_expected}개월 목표
             ({status.districts.length}개 구 × {EXPECTED_MONTHS}개월)
+            {(status.canceled_count > 0 || status.direct_deal_count > 0) && (
+              <span className="ml-2 text-gray-400">
+                · 해제 {status.canceled_count?.toLocaleString() || 0}건 · 직거래 {status.direct_deal_count?.toLocaleString() || 0}건
+              </span>
+            )}
           </p>
         </div>
       )}

@@ -5,6 +5,7 @@ from datetime import date, datetime
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from models import Complex, Transaction, News, Prediction, Region
+from services.predictor_light import confidence_for_months
 
 # Windows Python 3.14에서 cmdstanpy subprocess UTF-8/CP949 충돌 우회 (win32 전용)
 if sys.platform == "win32":
@@ -100,7 +101,7 @@ def predict(db: Session, complex_id: int, unit_type_id: int, target_date: str | 
         return {"confidence": "불가", "reason": f"데이터 부족 ({tx_count}건, 최소 12건 필요)"}
 
     n = len(df)
-    confidence = "높음" if n >= 49 else "보통" if n >= 25 else "낮음"
+    confidence = confidence_for_months(n)
 
     try:
         from prophet import Prophet

@@ -7,13 +7,17 @@ on:
   workflow_dispatch:
     inputs:
       backfill_months:
-        description: "미수집 구(처인구 등) 백필 개월 수"
+        description: "미수집 구 백필 개월 수 (기본 36 = 3년)"
         required: false
-        default: "24"
+        default: "36"
       recent_months:
         description: "전 6개 구 최신 재조회 개월 수"
         required: false
         default: "2"
+      predict_top:
+        description: "경량 시세 예측 배치 대상 수 (기본 250)"
+        required: false
+        default: "250"
       skip_molit:
         description: "실거래가 수집 건너뛰기 (true/false)"
         required: false
@@ -47,13 +51,14 @@ jobs:
       - name: Install lightweight snapshot dependencies
         run: pip install -r backend/requirements-snapshot.txt
 
-      - name: Hydrate snapshot, collect MOLIT & RSS news, re-export JSON
+      - name: Hydrate snapshot, collect MOLIT & RSS news, predict & re-export JSON
         env:
           MOLIT_API_KEY: ${{ secrets.MOLIT_API_KEY }}
         run: |
           ARGS="--db /tmp/sweethome_snapshot.db --out frontend/public/data"
-          ARGS="$ARGS --backfill-months ${{ inputs.backfill_months || '24' }}"
+          ARGS="$ARGS --backfill-months ${{ inputs.backfill_months || '36' }}"
           ARGS="$ARGS --recent-months ${{ inputs.recent_months || '2' }}"
+          ARGS="$ARGS --predict-top ${{ inputs.predict_top || '250' }}"
           if [ "${{ inputs.skip_molit }}" = "true" ]; then ARGS="$ARGS --skip-molit"; fi
           if [ "${{ inputs.skip_news }}" = "true" ]; then ARGS="$ARGS --skip-news"; fi
           python backend/scripts/update_snapshot.py $ARGS
@@ -70,3 +75,32 @@ jobs:
           DATE_KST=$(TZ=Asia/Seoul date +"%Y-%m-%d %H:%M")
           git commit -m "chore(data): 자동 스냅샷 갱신 (${DATE_KST} KST)"
           git push origin main
+
+      - name: Write pipeline observability summary
+        if: always()
+        run: |
+          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+
+          meta_path = Path("frontend/public/data/meta.json")
+          pred_path = Path("frontend/public/data/predictions.json")
+          print("### SweetHome 스냅샷 파이프라인 실행 요약\n")
+          if not meta_path.exists():
+              print("> ⚠️ `meta.json` 파일을 찾을 수 없습니다.")
+          else:
+              m = json.loads(meta_path.read_text(encoding="utf-8"))
+              preds = json.loads(pred_path.read_text(encoding="utf-8")) if pred_path.exists() else {}
+              print("| 항목 | 값 |")
+              print("|---|---|")
+              print(f"| 내보내기 시각 | `{m.get('exported_at')}` |")
+              print(f"| 마지막 수집 시각 | `{m.get('last_collected_at')}` |")
+              print(f"| 최신 실거래일 | `{m.get('data_latest_deal_date')}` (경과 **{m.get('data_stale_days')}일**) |")
+              print(f"| 최신 뉴스일 | `{m.get('data_latest_news_date')}` |")
+              print(f"| 총 단지 수 | {m.get('total_complexes', 0):,}개 |")
+              print(f"| 유효 실거래 건수 | {m.get('total_transactions', 0):,}건 (해제 {m.get('canceled_count', 0):,} · 직거래 {m.get('direct_deal_count', 0):,}) |")
+              print(f"| 예측 데이터 건수 | {len(preds):,}건 |")
+              print(f"| 뉴스 건수 | {m.get('total_news', 0):,}건 |")
+              bf = m.get("backfill_status") or {}
+              print(f"| 36개월 백필 진행률 | **{bf.get('percentage', 0)}%** ({bf.get('total_months_collected', 0)}/{bf.get('total_months_expected', 0)}개월) |")
+          EOF

@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.7.1)
+## 주요 기능 (v1.8.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -97,7 +97,7 @@ python scripts/backfill_collect.py --months 36
 | 주기 | 작업 | 설명 |
 |---|---|---|
 | 매일 06:00 | 실거래가 수집 | 등록된 법정동 최신 실거래가 갱신 + 관심 단지 알림 체크 |
-| 매일 07:00 | 뉴스 수집 | 네이버·구글 RSS 수집 및 영향도 7+ 뉴스 텔레그램 알림 |
+| 매일 07:00 | 뉴스 수집 | 네이버·구글 RSS 수집 및 영향도 4+ 뉴스 텔레그램 알림 |
 | 매주 일 02:00 | AI 예측 배치 | 관심 단지 및 거래 12건+ 평형 Prophet 일괄 예측 |
 | 매주 월 08:00 | 주간 리포트 | 관심 단지 TOP 3 · 목표가 근접 · 주간 호재 뉴스 텔레그램 발송 |
 
@@ -135,6 +135,11 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.8.0** (Phase 12-1 / A-1 · A-2 · A-6 — 36개월 정합 · 신선도 배지 · 경량 예측 배치 250건 · 뉴스 임계값 `4+`):
+  - **경량 시세 예측 배치 (`predictor_light.py`, `update_snapshot.py`)**: 월별 중위가 선형회귀 + 12개월 계절지수 + 80% 신뢰구간 경량 예측 배치(`--predict-top 250`) 추가 → 정적 스냅샷 `predictions.json` 3건 → **250건+** 자동 생성(기흥역세권 6단지 우선 포함), `sample_watchlist` 예측 존재 단지 우선 선별
+  - **36개월 정합성 & 신선도 배지 (`export_static.py`, `admin.py`, `Dashboard.jsx`, `App.jsx`, `Manual.jsx`)**: 예측 신뢰도 구간을 36개월 기준(`≥30개월 높음 / 18~29 보통 / 12~17 낮음`)으로 단일 상수화, `meta.json`에 `data_latest_deal_date`·`data_stale_days`·`data_latest_news_date` 추가 및 대시보드/헤더 신선도 배지 표시, `CollectLog.count > 0` 기준 진행률 정교화
+  - **뉴스 임계값 정합 & 파이프라인 관측성 (`news_analyzer.py`, `update-snapshot.yml`)**: `NEWS_HIGHLIGHT_MIN_IMPACT = 4` 백엔드·프론트 통일, 워크플로 `backfill_months` 기본값 `36` 정정 및 `$GITHUB_STEP_SUMMARY` 실행 요약 표 자동 출력
 
 - **v1.7.1** (A-5 페이지네이션 · A-4 해제 신고·직거래 필터링 · `predictor.py` 플랫폼 가드):
   - **국토부 API 자동 페이지네이션 (`molit.py`)**: `totalCount` 기반 `pageNo=1..min(max_pages, ceil(totalCount/1000))` 다중 페이지 순차 조회·병합 구현(월 1,000건 초과 누락 방지), `update_snapshot.py`·`backfill_collect.py` `--max-pages` 옵션 지원

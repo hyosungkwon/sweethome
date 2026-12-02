@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import date, timedelta
@@ -136,9 +136,27 @@ def get_collect_status(db: Session = Depends(get_db)):
         .order_by(CollectLog.collected_at.desc())
         .first()
     )
+    latest_deal = (
+        db.query(func.max(Transaction.deal_date))
+        .filter(_not_canceled())
+        .scalar()
+    )
+    stale_days = None
+    if latest_deal:
+        try:
+            stale_days = max(0, (date.today() - date.fromisoformat(latest_deal[:10])).days)
+        except ValueError:
+            stale_days = None
     if not last:
-        return CollectStatus(last_collected_at=None, last_dong_code=None)
+        return CollectStatus(
+            last_collected_at=None,
+            last_dong_code=None,
+            data_latest_deal_date=latest_deal,
+            data_stale_days=stale_days,
+        )
     return CollectStatus(
         last_collected_at=last.collected_at.strftime("%Y.%m.%d %H:%M"),
         last_dong_code=last.dong_code,
+        data_latest_deal_date=latest_deal,
+        data_stale_days=stale_days,
     )

@@ -13,7 +13,7 @@ import json
 import os
 import sys
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 BACKEND_DIR = Path(__file__).parent.parent
@@ -181,24 +181,37 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 "unit_types": uts,
             })
 
-        # 기본 샘플 관심 단지 추천용 (거래량 상위 & 다양한 구에서 3개 선택)
+        # 기본 샘플 관심 단지 추천용 (예측이 존재하는 단지·평형을 우선 선택, 다양한 구에서 3개)
         sample_watchlist = []
         picked_lawds = set()
-        for c in sorted(complexes_index, key=lambda x: x["tx_count"], reverse=True):
-            lawd = (c["dong_code"] or "")[:5]
-            if lawd in picked_lawds or not c["unit_types"] or not c["recent_price"]:
-                continue
-            # 84㎡ 근처 우선 선택
-            best_ut = min(c["unit_types"], key=lambda u: abs((u["exclusive_area"] or 0) - 84.0))
-            sample_watchlist.append({
-                "complex_id": c["id"],
-                "unit_type_id": best_ut["id"],
-                "target_price": int(round(c["recent_price"] * 0.95 / 1000) * 1000),
-                "alert_types": ["BELOW_TARGET", "PRICE_DROP_5"],
-            })
-            picked_lawds.add(lawd)
+        valid_pred_keys = {
+            k for k, p in pred_map.items()
+            if p.get("pred_12m") and p.get("confidence") not in ("불가", None)
+        }
+        sorted_complexes = sorted(complexes_index, key=lambda x: x["tx_count"], reverse=True)
+        for prefer_predicted in (True, False):
             if len(sample_watchlist) >= 3:
                 break
+            for c in sorted_complexes:
+                lawd = (c["dong_code"] or "")[:5]
+                if lawd in picked_lawds or not c["unit_types"] or not c["recent_price"]:
+                    continue
+                if prefer_predicted:
+                    pred_uts = [u for u in c["unit_types"] if f"{c['id']}:{u['id']}" in valid_pred_keys]
+                    if not pred_uts:
+                        continue
+                    best_ut = min(pred_uts, key=lambda u: abs((u["exclusive_area"] or 0) - 84.0))
+                else:
+                    best_ut = min(c["unit_types"], key=lambda u: abs((u["exclusive_area"] or 0) - 84.0))
+                sample_watchlist.append({
+                    "complex_id": c["id"],
+                    "unit_type_id": best_ut["id"],
+                    "target_price": int(round(c["recent_price"] * 0.95 / 1000) * 1000),
+                    "alert_types": ["BELOW_TARGET", "PRICE_DROP_5"],
+                })
+                picked_lawds.add(lawd)
+                if len(sample_watchlist) >= 3:
+                    break
 
         # 3. Districts compare + top complexes
         district_compare = get_district_stats(db)
@@ -279,6 +292,16 @@ def export_static(db_path: Path, out_dir: Path) -> None:
 
         # 5. Backfill status & tx_stats (Analysis 페이지용)
         months_expected = DEFAULT_BACKFILL_MONTHS  # 36개월(3년)
+        today_d = date.today()
+        expected_yms: set[str] = set()
+        yy, mm = today_d.year, today_d.month
+        for _ in range(months_expected):
+            expected_yms.add(f"{yy}{str(mm).zfill(2)}")
+            mm -= 1
+            if mm == 0:
+                mm = 12
+                yy -= 1
+
         district_rows = []
         total_collected = 0
         for lawd_cd, name in DISTRICT_LIST:
@@ -288,7 +311,19 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                     CollectLog.dong_code == lawd_cd,
                     CollectLog.source == "backfill",
                     CollectLog.status == "ok",
-                    CollectLog.yyyymm.isnot(None),
+                    CollectLog.count > 0,
+                    CollectLog.yyyymm.in_(expected_yms),
+                )
+                .scalar() or 0
+            )
+            zero_tx_months = (
+                db.query(func.count(func.distinct(CollectLog.yyyymm)))
+                .filter(
+                    CollectLog.dong_code == lawd_cd,
+                    CollectLog.source == "backfill",
+                    CollectLog.status == "ok",
+                    CollectLog.count == 0,
+                    CollectLog.yyyymm.in_(expected_yms),
                 )
                 .scalar() or 0
             )
@@ -307,6 +342,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 "lawd_cd": lawd_cd,
                 "name": name,
                 "months_collected": months_done,
+                "zero_tx_months": zero_tx_months,
                 "months_expected": months_expected,
                 "percentage": round(months_done / months_expected * 100, 1),
                 "tx_count": tx_cnt,
@@ -355,14 +391,35 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             "eligible_for_prediction": eligible_count,
         }
 
+        # 신선도 메타 (실제 최신 거래일·뉴스일·지연 일수)
+        latest_deal_date = max(
+            (d for _, d in complex_latest.values() if d),
+            default=None,
+        )
+        latest_news_date = (
+            news_rows[0].published_at.strftime("%Y-%m-%d")
+            if news_rows and news_rows[0].published_at else None
+        )
+        data_stale_days = None
+        if latest_deal_date:
+            try:
+                data_stale_days = max(0, (date.today() - date.fromisoformat(latest_deal_date[:10])).days)
+            except ValueError:
+                data_stale_days = None
+
         meta = {
             "exported_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
             "last_collected_at": backfill_status["last_run_at"],
             "last_dong_code": last_log.dong_code if last_log else None,
+            "data_latest_deal_date": latest_deal_date,
+            "data_latest_news_date": latest_news_date,
+            "data_stale_days": data_stale_days,
+            "molit_enabled": bool((os.getenv("MOLIT_API_KEY") or "").strip()),
             "total_complexes": len(complexes_index),
             "total_transactions": len(all_txs) - canceled_count,
             "canceled_count": canceled_count,
             "direct_deal_count": direct_deal_count,
+            "total_predictions": len(pred_map),
             "total_news": len(news_list),
             "backfill_status": backfill_status,
             "tx_stats": tx_stats,

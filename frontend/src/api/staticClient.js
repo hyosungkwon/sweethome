@@ -6,6 +6,8 @@
 import {
   REGION_RULES as FRONT_REGION_RULES,
   DEFAULT_REGION_RULE,
+  PRED_CONF_HIGH_MONTHS,
+  PRED_CONF_MID_MONTHS,
   simulateLoan,
 } from '../constants/regionRules'
 
@@ -466,9 +468,18 @@ export const staticApi = {
   },
   async getCollectStatus() {
     const meta = await fetchJson('meta.json')
+    let staleDays = meta.data_stale_days ?? null
+    if (staleDays == null && meta.data_latest_deal_date) {
+      const diffMs = Date.now() - new Date(meta.data_latest_deal_date + 'T00:00:00').getTime()
+      staleDays = Math.max(0, Math.floor(diffMs / 86400000))
+    }
     return {
       last_collected_at: meta.last_collected_at || meta.exported_at,
       last_dong_code: meta.last_dong_code,
+      data_latest_deal_date: meta.data_latest_deal_date || null,
+      data_latest_news_date: meta.data_latest_news_date || null,
+      data_stale_days: staleDays,
+      molit_enabled: meta.molit_enabled ?? null,
     }
   },
 
@@ -567,7 +578,7 @@ export const staticApi = {
       return { mid, low: Math.max(0, mid - band), high: mid + band }
     }
     const p3 = at(3), p6 = at(6), p12 = at(12)
-    const confidence = n >= 49 ? '높음' : n >= 25 ? '보통' : '낮음'
+    const confidence = n >= PRED_CONF_HIGH_MONTHS ? '높음' : n >= PRED_CONF_MID_MONTHS ? '보통' : '낮음'
     const tgtDate = new Date()
     tgtDate.setMonth(tgtDate.getMonth() + 12)
     const pred = {

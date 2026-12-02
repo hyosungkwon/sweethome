@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { api, IS_STATIC_MODE } from '../api/client'
 import { useProfile } from '../context/ProfileContext'
 import ComplexDetailModal from '../components/ComplexDetailModal'
-import { formatPrice, getProfileMaxBudget, getRegionRule } from '../constants/regionRules'
+import { formatPrice, getProfileMaxBudget, getRegionRule, NEWS_HIGHLIGHT_MIN_IMPACT } from '../constants/regionRules'
 
 // ─── 원형 점수 게이지 ──────────────────────────────────────────────────────────
 function ScoreGauge({ score, size = 68 }) {
@@ -388,6 +388,7 @@ export default function Dashboard() {
   const [watchlist, setWatchlist] = useState([])
   const [news, setNews] = useState([])
   const [alerts, setAlerts] = useState([])
+  const [collectStatus, setCollectStatus] = useState(null)
   const [loading, setLoading] = useState(true)
   const [selectedComplexId, setSelectedComplexId] = useState(null)
   const [showScoreInfo, setShowScoreInfo] = useState(false)
@@ -406,13 +407,20 @@ export default function Dashboard() {
     Promise.all([
       api.getTopRecommend({ limit: 5, ...profileParams }),
       api.getWatchlist(),
-      api.getNews({ limit: 30 }),
+      api.getNews({ limit: 50 }),
       api.getAlertLogs(50),
+      api.getCollectStatus().catch(() => null),
     ])
-      .then(([top, wl, allNews, logs]) => {
+      .then(([top, wl, allNews, logs, status]) => {
         setTopItems(top)
         setWatchlist(wl)
-        setNews(allNews.filter(n => (n.impact_score || 0) >= 7).slice(0, 3))
+        setCollectStatus(status)
+        setNews(
+          allNews
+            .filter(n => (n.impact_score || 0) >= NEWS_HIGHLIGHT_MIN_IMPACT)
+            .sort((a, b) => (b.impact_score || 0) - (a.impact_score || 0))
+            .slice(0, 3)
+        )
         const now = new Date()
         const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
         setAlerts(logs.filter(l => l.sent_at && l.sent_at.startsWith(thisMonth)))
@@ -432,11 +440,41 @@ export default function Dashboard() {
       )}
 
       <div className="space-y-5 sm:space-y-6">
-        {/* 헤더 */}
-        <div className="flex items-center justify-between gap-2">
+        {/* 헤더 + 데이터 신선도 배지 */}
+        <div className="flex items-start justify-between gap-2 flex-wrap">
           <div>
             <h1 className="text-lg sm:text-xl font-bold text-gray-100">대시보드</h1>
             <p className="text-xs sm:text-sm text-gray-500 mt-0.5">성남·용인 내 집 마련 분석 리포트</p>
+            {collectStatus?.data_latest_deal_date && (
+              <div className="flex items-center gap-2 flex-wrap mt-1.5">
+                {(() => {
+                  const d = collectStatus.data_stale_days ?? 0
+                  const badgeCls =
+                    d <= 3
+                      ? 'bg-green-900/30 border-green-800 text-green-400'
+                      : d <= 30
+                        ? 'bg-gray-800 border-gray-700 text-gray-300'
+                        : 'bg-red-900/30 border-red-700 text-red-400'
+                  return (
+                    <>
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded border ${badgeCls}`}>
+                        데이터 기준 {collectStatus.data_latest_deal_date} · {d}일 전
+                      </span>
+                      {d > 30 && (
+                        <a
+                          href="https://github.com/hyosungkwon/sweethome/actions/workflows/update-snapshot.yml"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] text-red-400 underline hover:text-red-300"
+                        >
+                          갱신이 멈췄습니다 — Update Snapshot Data 실행 필요 ↗
+                        </a>
+                      )}
+                    </>
+                  )
+                })()}
+              </div>
+            )}
           </div>
           {loading && (
             <svg className="w-5 h-5 animate-spin text-blue-500" fill="none" viewBox="0 0 24 24">
@@ -530,6 +568,14 @@ export default function Dashboard() {
           </div>
           {showScoreInfo && <ScoreInfoModal onClose={() => setShowScoreInfo(false)} />}
 
+          {(collectStatus?.data_stale_days ?? 0) > 3 && (
+            <p className={`text-[11px] mb-2 ${
+              collectStatus.data_stale_days > 30 ? 'text-red-400' : 'text-gray-500'
+            }`}>
+              ※ 최신 실거래 기준일 {collectStatus.data_latest_deal_date} ({collectStatus.data_stale_days}일 경과 · 신고 지연 포함)
+            </p>
+          )}
+
           {topItems.length === 0 && !loading ? (
             <div className="card text-center py-8 space-y-2">
               <p className="text-sm text-gray-400">즐겨찾기 단지가 없습니다.</p>
@@ -578,7 +624,7 @@ export default function Dashboard() {
         {/* 섹션 3: 뉴스 하이라이트 */}
         <section>
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold text-gray-200">뉴스 하이라이트 (impact 7+)</h2>
+            <h2 className="text-sm font-semibold text-gray-200">뉴스 하이라이트 (impact {NEWS_HIGHLIGHT_MIN_IMPACT}+)</h2>
             <button
               className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
               onClick={() => navigate('/news')}
@@ -588,7 +634,7 @@ export default function Dashboard() {
           </div>
           {news.length === 0 ? (
             <div className="card text-center py-6">
-              <p className="text-sm text-gray-500">impact 7점 이상 뉴스가 없습니다.</p>
+              <p className="text-sm text-gray-500">impact {NEWS_HIGHLIGHT_MIN_IMPACT}점 이상 뉴스가 없습니다.</p>
               <button
                 className="mt-2 text-xs text-blue-400 hover:text-blue-300 transition-colors"
                 onClick={() => navigate('/news')}

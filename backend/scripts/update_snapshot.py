@@ -120,19 +120,20 @@ def hydrate_db_from_snapshot(db, snapshot_dir: Path) -> None:
 
     # 3. Transactions (구별 tx_<lawd>.json)
     tx_total = 0
-    seen_lawd_months: dict[str, set[str]] = {}
+    seen_lawd_month_counts: dict[str, dict[str, int]] = {}
     for tx_file in sorted(snapshot_dir.glob("tx_*.json")):
         bucket = json.loads(tx_file.read_text(encoding="utf-8"))
         batch = []
         for cid_str, rows in bucket.items():
             cid = int(cid_str)
             lawd = complex_lawd.get(cid, tx_file.stem.replace("tx_", ""))
-            m_set = seen_lawd_months.setdefault(lawd, set())
+            m_counts = seen_lawd_month_counts.setdefault(lawd, {})
             for r in rows:
                 # [id, unit_type_id, deal_date, price, floor, area, deal_type_code?, is_canceled?]
                 deal_date = r[2]
                 if deal_date and len(deal_date) >= 7:
-                    m_set.add(deal_date[:7].replace("-", ""))
+                    ym = deal_date[:7].replace("-", "")
+                    m_counts[ym] = m_counts.get(ym, 0) + 1
                 deal_type_code = r[6] if len(r) > 6 else 0
                 is_canceled = int(r[7]) if len(r) > 7 and r[7] is not None else 0
                 deal_type = "직거래" if deal_type_code == 1 else ("중개거래" if deal_type_code == 2 else None)
@@ -153,7 +154,7 @@ def hydrate_db_from_snapshot(db, snapshot_dir: Path) -> None:
             tx_total += len(batch)
     print(f"[Hydrate] 실거래 {tx_total:,}건 복원")
 
-    # 4. CollectLogs 재구성 (이미 거래가 존재하는 (구, 월) 조합을 백필 완료로 기록)
+    # 4. CollectLogs 재구성 (이미 거래가 존재하는 (구, 월) 조합을 백필 완료로 기록 + 실제 월별 건수 반영)
     meta_file = snapshot_dir / "meta.json"
     last_dt = datetime.utcnow()
     if meta_file.exists():
@@ -165,12 +166,12 @@ def hydrate_db_from_snapshot(db, snapshot_dir: Path) -> None:
             except Exception:
                 pass
     log_batch = []
-    for lawd, months in seen_lawd_months.items():
-        for ym in sorted(months):
+    for lawd, month_counts in seen_lawd_month_counts.items():
+        for ym, cnt in sorted(month_counts.items()):
             log_batch.append(CollectLog(
                 dong_code=lawd,
                 yyyymm=ym,
-                count=0,
+                count=cnt,
                 status="ok",
                 source="backfill",
                 collected_at=last_dt,
@@ -331,6 +332,8 @@ async def run_update(
     skip_molit: bool,
     skip_news: bool,
     max_pages: int = 10,
+    predict_top: int = 250,
+    use_prophet: bool = False,
 ) -> None:
     existed = db_path.exists() and db_path.stat().st_size > 0
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -359,6 +362,13 @@ async def run_update(
                 print(f"[News] 완료 — 신규 {news_saved:,}건")
             except Exception as e:
                 print(f"[News] 경고: 뉴스 수집 실패 (계속 진행): {e}")
+
+        if predict_top > 0:
+            try:
+                from services.predictor_light import run_light_prediction_batch
+                run_light_prediction_batch(db, top_n=predict_top, use_prophet=use_prophet)
+            except Exception as e:
+                print(f"[PredictBatch] 경고: 예측 배치 실패 (계속 진행): {e}")
     finally:
         db.close()
         engine.dispose()
@@ -373,6 +383,8 @@ if __name__ == "__main__":
     parser.add_argument("--backfill-months", type=int, default=DEFAULT_BACKFILL_MONTHS, help="미수집 구 자동 백필 개월 수 (기본 36 = 3년)")
     parser.add_argument("--recent-months", type=int, default=2, help="전 구 최근 재조회 개월 수")
     parser.add_argument("--max-pages", type=int, default=10, help="월별 API 최대 페이지 수 (기본 10)")
+    parser.add_argument("--predict-top", type=int, default=250, help="상위 N개 (단지·평형) 경량 예측 생성 (0이면 건너뜀)")
+    parser.add_argument("--use-prophet", action="store_true", help="로컬 전용: 경량 모델 대신 Prophet 사용")
     parser.add_argument("--skip-molit", action="store_true", help="실거래가 수집 건너뛰기")
     parser.add_argument("--skip-news", action="store_true", help="RSS 뉴스 수집 건너뛰기")
     args = parser.parse_args()
@@ -386,5 +398,7 @@ if __name__ == "__main__":
             skip_molit=args.skip_molit,
             skip_news=args.skip_news,
             max_pages=args.max_pages,
+            predict_top=args.predict_top,
+            use_prophet=args.use_prophet,
         )
     )

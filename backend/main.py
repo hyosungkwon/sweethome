@@ -13,7 +13,7 @@ from services.region_rules import SEED_REGIONS
 
 load_dotenv()
 
-app = FastAPI(title="SweetHome API", version="1.7.1")
+app = FastAPI(title="SweetHome API", version="1.8.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -95,11 +95,12 @@ async def _news_job():
         if count > 0:
             from models import News as NewsModel
             from sqlalchemy import desc
+            from services.news_analyzer import NEWS_HIGHLIGHT_MIN_IMPACT
             from services.telegram import send_news_alert
             cutoff = datetime.utcnow() - timedelta(hours=24)
             high_impact = (
                 db.query(NewsModel)
-                .filter(NewsModel.impact_score >= 7, NewsModel.published_at >= cutoff)
+                .filter(NewsModel.impact_score >= NEWS_HIGHLIGHT_MIN_IMPACT, NewsModel.published_at >= cutoff)
                 .order_by(desc(NewsModel.impact_score))
                 .limit(5)
                 .all()
@@ -152,10 +153,11 @@ async def _weekly_report():
             and s['current_price'] > s['target_price']
             and (s['current_price'] - s['target_price']) / s['target_price'] <= 0.05
         ]
+        from services.news_analyzer import NEWS_HIGHLIGHT_MIN_IMPACT
         cutoff = datetime.utcnow() - timedelta(days=7)
         top_news = (
             db.query(News)
-            .filter(News.sentiment == '호재', News.impact_score >= 7, News.published_at >= cutoff)
+            .filter(News.sentiment == '호재', News.impact_score >= NEWS_HIGHLIGHT_MIN_IMPACT, News.published_at >= cutoff)
             .order_by(News.impact_score.desc())
             .limit(3)
             .all()
@@ -262,4 +264,4 @@ def _seed_regions():
 
 @app.get("/")
 def root():
-    return {"status": "ok", "version": "1.7.1", "message": "SweetHome API v1.7.1 가동 중"}
+    return {"status": "ok", "version": "1.8.0", "message": "SweetHome API v1.8.0 가동 중"}

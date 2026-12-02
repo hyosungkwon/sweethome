@@ -9,6 +9,13 @@
 // 수도권 스트레스 DSR 가산 금리 (%p) — 금융위 가계부채 관리방안(2025-10-15 / 2026-06-30)
 export const STRESS_DSR_ADD_RATE = 3.0
 
+// 뉴스 하이라이트 최소 영향도 (backend/services/news_analyzer.py::NEWS_HIGHLIGHT_MIN_IMPACT 동일)
+export const NEWS_HIGHLIGHT_MIN_IMPACT = 4
+
+// 36개월 데이터 기준 예측 신뢰도 등급 월 수 상수 (backend/services/predictor_light.py 동일)
+export const PRED_CONF_HIGH_MONTHS = 30
+export const PRED_CONF_MID_MONTHS = 18
+
 export const REGION_RULES = {
   '41131': {
     code: '41131',

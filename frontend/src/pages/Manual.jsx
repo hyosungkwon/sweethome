@@ -6,7 +6,7 @@ export default function Manual() {
     <div className="max-w-3xl space-y-8">
       <div>
         <h1 className="text-lg sm:text-xl font-bold text-gray-100">사용 매뉴얼</h1>
-        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">SweetHome 부동산 AI 분석 플랫폼 · v1.6.1 (모바일/PWA 지원 · 3년치 수집)</p>
+        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">SweetHome 부동산 AI 분석 플랫폼 · v1.8.0 (모바일/PWA 지원 · 3년치 수집 · 경량 예측 배치)</p>
       </div>
 
       {/* 빠른 시작 */}
@@ -43,7 +43,7 @@ export default function Manual() {
               <Kbd>전체 보기 →</Kbd> 클릭 시 즐겨찾기 페이지 이동.
             </Row>
             <Row label="뉴스 하이라이트">
-              impact 7점 이상 최신 뉴스 최대 3건. 뉴스가 없으면 뉴스 페이지에서 수집 필요.
+              impact 4점 이상 주요 뉴스 최대 3건. 뉴스가 없으면 뉴스 페이지에서 수집 필요.
             </Row>
           </PageBlock>
 
@@ -72,11 +72,11 @@ export default function Manual() {
               평형 선택 후 예측을 실행하면 주황 점선(예측 라인)과 신뢰구간이 오버레이.
             </Row>
             <Row label="AI 가격 예측">
-              평형 선택 → <Kbd>예측 실행</Kbd> 클릭. Prophet 시계열 모델이 3·6·12개월 후 가격을 예측.
+              평형 선택 → <Kbd>예측 실행</Kbd> 클릭. 시계열 모델이 3·6·12개월 후 가격과 80% 신뢰구간을 예측.
               <ul className="mt-1 ml-3 space-y-0.5 text-gray-500">
-                <li>• 신뢰도 높음 ⭐⭐⭐ — 49개월 이상 데이터</li>
-                <li>• 신뢰도 보통 ⭐⭐ — 25~48개월 데이터</li>
-                <li>• 신뢰도 낮음 ⭐ — 12~24개월 (점수 20% 하향)</li>
+                <li>• 신뢰도 높음 ⭐⭐⭐ — 30개월 이상 데이터 (3년 기준)</li>
+                <li>• 신뢰도 보통 ⭐⭐ — 18~29개월 데이터</li>
+                <li>• 신뢰도 낮음 ⭐ — 12~17개월 (점수 20% 하향)</li>
                 <li>• 불가 — 12건 미만 (예측 불가)</li>
               </ul>
             </Row>
@@ -210,7 +210,7 @@ export default function Manual() {
             '예측 실행 후 "지금 살까요?" 버튼을 누르면 예측 점수(30점)도 반영된 종합 점수를 확인할 수 있습니다.',
             '텔레그램 알림을 받으려면 .env 파일에 BOT_TOKEN과 CHAT_ID를 설정하고 /telegram/test API로 연결을 확인하세요.',
             '즐겨찾기의 목표가를 설정해두면 현재가가 목표가 이하로 내려갈 때 자동 알림을 받을 수 있습니다.',
-            '뉴스 impact 점수가 7 이상인 뉴스는 대시보드 하이라이트에 노출되고 텔레그램으로 즉시 발송됩니다.',
+            '뉴스 impact 점수가 4 이상인 주요 뉴스는 대시보드 하이라이트에 노출되고 텔레그램으로 즉시 발송됩니다.',
           ].map((tip, i) => (
             <li key={i} className="flex gap-2 text-xs text-gray-400">
               <span className="text-blue-500 flex-shrink-0 mt-0.5">•</span>

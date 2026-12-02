@@ -1,6 +1,7 @@
+from datetime import date
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from database import get_db
 from models import CollectLog, Transaction, Complex, UnitType, Region
 from services.region_rules import DEFAULT_BACKFILL_MONTHS, DISTRICT_LIST as DISTRICTS
@@ -10,24 +11,53 @@ router = APIRouter()
 MONTHS_EXPECTED = DEFAULT_BACKFILL_MONTHS  # 36개월(3년) 기준
 
 
+def _expected_yyyymm_set(n: int) -> set[str]:
+    today = date.today()
+    out = set()
+    y, m = today.year, today.month
+    for _ in range(n):
+        out.add(f"{y}{str(m).zfill(2)}")
+        m -= 1
+        if m == 0:
+            m = 12
+            y -= 1
+    return out
+
+
 @router.get("/admin/backfill-status")
 def backfill_status(db: Session = Depends(get_db)):
     district_rows = []
     total_collected = 0
 
+    expected_yms = _expected_yyyymm_set(MONTHS_EXPECTED)
+    not_canceled = or_(Transaction.is_canceled == 0, Transaction.is_canceled.is_(None))
+
     for lawd_cd, name in DISTRICTS:
-        # 해당 lawd_cd로 backfill 완료된 월 수
+        # CollectLog 중 status='ok' & count > 0 인 월 (36개월 대상 내)
         months_done = (
-            db.query(func.count())
+            db.query(func.count(func.distinct(CollectLog.yyyymm)))
             .filter(
                 CollectLog.dong_code == lawd_cd,
                 CollectLog.source == "backfill",
                 CollectLog.status == "ok",
+                CollectLog.count > 0,
+                CollectLog.yyyymm.in_(expected_yms),
+            )
+            .scalar() or 0
+        )
+        zero_tx_months = (
+            db.query(func.count(func.distinct(CollectLog.yyyymm)))
+            .filter(
+                CollectLog.dong_code == lawd_cd,
+                CollectLog.source == "backfill",
+                CollectLog.status == "ok",
+                CollectLog.count == 0,
+                CollectLog.yyyymm.in_(expected_yms),
             )
             .scalar() or 0
         )
 
-        # 해당 lawd_cd 소속 단지들의 총 거래 건수 (법정동 prefix로 직접 집계)
+        # 해당 lawd_cd 소속 단지들의 총 거래 건수 (해제 제외)
         complex_ids = [
             c.id for c in
             db.query(Complex).filter(Complex.dong_code.like(lawd_cd + "%")).all()
@@ -36,15 +66,17 @@ def backfill_status(db: Session = Depends(get_db)):
         if complex_ids:
             tx_count = (
                 db.query(func.count(Transaction.id))
-                .filter(Transaction.complex_id.in_(complex_ids))
+                .filter(Transaction.complex_id.in_(complex_ids), not_canceled)
                 .scalar() or 0
             )
 
+        months_done = min(months_done, MONTHS_EXPECTED)
         total_collected += months_done
         district_rows.append({
             "lawd_cd": lawd_cd,
             "name": name,
             "months_collected": months_done,
+            "zero_tx_months": zero_tx_months,
             "months_expected": MONTHS_EXPECTED,
             "percentage": round(months_done / MONTHS_EXPECTED * 100, 1),
             "tx_count": tx_count,

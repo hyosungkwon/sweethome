@@ -99,6 +99,8 @@ class PriceSummary(BaseModel):
 class CollectStatus(BaseModel):
     last_collected_at: Optional[str]
     last_dong_code: Optional[str]
+    data_latest_deal_date: Optional[str] = None
+    data_stale_days: Optional[int] = None
 
 
 # ─── Watchlist ────────────────────────────────────────────────────────────────
