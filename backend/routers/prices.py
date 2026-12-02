@@ -4,8 +4,9 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import date, timedelta
 from database import get_db
-from models import Complex, Transaction, CollectLog
+from models import Complex, Transaction, CollectLog, UnitType
 from schemas import PricePoint, PriceSummary, CollectStatus
+from services.market_analytics import compute_floor_stats, compute_recent_bargains
 
 router = APIRouter()
 
@@ -159,4 +160,84 @@ def get_collect_status(db: Session = Depends(get_db)):
         last_dong_code=last.dong_code,
         data_latest_deal_date=latest_deal,
         data_stale_days=stale_days,
+    )
+
+
+@router.get("/prices/{complex_id}/floors")
+def get_floor_stats(
+    complex_id: int,
+    unit_type_id: Optional[int] = None,
+    period: str = "3y",
+    include_direct: bool = False,
+    db: Session = Depends(get_db),
+):
+    if not db.query(Complex).filter(Complex.id == complex_id).first():
+        raise HTTPException(status_code=404, detail="단지를 찾을 수 없습니다.")
+
+    cutoff = _cutoff_date(period)
+    q = db.query(Transaction).filter(
+        Transaction.complex_id == complex_id,
+        Transaction.deal_date >= cutoff,
+        _not_canceled(),
+    )
+    if not include_direct:
+        q = q.filter(_not_direct())
+    if unit_type_id is not None:
+        q = q.filter(Transaction.unit_type_id == unit_type_id)
+
+    txs = [
+        {"id": t.id, "deal_date": t.deal_date, "price": t.price, "floor": t.floor, "area": t.area, "is_canceled": 0}
+        for t in q.all()
+    ]
+    return compute_floor_stats(txs)
+
+
+@router.get("/market/bargains")
+def get_market_bargains(
+    lawd_cd: Optional[str] = None,
+    days: int = 30,
+    limit: int = 10,
+    db: Session = Depends(get_db),
+):
+    """최근 N일 직전 3개월 중위가 대비 할인율 상위 급매 거래."""
+    cut_120 = (date.today() - timedelta(days=days + 100)).isoformat()
+    tx_rows = (
+        db.query(Transaction)
+        .filter(
+            Transaction.deal_date >= cut_120,
+            _not_canceled(),
+            _not_direct(),
+        )
+        .all()
+    )
+    tx_dicts = [
+        {
+            "id": t.id,
+            "complex_id": t.complex_id,
+            "unit_type_id": t.unit_type_id,
+            "deal_date": t.deal_date,
+            "price": t.price,
+            "floor": t.floor,
+            "area": t.area,
+            "deal_type": t.deal_type,
+            "is_canceled": 0,
+        }
+        for t in tx_rows
+    ]
+    complex_lookup = {
+        c.id: {"id": c.id, "name": c.name, "dong_code": c.dong_code}
+        for c in db.query(Complex).all()
+    }
+    unit_lookup = {
+        u.id: {"id": u.id, "area_type": u.area_type, "exclusive_area": u.exclusive_area}
+        for u in db.query(UnitType).all()
+    }
+    return compute_recent_bargains(
+        tx_dicts,
+        complex_lookup,
+        unit_lookup,
+        days=days,
+        min_discount=2.0,
+        limit=limit,
+        lawd_cd=lawd_cd,
     )

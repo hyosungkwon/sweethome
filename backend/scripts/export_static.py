@@ -24,6 +24,11 @@ from sqlalchemy.orm import sessionmaker
 
 from models import CollectLog, Complex, News, Prediction, Region, Transaction, UnitType, ensure_schema_migrations
 from services.district_stats import PYEONG, get_district_stats, get_complex_ids_for_district
+from services.market_analytics import (
+    BARGAIN_MIN_SAMPLES,
+    classify_discount_badge,
+    compute_recent_bargains,
+)
 from services.region_rules import DEFAULT_BACKFILL_MONTHS, DISTRICT_LIST, REGION_RULES, SEED_REGIONS
 
 
@@ -129,13 +134,16 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 "created_at": p.created_at.isoformat() if p.created_at else None,
             }
 
-        # 단지별 최신가 & 구별 경량 거래 배열
-        complex_latest: dict[int, tuple[int, str]] = {}
+        # 단지별 최신가, 전고점, 직전 3개월 대비 할인율(B-2) & 구별 경량 거래 배열
+        complex_latest: dict[int, tuple[int, str, int | None]] = {}
+        complex_peak: dict[int, tuple[int, str]] = {}
         complex_tx_count: dict[int, int] = defaultdict(int)
+        unit_valid_txs: dict[tuple[int, int | None], list[tuple[str, int, int]]] = defaultdict(list)
         tx_by_lawd: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
         complex_lawd = {c.id: (c.dong_code or "")[:5] for c in complexes}
         canceled_count = 0
         direct_deal_count = 0
+        valid_tx_dicts: list[dict] = []
 
         for tid, cid, utid, price, floor, deal_date, area, deal_type, is_canceled in all_txs:
             is_canc = 1 if is_canceled else 0
@@ -148,7 +156,23 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                     direct_deal_count += 1
                 complex_tx_count[cid] += 1
                 if cid not in complex_latest:
-                    complex_latest[cid] = (price, deal_date)
+                    complex_latest[cid] = (price, deal_date, utid)
+                cur_peak = complex_peak.get(cid)
+                if price and (cur_peak is None or price > cur_peak[0]):
+                    complex_peak[cid] = (price, deal_date)
+                if dt_code != 1 and deal_date and price:
+                    unit_valid_txs[(cid, utid)].append((deal_date, price, tid))
+                    valid_tx_dicts.append({
+                        "id": tid,
+                        "complex_id": cid,
+                        "unit_type_id": utid,
+                        "deal_date": deal_date,
+                        "price": price,
+                        "floor": floor,
+                        "area": round(area, 2) if area is not None else None,
+                        "deal_type": deal_type,
+                        "is_canceled": 0,
+                    })
             lawd = complex_lawd.get(cid, "other")
             # 압축 튜플: [id, unit_type_id, deal_date, price, floor, area, deal_type_code, is_canceled]
             tx_by_lawd[lawd][str(cid)].append([
@@ -162,11 +186,44 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 is_canc,
             ])
 
+        from statistics import median as _median
+
         complexes_index = []
+        complex_lookup_dict: dict[int, dict] = {}
         for c in complexes:
-            latest_price, latest_date = complex_latest.get(c.id, (None, None))
+            latest_info = complex_latest.get(c.id)
+            latest_price = latest_info[0] if latest_info else None
+            latest_date = latest_info[1] if latest_info else None
+            latest_utid = latest_info[2] if latest_info else None
+            peak_info = complex_peak.get(c.id)
+            peak_price = peak_info[0] if peak_info else None
+            peak_date = peak_info[1] if peak_info else None
+            recovery_pct = round(latest_price / peak_price * 100, 1) if (latest_price and peak_price) else None
+            drawdown_from_peak = round((latest_price - peak_price) / peak_price * 100, 1) if (latest_price and peak_price) else None
+
+            # 최신 거래 기준 직전 90일 중위가 대비 할인율 (B-2)
+            discount_pct = None
+            discount_ref_price = None
+            discount_sample_count = 0
+            discount_badge = None
+            if latest_price and latest_date:
+                u_txs = unit_valid_txs.get((c.id, latest_utid), [])
+                if len(u_txs) > BARGAIN_MIN_SAMPLES:
+                    try:
+                        cut90 = (date.fromisoformat(latest_date[:10]) - timedelta(days=90)).isoformat()
+                        # 첫 번째(최신) 거래 자신은 제외하고 직전 90일 표본 수집
+                        ref_ps = [p for (dd, p, _) in u_txs[1:] if cut90 <= dd <= latest_date]
+                        discount_sample_count = len(ref_ps)
+                        if discount_sample_count >= BARGAIN_MIN_SAMPLES:
+                            discount_ref_price = int(round(_median(ref_ps)))
+                            if discount_ref_price > 0:
+                                discount_pct = round((discount_ref_price - latest_price) / discount_ref_price * 100, 1)
+                                discount_badge = classify_discount_badge(discount_pct)
+                    except ValueError:
+                        pass
+
             uts = sorted(ut_by_complex.get(c.id, []), key=lambda x: x["exclusive_area"] or 0)
-            complexes_index.append({
+            entry = {
                 "id": c.id,
                 "name": c.name,
                 "dong_code": c.dong_code,
@@ -176,10 +233,32 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 "builder": c.builder,
                 "recent_price": latest_price,
                 "recent_date": latest_date,
+                "peak_price": peak_price,
+                "peak_date": peak_date,
+                "recovery_pct": recovery_pct,
+                "drawdown_from_peak": drawdown_from_peak,
+                "discount_pct": discount_pct,
+                "discount_ref_price": discount_ref_price,
+                "discount_sample_count": discount_sample_count,
+                "discount_badge": discount_badge,
                 "tx_count": complex_tx_count.get(c.id, 0),
                 "unit_type_count": len(uts),
                 "unit_types": uts,
-            })
+            }
+            complexes_index.append(entry)
+            complex_lookup_dict[c.id] = entry
+
+        # 최근 30일 급매 TOP (전체 30건 + 구별 10건)
+        bargains_all = compute_recent_bargains(
+            valid_tx_dicts, complex_lookup_dict, ut_map, days=30, min_discount=2.0, limit=30
+        )
+        bargains_by_district = {
+            lawd_cd: compute_recent_bargains(
+                valid_tx_dicts, complex_lookup_dict, ut_map,
+                days=30, min_discount=2.0, limit=10, lawd_cd=lawd_cd,
+            )
+            for lawd_cd, _ in DISTRICT_LIST
+        }
 
         # 기본 샘플 관심 단지 추천용 (예측이 존재하는 단지·평형을 우선 선택, 다양한 구에서 3개)
         sample_watchlist = []
@@ -393,7 +472,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
 
         # 신선도 메타 (실제 최신 거래일·뉴스일·지연 일수)
         latest_deal_date = max(
-            (d for _, d in complex_latest.values() if d),
+            (v[1] for v in complex_latest.values() if v and v[1]),
             default=None,
         )
         latest_news_date = (
@@ -440,6 +519,11 @@ def export_static(db_path: Path, out_dir: Path) -> None:
         total_bytes += _write_json(out_dir / "news.json", {
             "items": news_list,
             "region_summary": region_summary,
+        })
+        total_bytes += _write_json(out_dir / "bargains.json", {
+            "latest_deal_date": latest_deal_date,
+            "items": bargains_all,
+            "by_district": bargains_by_district,
         })
 
         for lawd, c_txs in tx_by_lawd.items():

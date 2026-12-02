@@ -18,6 +18,7 @@ import {
 import { api } from '../api/client'
 import { useProfile } from '../context/ProfileContext'
 import WatchlistModal from '../components/WatchlistModal'
+import { attachTxDiscounts, computeFloorStats, getSameFloorRecent } from '../utils/marketAnalytics'
 
 const SENTIMENT_STYLE = {
   호재: { border: 'border-l-green-500', badge: 'bg-green-900/40 border-green-700 text-green-400' },
@@ -103,6 +104,8 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
   const [includeDirect, setIncludeDirect] = useState(false)
   const [prices, setPrices] = useState([])
   const [summary, setSummary] = useState(null)
+  const [floorStats, setFloorStats] = useState(null)
+  const [selectedFloor, setSelectedFloor] = useState('')
   const [page, setPage] = useState(1)
   const [showWatchlistModal, setShowWatchlistModal] = useState(false)
   const [watchlistSaved, setWatchlistSaved] = useState(false)
@@ -129,8 +132,16 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
     setLoadingPrices(true)
     setPage(1)
     const opts = { period, unitTypeId: selectedUnitTypeId, includeDirect }
-    Promise.all([api.getPrices(complexId, opts), api.getPriceSummary(complexId, opts)])
-      .then(([p, s]) => { setPrices(p); setSummary(s) })
+    Promise.all([
+      api.getPrices(complexId, opts),
+      api.getPriceSummary(complexId, opts),
+      api.getFloorStats(complexId, { unitTypeId: selectedUnitTypeId, period, includeDirect }).catch(() => null),
+    ])
+      .then(([p, s, fs]) => {
+        setPrices(p)
+        setSummary(s)
+        setFloorStats(fs || computeFloorStats(p))
+      })
       .catch(e => setError(e.message))
       .finally(() => setLoadingPrices(false))
   }, [complexId, complex, selectedUnitTypeId, period, includeDirect])
@@ -195,9 +206,23 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
     return { maxPrice: Math.max(...ps), minPrice: Math.min(...ps) }
   }, [prices])
 
-  const sortedDesc = useMemo(() => [...prices].reverse(), [prices])
+  const pricesWithDiscount = useMemo(() => attachTxDiscounts(prices), [prices])
+  const sortedDesc = useMemo(() => [...pricesWithDiscount].reverse(), [pricesWithDiscount])
   const totalPages = Math.ceil(sortedDesc.length / PAGE_SIZE)
   const pageItems = sortedDesc.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
+  const uniqueFloors = useMemo(() => {
+    const s = new Set()
+    for (const p of prices) {
+      if (p.floor != null) s.add(Number(p.floor))
+    }
+    return [...s].sort((a, b) => a - b)
+  }, [prices])
+
+  const sameFloorRecent = useMemo(() => {
+    if (!selectedFloor) return []
+    return getSameFloorRecent(prices, Number(selectedFloor), 0)
+  }, [prices, selectedFloor])
 
   // 예측 포함 차트 데이터
   const chartWithPred = useMemo(() => {
@@ -411,10 +436,10 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <SummaryCard label="최근 실거래가" value={formatPrice(summary.recent_price)} sub={summary.last_deal_date ?? ''} />
           <SummaryCard
-            label="전고점 대비"
+            label="기간 최고 대비"
             value={summary.from_peak != null ? `${summary.from_peak > 0 ? '+' : ''}${summary.from_peak}%` : '-'}
             valueColor={summary.from_peak == null ? 'text-gray-400' : summary.from_peak < 0 ? 'text-red-400' : summary.from_peak > 0 ? 'text-green-400' : 'text-gray-400'}
-            sub={`전고점 ${formatPrice(summary.max_price)}`}
+            sub={`수집기간 최고 ${formatPrice(summary.max_price)}`}
           />
           <SummaryCard label="기간 평균가" value={formatPrice(summary.avg_price)} sub={`최저 ${formatPrice(summary.min_price)}`} />
           <SummaryCard label="거래 건수" value={summary.deal_count > 0 ? `${summary.deal_count}건` : '-'} sub={PERIODS.find(p => p.key === period)?.label + ' 내'} />
@@ -472,6 +497,104 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
         )}
       </div>
 
+      {/* 층수 구간별 시세 (B-3) */}
+      {floorStats && floorStats.total_count > 0 && (
+        <div className="card space-y-4">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h2 className="text-sm font-semibold text-gray-300">층수 구간별 시세</h2>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                선택 기간·평형 거래 {floorStats.total_count}건 기준 · 저/중/고층 및 상위 20% 로얄층
+              </p>
+            </div>
+            {floorStats.floor_premium_pct != null && (
+              <span className={`px-2 py-0.5 text-xs rounded border font-medium ${
+                floorStats.floor_premium_pct >= 0
+                  ? 'bg-orange-900/30 border-orange-700 text-orange-300'
+                  : 'bg-blue-900/30 border-blue-700 text-blue-300'
+              }`}>
+                고층 프리미엄 {floorStats.floor_premium_pct >= 0 ? '+' : ''}{floorStats.floor_premium_pct}%
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+            {floorStats.tiers.map(t => {
+              const maxMed = Math.max(...floorStats.tiers.map(x => x.median_price || 0), 1)
+              const barPct = t.median_price ? Math.round((t.median_price / maxMed) * 100) : 0
+              return (
+                <div key={t.key} className="rounded-xl p-3 bg-gray-800/60 border border-gray-700/70 space-y-1.5">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-medium text-gray-300 truncate">{t.label}</span>
+                    <span className="text-[10px] text-gray-500 flex-shrink-0">{t.count}건</span>
+                  </div>
+                  {t.insufficient ? (
+                    <p className="text-xs text-gray-500 py-2">표본 부족 ({t.count}건)</p>
+                  ) : (
+                    <>
+                      <p className="text-base font-bold text-blue-400">{formatPrice(t.median_price)}</p>
+                      <div className="h-1.5 bg-gray-900 rounded-full overflow-hidden">
+                        <div className="h-full bg-blue-500 rounded-full" style={{ width: `${barPct}%` }} />
+                      </div>
+                      <p className="text-[10px] text-gray-500">
+                        평균 {formatPrice(t.avg_price)} · 최저 {formatPrice(t.min_price)}
+                      </p>
+                    </>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
+          {/* 같은 층 최근 5건 */}
+          {uniqueFloors.length > 0 && (
+            <div className="pt-3 border-t border-gray-800 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs font-medium text-gray-400">같은 층 최근 거래 5건 조회</span>
+                <select
+                  value={selectedFloor}
+                  onChange={e => setSelectedFloor(e.target.value)}
+                  className="px-2.5 py-1 bg-gray-800 border border-gray-700 rounded-lg text-xs text-gray-200 focus:outline-none focus:border-blue-500"
+                >
+                  <option value="">층 선택...</option>
+                  {uniqueFloors.map(fl => (
+                    <option key={fl} value={fl}>{fl}층</option>
+                  ))}
+                </select>
+              </div>
+              {selectedFloor && (
+                sameFloorRecent.length === 0 ? (
+                  <p className="text-xs text-gray-500">선택한 {selectedFloor}층 거래가 없습니다.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="text-gray-500 border-b border-gray-800">
+                          <th className="text-left pb-1.5">거래일</th>
+                          <th className="text-right pb-1.5">층</th>
+                          <th className="text-right pb-1.5">면적</th>
+                          <th className="text-right pb-1.5">거래금액</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-800/50">
+                        {sameFloorRecent.map((tx, i) => (
+                          <tr key={i}>
+                            <td className="py-1.5 text-gray-400">{tx.deal_date}</td>
+                            <td className="py-1.5 text-right text-gray-300">{tx.floor}층</td>
+                            <td className="py-1.5 text-right text-gray-400">{tx.area != null ? `${tx.area.toFixed(1)}㎡` : '-'}</td>
+                            <td className="py-1.5 text-right font-semibold text-blue-400">{formatPrice(tx.price)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 예측 섹션 */}
       {selectedUnitTypeId && (
         <PredictionSection prediction={prediction} predRunning={predRunning} onRun={handleRunPrediction} currentPrice={summary?.recent_price} />
@@ -504,6 +627,7 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
                   <th className="text-right pb-2 font-medium">층</th>
                   <th className="text-right pb-2 font-medium">전용면적</th>
                   <th className="text-right pb-2 font-medium">거래금액</th>
+                  <th className="text-right pb-2 font-medium">직전3M 대비</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-800/50">
@@ -520,6 +644,20 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
                     <td className="py-2 text-right text-gray-400">{tx.floor != null ? `${tx.floor}층` : '-'}</td>
                     <td className="py-2 text-right text-gray-400">{tx.area != null ? `${tx.area.toFixed(1)}㎡` : '-'}</td>
                     <td className="py-2 text-right font-semibold text-blue-400">{formatPrice(tx.price)}</td>
+                    <td className="py-2 text-right text-xs">
+                      {tx.discount_pct != null ? (
+                        <span className={
+                          tx.discount_pct >= 5 ? 'text-red-400 font-semibold' :
+                          tx.discount_pct >= 2 ? 'text-emerald-400' :
+                          tx.discount_pct <= -5 ? 'text-purple-400 font-semibold' : 'text-gray-500'
+                        }>
+                          {tx.discount_pct >= 5 ? '🔥 ' : ''}
+                          {tx.discount_pct > 0 ? `-${tx.discount_pct}%` : `+${Math.abs(tx.discount_pct)}%`}
+                        </span>
+                      ) : (
+                        <span className="text-gray-600">-</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

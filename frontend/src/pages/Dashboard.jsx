@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { api, IS_STATIC_MODE } from '../api/client'
 import { useProfile } from '../context/ProfileContext'
 import ComplexDetailModal from '../components/ComplexDetailModal'
-import { formatPrice, getProfileMaxBudget, getRegionRule, NEWS_HIGHLIGHT_MIN_IMPACT } from '../constants/regionRules'
+import { formatPrice, getProfileMaxBudget, getRegionRule, NEWS_HIGHLIGHT_MIN_IMPACT, REGION_RULE_LIST } from '../constants/regionRules'
 
 // ─── 원형 점수 게이지 ──────────────────────────────────────────────────────────
 function ScoreGauge({ score, size = 68 }) {
@@ -386,6 +386,8 @@ export default function Dashboard() {
 
   const [topItems, setTopItems] = useState([])
   const [watchlist, setWatchlist] = useState([])
+  const [bargains, setBargains] = useState([])
+  const [bargainDistrict, setBargainDistrict] = useState('')
   const [news, setNews] = useState([])
   const [alerts, setAlerts] = useState([])
   const [collectStatus, setCollectStatus] = useState(null)
@@ -428,6 +430,12 @@ export default function Dashboard() {
       .catch(console.error)
       .finally(() => setLoading(false))
   }, [profileParams])
+
+  useEffect(() => {
+    api.getBargains({ lawd_cd: bargainDistrict, limit: 5 })
+      .then(setBargains)
+      .catch(() => setBargains([]))
+  }, [bargainDistrict])
 
   const hasProfile = profile.annual_income > 0
   const maxBudget = useMemo(() => getProfileMaxBudget(profile), [profile])
@@ -597,6 +605,92 @@ export default function Dashboard() {
                   onSelect={setSelectedComplexId}
                 />
               ))}
+            </div>
+          )}
+        </section>
+
+        {/* 섹션 1.5: 오늘의 급매 TOP 5 (B-2) */}
+        <section>
+          <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+            <div>
+              <h2 className="text-sm font-semibold text-gray-200">🔥 최근 30일 급매 TOP 5</h2>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                동일 단지·평형 직전 3개월 중위가 대비 할인율 상위 (표본 3건 이상)
+              </p>
+            </div>
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full">
+              <button
+                type="button"
+                onClick={() => setBargainDistrict('')}
+                className={`px-2 py-1 text-[11px] rounded-md border flex-shrink-0 transition-colors ${
+                  bargainDistrict === ''
+                    ? 'bg-red-900/30 border-red-700 text-red-300 font-medium'
+                    : 'bg-gray-900 border-gray-800 text-gray-400 hover:text-gray-200'
+                }`}
+              >
+                전체
+              </button>
+              {REGION_RULE_LIST.map(r => (
+                <button
+                  key={r.code}
+                  type="button"
+                  onClick={() => setBargainDistrict(r.code)}
+                  className={`px-2 py-1 text-[11px] rounded-md border flex-shrink-0 transition-colors ${
+                    bargainDistrict === r.code
+                      ? 'bg-red-900/30 border-red-700 text-red-300 font-medium'
+                      : 'bg-gray-900 border-gray-800 text-gray-400 hover:text-gray-200'
+                  }`}
+                >
+                  {r.shortName}
+                </button>
+              ))}
+            </div>
+          </div>
+          {bargains.length === 0 ? (
+            <div className="card text-center py-5 text-xs text-gray-500">
+              최근 30일 조건 충족 급매(직전 3개월 중위가 대비 2% 이상 할인 · 표본 3건+)가 없습니다.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {bargains.map((b, idx) => {
+                const rule = getRegionRule(b.dong_code)
+                const isHot = b.discount_pct >= 5
+                return (
+                  <button
+                    type="button"
+                    key={`${b.complex_id}-${b.tx_id || idx}`}
+                    onClick={() => setSelectedComplexId(b.complex_id)}
+                    className="card text-left hover:border-red-700/70 active:bg-gray-800/70 transition-colors space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-800 text-gray-400">
+                            {rule.shortName}
+                          </span>
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold ${
+                            isHot
+                              ? 'bg-red-900/40 border-red-700 text-red-300'
+                              : 'bg-emerald-900/30 border-emerald-700 text-emerald-300'
+                          }`}>
+                            {isHot ? '🔥 급매' : '저렴'} -{b.discount_pct}%
+                          </span>
+                        </div>
+                        <p className="text-sm font-semibold text-gray-100 line-clamp-1 mt-1">{b.complex_name}</p>
+                        <p className="text-[11px] text-gray-500">
+                          {b.unit_type_label ? `${b.unit_type_label}㎡` : ''}
+                          {b.floor != null ? ` · ${b.floor}층` : ''} · {b.deal_date}
+                        </p>
+                      </div>
+                      <div className="text-right flex-shrink-0">
+                        <p className="text-sm font-bold text-blue-400">{formatPrice(b.price)}</p>
+                        <p className="text-[10px] text-gray-500">기준 {formatPrice(b.ref_price)}</p>
+                        <p className="text-[10px] text-gray-600">표본 {b.sample_count}건</p>
+                      </div>
+                    </div>
+                  </button>
+                )
+              })}
             </div>
           )}
         </section>

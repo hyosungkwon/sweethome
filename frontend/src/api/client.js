@@ -51,6 +51,19 @@ const httpApi = {
     return request(`/prices/${complexId}/summary${qs ? `?${qs}` : ''}`)
   },
   getCollectStatus: () => request('/collect/status'),
+  getBargains: ({ lawd_cd = '', limit = 10 } = {}) => {
+    const p = new URLSearchParams()
+    if (lawd_cd) p.set('lawd_cd', lawd_cd)
+    if (limit) p.set('limit', limit)
+    return request(`/market/bargains?${p}`)
+  },
+  getFloorStats: (complexId, { unitTypeId, period = '3y', includeDirect = false } = {}) => {
+    const p = new URLSearchParams()
+    if (unitTypeId != null) p.set('unit_type_id', unitTypeId)
+    if (period) p.set('period', period)
+    if (includeDirect) p.set('include_direct', 'true')
+    return request(`/prices/${complexId}/floors?${p}`)
+  },
 
   // Watchlist
   getWatchlist: () => request('/watchlist'),

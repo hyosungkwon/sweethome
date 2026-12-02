@@ -10,6 +10,7 @@ import {
   PRED_CONF_MID_MONTHS,
   simulateLoan,
 } from '../constants/regionRules'
+import { computeFloorStats } from '../utils/marketAnalytics'
 
 const PYEONG = 3.3058
 const WL_STORAGE_KEY = 'sweethome_static_watchlist_v1'
@@ -416,7 +417,14 @@ export const staticApi = {
     return filterTxs(txs, { unitTypeId, period, includeDirect, refDate })
       .slice()
       .reverse()
-      .map(t => ({ deal_date: t.deal_date, price: t.price, floor: t.floor, area: t.area, deal_type: t.deal_type }))
+      .map(t => ({
+        deal_date: t.deal_date,
+        price: t.price,
+        floor: t.floor,
+        area: t.area,
+        deal_type: t.deal_type,
+        unit_type_id: t.unit_type_id,
+      }))
   },
   async getPriceSummary(complexId, { unitTypeId, period, includeDirect = false } = {}) {
     const [allWithCanceled, meta] = await Promise.all([
@@ -481,6 +489,26 @@ export const staticApi = {
       data_stale_days: staleDays,
       molit_enabled: meta.molit_enabled ?? null,
     }
+  },
+  async getBargains({ lawd_cd = '', limit = 10 } = {}) {
+    try {
+      const data = await fetchJson('bargains.json')
+      const list = lawd_cd
+        ? (data.by_district?.[lawd_cd.slice(0, 5)] || [])
+        : (data.items || [])
+      return list.slice(0, limit)
+    } catch {
+      return []
+    }
+  },
+  async getFloorStats(complexId, { unitTypeId, period = '3y', includeDirect = false } = {}) {
+    const [txs, meta] = await Promise.all([
+      getTxForComplex(complexId),
+      fetchJson('meta.json').catch(() => ({})),
+    ])
+    const refDate = meta.data_latest_deal_date || txs[0]?.deal_date
+    const scoped = filterTxs(txs, { unitTypeId, period, includeDirect, refDate })
+    return computeFloorStats(scoped)
   },
 
   // Watchlist (localStorage)

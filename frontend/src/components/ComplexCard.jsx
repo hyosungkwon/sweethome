@@ -8,6 +8,12 @@ const AFFORD_BADGE = {
   no:    { label: '예산초과', cls: 'bg-gray-800 border-gray-700 text-gray-500' },
 }
 
+const DISCOUNT_BADGE = {
+  급매:   { label: '🔥 급매', cls: 'bg-red-900/40 border-red-700 text-red-300' },
+  저렴:   { label: '저렴',    cls: 'bg-emerald-900/30 border-emerald-700 text-emerald-300' },
+  신고가: { label: '신고가',  cls: 'bg-purple-900/30 border-purple-700 text-purple-300' },
+}
+
 export default function ComplexCard({ complex, onSelect, showRegion = false }) {
   const navigate = useNavigate()
   const { profile } = useProfile()
@@ -51,12 +57,28 @@ export default function ComplexCard({ complex, onSelect, showRegion = false }) {
         )}
       </div>
 
-      <div className="flex items-baseline justify-between gap-2 mb-2">
+      <div className="flex items-baseline justify-between gap-2 mb-1.5">
         <span className="text-xs text-gray-500">최근 실거래가</span>
-        <span className="text-base font-bold text-blue-400">
-          {formatPrice(complex.recent_price)}
-        </span>
+        <div className="flex items-center gap-1.5">
+          {complex.discount_badge && DISCOUNT_BADGE[complex.discount_badge] && (
+            <span className={`px-1.5 py-0.5 text-[10px] rounded border font-semibold ${DISCOUNT_BADGE[complex.discount_badge].cls}`}>
+              {DISCOUNT_BADGE[complex.discount_badge].label}
+            </span>
+          )}
+          <span className="text-base font-bold text-blue-400">
+            {formatPrice(complex.recent_price)}
+          </span>
+        </div>
       </div>
+      {complex.discount_pct != null && complex.discount_ref_price > 0 && (
+        <p className="text-[11px] text-gray-400 text-right mb-2">
+          직전 3개월 중위 {formatPrice(complex.discount_ref_price)} 대비{' '}
+          <span className={complex.discount_pct >= 2 ? 'text-red-400 font-semibold' : complex.discount_pct <= -5 ? 'text-purple-400 font-semibold' : 'text-gray-300'}>
+            {complex.discount_pct > 0 ? `-${complex.discount_pct}%` : `+${Math.abs(complex.discount_pct)}%`}
+          </span>
+          <span className="text-gray-600 ml-1">({complex.discount_sample_count}건)</span>
+        </p>
+      )}
 
       <div className="flex items-center justify-between text-xs text-gray-500 pt-2 border-t border-gray-800/70 gap-2">
         <span>{complex.recent_date || '거래일 없음'}</span>
