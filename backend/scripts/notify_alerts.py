@@ -28,14 +28,23 @@ DEFAULT_ALERTS_PATH = REPO_ROOT / "frontend" / "public" / "data" / "alerts.json"
 DEFAULT_STATE_PATH = REPO_ROOT / "state" / "alert_sent.json"
 DEFAULT_LIVE_URL = "https://hyosungkwon.github.io/sweethome"
 
-SUPPORTED_TYPES = {"BELOW_TARGET", "DISCOUNT_5", "NEW_LOW_52W"}
+SUPPORTED_TYPES = {
+    "BELOW_TARGET", "DISCOUNT_5", "NEW_LOW_52W",
+    "LISTING_BARGAIN", "LISTING_PRICE_CUT",  # 작업 5: 등록 매물(호가)
+}
+LISTING_TYPES = {"LISTING_BARGAIN", "LISTING_PRICE_CUT"}
+MAX_LISTING_ITEMS = 5  # 매물 알림은 한 통에 최대 5건, 나머지는 요약 1줄 + 라이브 링크
 RETENTION_DAYS = 7
+SEED_WINDOW_HOURS = 24  # 상태 파일이 없을 때 alerts.json sent_at 기준 재발송 차단 창
+SEED_MIN_AGE_MINUTES = 30  # 이보다 최근에 만들어진 항목은 시드하지 않는다(방금 생성된 미발송 알림 보호)
 TELEGRAM_API = "https://api.telegram.org"
 
 TYPE_LABEL = {
     "BELOW_TARGET": "🎯 목표가 도달",
     "DISCOUNT_5": "🔥 급매(3M 대비 -5%+)",
     "NEW_LOW_52W": "📉 52주 신저가",
+    "LISTING_BARGAIN": "🏠 매물 급매",
+    "LISTING_PRICE_CUT": "✂️ 호가 인하",
 }
 
 
@@ -58,8 +67,23 @@ def format_target_eok(manwon: int | None) -> str:
 
 
 def make_dedup_key(item: dict) -> str:
-    """동일 거래(tx_id)와 알림 유형 조합에 대한 고유 중복 방지 키 생성."""
+    """알림 유형별 고유 중복 방지 키.
+
+    - 실거래 알림: 기존처럼 (alert_type, tx_id)
+    - **매물 알림(작업 5)**: listing_id 기준. 실거래 tx_id 기준으로 쓰면 매물 알림이 전부
+      같은 키로 뭉개지므로 반드시 분기한다. listing_id가 없으면
+      (단지·동·층·호가) 조합을 쓴다 — 가격이 바뀌면 새 알림(의도된 동작).
+    """
     alert_type = str(item.get("alert_type") or "")
+    if alert_type in LISTING_TYPES or item.get("listing_id"):
+        listing_id = item.get("listing_id")
+        if listing_id:
+            return f"{alert_type}:listing:{listing_id}"
+        cid = item.get("complex_id") or 0
+        dong = item.get("dong") or ""
+        floor = item.get("floor") if item.get("floor") is not None else ""
+        price = item.get("price") or 0
+        return f"{alert_type}:listing:{cid}:{dong}:{floor}:{price}"
     tx_id = item.get("tx_id")
     if tx_id is not None:
         return f"{alert_type}:tx:{tx_id}"
@@ -67,6 +91,46 @@ def make_dedup_key(item: dict) -> str:
     deal_date = item.get("deal_date") or ""
     price = item.get("price") or 0
     return f"{alert_type}:fallback:{cid}:{deal_date}:{price}"
+
+
+def _parse_ts(raw) -> datetime | None:
+    """'2026-12-04 07:05' / ISO 문자열 → aware datetime(오프셋 없으면 UTC로 간주)."""
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def seed_sent_from_alerts(items: list[dict], now: datetime | None = None,
+                          hours: int = SEED_WINDOW_HOURS) -> dict[str, str]:
+    """상태 파일(캐시)이 사라졌을 때 재발송을 막는 시드 (작업 1-5 / 4-2).
+
+    alerts.json 항목의 ``sent_at`` 이 최근 ``hours`` 시간 이내면 이미 발송된 것으로 본다.
+    한 번도 보내지 않은 상태에서 파일을 지우고 다시 돌리는 경우에도 중복 발송이 없도록 한다.
+    다만 ``sent_at`` 은 ``export_static`` 이 알림을 만들 때 찍는 값이라, **방금 만든 알림**(예: 07:00
+    익스포트 직후 첫 발송)까지 시드하면 그날 알림이 영영 나가지 않는다. 그래서 ``SEED_MIN_AGE_MINUTES``
+    보다 최근 항목은 시드하지 않고 정상 발송한다.
+    (시각 문자열에 오프셋이 없으면 UTC로 해석 — 최대 9시간 오차는 24시간 창에서 허용)
+    """
+    ref = now or datetime.now(timezone.utc)
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=timezone.utc)
+    cutoff = ref - timedelta(hours=hours)
+    fresh_cutoff = ref - timedelta(minutes=SEED_MIN_AGE_MINUTES)
+    seeds: dict[str, str] = {}
+    for it in items:
+        if it.get("alert_type") not in SUPPORTED_TYPES:
+            continue
+        dt = _parse_ts(it.get("sent_at"))
+        if dt is None or dt < cutoff or dt > fresh_cutoff:
+            continue
+        seeds[make_dedup_key(it)] = dt.isoformat()
+    return seeds
 
 
 def load_sent_state(state_path: Path, now: datetime | None = None) -> dict[str, str]:
@@ -167,15 +231,85 @@ def format_alert_line(item: dict, live_url: str = DEFAULT_LIVE_URL) -> str:
     )
 
 
+def format_listing_line(item: dict, live_url: str = DEFAULT_LIVE_URL) -> str:
+    """매물(호가) 알림 1건 포맷팅 (작업 5).
+
+    예:
+      • 🔥급매 🆕신규 기흥역더퍼스트푸르지오 84㎡ 102동 8층
+        9.70억 (전일 10.20억, -5,000만 · -4.9%)
+        실거래 3개월 중위 대비 +4.3% · <a>상세 보기</a>
+    """
+    name = html.escape(str(item.get("complex_name") or "단지"))
+    unit_raw = str(item.get("unit_type_label") or "").strip()
+    unit_str = f" {html.escape(unit_raw)}㎡" if unit_raw else ""
+    where = []
+    if item.get("dong"):
+        where.append(f"{html.escape(str(item['dong']))}동")
+    if item.get("floor") is not None:
+        where.append(f"{item['floor']}층")
+    where_str = f" {' '.join(where)}" if where else ""
+
+    badges = []
+    if item.get("is_bargain"):
+        badges.append("🔥급매")
+    if item.get("status") == "삭제":
+        badges.append("제외")
+    elif item.get("status"):
+        badges.append(str(item["status"]))
+    badge_str = f"{' '.join(badges)} " if badges else ""
+
+    detail = ""
+    prev = item.get("prev_price")
+    if prev:
+        pct = item.get("change_pct")
+        pct_str = f" · {pct:+.1f}%" if isinstance(pct, (int, float)) else ""
+        detail = f" (전일 {format_eok(prev)}, {format_signed_manwon(item.get('change_amount'))}{pct_str})"
+
+    reasons = []
+    opinion = item.get("opinion")
+    gap = item.get("gap_pct")
+    if opinion:
+        reasons.append(html.escape(str(opinion)))
+    elif isinstance(gap, (int, float)):
+        reasons.append(f"실거래 3개월 중위 대비 {gap:+.1f}%")
+    eta = item.get("target_price")
+    if eta and item.get("price") and item["price"] <= int(eta):
+        reasons.append(f"목표 {format_target_eok(eta)} 이하")
+
+    cid = item.get("complex_id")
+    link = f"{live_url.rstrip('/')}/#/complex/{cid}" if cid else f"{live_url.rstrip('/')}/#/alerts"
+    tail = " · ".join(r for r in reasons if r)
+    third = f"  {tail} · <a href=\"{link}\">상세 보기</a>" if tail else f"  <a href=\"{link}\">상세 보기</a>"
+    return (
+        f"• {badge_str}{name}{unit_str}{where_str}\n"
+        f"  <b>{format_eok(item.get('price'))}</b>{detail}\n"
+        f"{third}"
+    )
+
+
+def format_signed_manwon(diff) -> str:
+    """변동액 → '+1,000만' / '-5,000만'."""
+    if not isinstance(diff, (int, float)):
+        return "-"
+    return f"{int(round(diff)):+,}만"
+
+
 def build_consolidated_message(
     items: list[dict],
     generated_at: str | None = None,
     live_url: str = DEFAULT_LIVE_URL,
 ) -> str:
-    """신규 알림 항목을 1통의 텔레그램 HTML 요약 메시지로 통합한다."""
-    # 동일 단지·거래에 BELOW_TARGET + DISCOUNT_5 등이 동시에 걸리면 깔끔하게 거래별로 묶어 가독성 향상
+    """신규 알림 항목을 1통의 텔레그램 HTML 요약 메시지로 통합한다.
+
+    실거래 알림과 매물(호가) 알림을 나누고, 매물은 한 통에 최대 MAX_LISTING_ITEMS건까지만
+    본문에 넣는다(나마지는 요약 1줄 + 라이브 링크 — 노이즈 상한).
+    """
+    tx_items = [it for it in items if (it.get("alert_type") or "") not in LISTING_TYPES]
+    listing_items = [it for it in items if (it.get("alert_type") or "") in LISTING_TYPES]
+
+    # 동일 단지·거래에 BELOW_TARGET + DISCOUNT_5 등이 동시에 걸리면 거래별로 묶어 가독성 향상
     grouped: dict[tuple, dict] = {}
-    for it in items:
+    for it in tx_items:
         gkey = (it.get("complex_id"), it.get("tx_id") or f"{it.get('deal_date')}:{it.get('price')}")
         if gkey not in grouped:
             grouped[gkey] = {**it, "_types": [it.get("alert_type")]}
@@ -187,11 +321,10 @@ def build_consolidated_message(
                 grouped[gkey]["discount_pct"] = it["discount_pct"]
 
     header_time = f" ({generated_at})" if generated_at else ""
-    lines = [
-        f"🏠 <b>SweetHome 실거래 알림{html.escape(header_time)}</b>",
-        f"신규 포착 <b>{len(grouped)}건</b> (조건 {len(items)}개 충족)",
-        "",
-    ]
+    lines = [f"🏠 <b>SweetHome 실거래 알림{html.escape(header_time)}</b>"]
+    if tx_items:
+        lines.append(f"신규 포착 <b>{len(grouped)}건</b> (조건 {len(tx_items)}개 충족)")
+        lines.append("")
     for g in grouped.values():
         types = g["_types"]
         # 여러 조건 동시 충족 시 대표 포맷 + 모든 조건 표기
@@ -228,6 +361,36 @@ def build_consolidated_message(
             )
 
     alerts_url = f"{live_url.rstrip('/')}/#/alerts"
+
+    if listing_items:
+        # 같은 매물이 급매+인하 두 조건에 걸리면 1줄로 합친다.
+        by_listing: dict[str, dict] = {}
+        for it in listing_items:
+            key = str(it.get("listing_id") or f"{it.get('complex_id')}:{it.get('dong')}:{it.get('floor')}:{it.get('price')}")
+            cur = by_listing.get(key)
+            if cur is None:
+                by_listing[key] = {**it, "_types": [it.get("alert_type")]}
+            else:
+                cur["_types"].append(it.get("alert_type"))
+                if it.get("change_amount") is not None and cur.get("change_amount") is None:
+                    cur["change_amount"] = it["change_amount"]
+                cur["is_bargain"] = bool(cur.get("is_bargain") or it.get("is_bargain"))
+        ordered = sorted(
+            by_listing.values(),
+            key=lambda x: (0 if x.get("is_bargain") else 1, x.get("change_amount") or 0),
+        )
+        shown = ordered[:MAX_LISTING_ITEMS]
+        day = (generated_at or "")[:10]
+        lines.append("")
+        lines.append(f"🏠 <b>매물 신규·호가 변동{f' ({day})' if day else ''}</b>")
+        for g in shown:
+            lines.append(format_listing_line(g, live_url=live_url))
+        if len(ordered) > len(shown):
+            lines.append(
+                f"· 외 <b>{len(ordered) - len(shown)}건</b> — "
+                f"<a href=\"{live_url.rstrip('/')}/#/complex/{shown[0].get('complex_id') if shown else ''}\">라이브에서 보기</a>"
+            )
+
     lines.append("")
     lines.append(f"📋 <a href=\"{alerts_url}\">전체 알림 이력 확인</a>")
     return "\n".join(lines)
@@ -307,24 +470,32 @@ def run_notify(
     generated_at = data.get("generated_at")
 
     sent_map = load_sent_state(state_path, now=ref_now)
+    seeded = 0
+    if not sent_map:
+        # 상태 파일(캐시)이 없거나 만료 → 24시간 내 발송 표시된 항목은 발송 완료로 시드(작업 4-2)
+        seeds = seed_sent_from_alerts(items, now=ref_now)
+        if seeds:
+            sent_map.update(seeds)
+            seeded = len(seeds)
+            print(f"[Notify] 상태 파일 없음 — alerts.json sent_at 최근 {SEED_WINDOW_HOURS}시간 {seeded}건을 발송 완료로 시드(재발송 차단)")
     unsent = filter_unsent_alerts(items, sent_map)
 
     if not unsent:
-        # 7일 초과 만료 항목만 정리해 저장
-        if state_path.exists():
+        # 7일 초과 만료 항목만 정리해 저장 (시드가 생겼으면 상태 파일을 남긴다)
+        if state_path.exists() or sent_map:
             save_sent_state(state_path, sent_map, now=ref_now)
         print(f"[Notify] 신규 미발송 알림 0건 (전체 {len(items)}건 중 기존 발송 완료 또는 대상 외)")
-        return {"status": "no_new_alerts", "sent": 0, "total": len(items)}
+        return {"status": "no_new_alerts", "sent": 0, "total": len(items), "seeded": seeded}
 
     msg = build_consolidated_message(unsent, generated_at=generated_at, live_url=live_url)
 
     if dry_run:
         print(f"[Notify][DRY-RUN] 신규 {len(unsent)}건:\n{msg}")
-        return {"status": "dry_run", "sent": len(unsent), "message": msg}
+        return {"status": "dry_run", "sent": len(unsent), "message": msg, "seeded": seeded}
 
     if not token or not chat_id:
-        print(f"[Notify] 신규 알림 {len(unsent)}건 있으나 TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID 미설정 — 발송 건너뜀")
-        return {"status": "skipped_no_creds", "sent": 0, "pending": len(unsent)}
+        print(f"[Notify] 신규 알림 {len(unsent)}건 있으나 TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID 미설정 — 발송 생략(워크플로 성공 유지)")
+        return {"status": "skipped_no_creds", "sent": 0, "pending": len(unsent), "reason": "TELEGRAM_BOT_TOKEN 미설정 — 발송 생략"}
 
     ok, err = sender(msg, token, chat_id)
     if not ok:

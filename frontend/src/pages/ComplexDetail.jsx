@@ -20,6 +20,7 @@ import { useProfile } from '../context/ProfileContext'
 import WatchlistModal from '../components/WatchlistModal'
 import LivingCheckCard from '../components/LivingCheckCard'
 import { attachTxDiscounts, computeFloorStats, getSameFloorRecent } from '../utils/marketAnalytics'
+import { getComplexListings, LISTING_SOURCE_LABEL } from '../api/listings'
 
 const SENTIMENT_STYLE = {
   호재: { border: 'border-l-green-500', badge: 'bg-green-900/40 border-green-700 text-green-400' },
@@ -560,6 +561,9 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
         </div>
       )}
 
+      {/* 현재 등록 매물 · 호가 변동 (작업 5) — 실거래 요약 카드 바로 아래 */}
+      <ListingBoard complex={complex} />
+
       {/* 전세가율 · 갭(매매−전세) 3-스탯 카드 (B-1) */}
       {rentMetrics && (
         rentMetrics.jeonse_price != null ? (
@@ -912,6 +916,257 @@ function SummaryCard({ label, value, sub, valueColor = 'text-blue-400' }) {
       <p className="text-xs text-gray-500 mb-1">{label}</p>
       <p className={`text-lg font-bold ${valueColor}`}>{value}</p>
       {sub && <p className="text-xs text-gray-600 mt-0.5">{sub}</p>}
+    </div>
+  )
+}
+
+// ─── 현재 등록 매물 · 호가 변동 (작업 5) ─────────────────────────────────────
+const LISTING_STATUS_STYLE = {
+  신규: 'bg-blue-900/40 border-blue-700 text-blue-300',
+  하락: 'bg-emerald-900/40 border-emerald-700 text-emerald-300',
+  상승: 'bg-orange-900/40 border-orange-700 text-orange-300',
+  유지: 'bg-gray-800 border-gray-700 text-gray-400',
+  삭제: 'bg-gray-900 border-gray-800 text-gray-600',
+}
+
+function formatSigned(manwon) {
+  if (manwon == null) return '-'
+  return `${manwon > 0 ? '+' : ''}${manwon.toLocaleString()}만`
+}
+
+function medianOf(values) {
+  if (!values.length) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 0
+    ? Math.round((sorted[mid - 1] + sorted[mid]) / 2)
+    : sorted[mid]
+}
+
+function ListingBadges({ item }) {
+  return (
+    <span className="inline-flex items-center gap-1 flex-wrap">
+      {item.is_bargain && (
+        <span className="px-1.5 py-0.5 text-[10px] rounded border bg-red-900/40 border-red-700 text-red-300 font-semibold">
+          🔥 급매
+        </span>
+      )}
+      {item.status && (
+        <span
+          className={`px-1.5 py-0.5 text-[10px] rounded border ${
+            LISTING_STATUS_STYLE[item.status] || 'bg-gray-800 border-gray-700 text-gray-400'
+          }`}
+        >
+          {item.status === '삭제' ? '내림' : item.status}
+        </span>
+      )}
+    </span>
+  )
+}
+
+/** 현재 등록 매물(호가) · 실거래 대비 분석 의견 — 수집 실패면 '매물 정보 없음'만 띄운다(추정 금지). */
+function ListingBoard({ complex }) {
+  const [state, setState] = useState({ loading: true, available: false, block: null, reason: null })
+  const [bargainOnly, setBargainOnly] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    setState({ loading: true, available: false, block: null, reason: null })
+    getComplexListings(complex.id, complex.dong_code)
+      .then(res => {
+        if (alive) setState({ loading: false, ...res })
+      })
+      .catch(() => {
+        if (alive) setState({ loading: false, available: false, block: null, reason: null })
+      })
+    return () => { alive = false }
+  }, [complex.id, complex.dong_code])
+
+  if (state.loading) {
+    return (
+      <div className="card flex items-center gap-2 text-xs text-gray-500">
+        <Spinner size="sm" /> 등록 매물(호가) 불러오는 중...
+      </div>
+    )
+  }
+
+  const block = state.block
+  if (!state.available || !block) {
+    return (
+      <div className="card space-y-1">
+        <h2 className="text-sm font-semibold text-gray-300">현재 등록 매물 · 호가 변동</h2>
+        <p className="text-xs text-gray-500">매물 정보 없음 — 매일 07:00 수집(현재 수집 실패/미지원)</p>
+        {state.reason && <p className="text-[11px] text-gray-600">사유: {state.reason}</p>}
+      </div>
+    )
+  }
+
+  const all = block.listings || []
+  const active = all.filter(l => l.status !== '삭제')
+  const visible = bargainOnly ? all.filter(l => l.is_bargain) : all
+  const sorted = [...visible].sort(
+    (a, b) =>
+      (a.status === '삭제' ? 1 : 0) - (b.status === '삭제' ? 1 : 0) ||
+      (a.asking_price || 0) - (b.asking_price || 0)
+  )
+  const prices = active.map(l => l.asking_price).filter(v => v != null)
+  const askMin = prices.length ? Math.min(...prices) : null
+  const askMedian = medianOf(prices)
+  const txMedian = block.tx_median_3m ?? null
+  const txCount = block.tx_median_3m_count ?? 0
+  const askGap = askMin != null && txMedian ? Math.round(((askMin - txMedian) / txMedian) * 1000) / 10 : null
+  const sourceLabel = LISTING_SOURCE_LABEL[block.source] || '등록 매물'
+
+  return (
+    <div className="card space-y-4">
+      <div className="flex items-start justify-between gap-2 flex-wrap">
+        <div>
+          <h2 className="text-sm font-semibold text-gray-300">현재 등록 매물 · 호가 변동</h2>
+          <p className="text-[11px] text-gray-500 mt-0.5">
+            전용 {block.unit_area ?? 84}㎡ 매매 매물 · 중개사 등록 호가 기준
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setBargainOnly(v => !v)}
+          className={`px-2 py-1 text-[11px] rounded-lg border transition-colors ${
+            bargainOnly
+              ? 'bg-red-900/30 border-red-700 text-red-300'
+              : 'bg-gray-900 border-gray-800 text-gray-400 hover:text-gray-200'
+          }`}
+        >
+          🔥 급매만
+        </button>
+      </div>
+
+      {/* 4스탯 */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+        <div className="rounded-xl p-3 bg-gray-800/60 border border-gray-700/70">
+          <p className="text-[11px] text-gray-400">매물 수</p>
+          <p className="text-base font-bold text-gray-100">{active.length}건</p>
+          {block.as_of && <p className="text-[10px] text-gray-500 mt-0.5">{block.as_of} 기준</p>}
+        </div>
+        <div className="rounded-xl p-3 bg-gray-800/60 border border-gray-700/70">
+          <p className="text-[11px] text-gray-400">최저 호가</p>
+          <p className="text-base font-bold text-blue-400">{formatPrice(askMin)}</p>
+          <p className="text-[10px] text-gray-500 mt-0.5">중개사 등록 호가</p>
+        </div>
+        <div className="rounded-xl p-3 bg-gray-800/60 border border-gray-700/70">
+          <p className="text-[11px] text-gray-400">호가 중위</p>
+          <p className="text-base font-bold text-gray-100">{formatPrice(askMedian)}</p>
+          <p className="text-[10px] text-gray-500 mt-0.5">표본 {prices.length}건</p>
+        </div>
+        <div className="rounded-xl p-3 bg-gray-800/60 border border-gray-700/70">
+          <p className="text-[11px] text-gray-400">실거래 3개월 중위</p>
+          <p className="text-base font-bold text-emerald-400">
+            {txMedian != null ? formatPrice(txMedian) : '표본 부족'}
+          </p>
+          <p className="text-[10px] text-gray-500 mt-0.5">
+            {askGap != null ? `최저 호가 갭 ${askGap > 0 ? '+' : ''}${askGap}%` : `표본 ${txCount}건(3건 미만)`}
+          </p>
+        </div>
+      </div>
+
+      {/* 호가 vs 실거래 분석 의견 */}
+      <div className="rounded-xl px-3.5 py-3 bg-indigo-950/20 border border-indigo-800/50 space-y-1">
+        <p className="text-[11px] font-semibold text-indigo-300">호가 vs 실거래 분석 의견</p>
+        <p className="text-xs text-gray-200 leading-relaxed">{block.complex_opinion || '의견 없음'}</p>
+        <p className="text-[10px] text-gray-500">
+          중위 표본 {txCount}건 · 기준일 {block.as_of || '-'} · {sourceLabel}
+          {block.collected_at ? ` · 수집 ${block.collected_at}` : ''}
+        </p>
+      </div>
+
+      {all.length === 0 ? (
+        <p className="text-xs text-gray-600 py-4 text-center">조건에 맞는 등록 매물이 없습니다.</p>
+      ) : (
+        <>
+          {/* 데스크톱 표 */}
+          <div className="hidden sm:block overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-gray-500 border-b border-gray-800">
+                  <th className="text-left pb-2 font-medium">동</th>
+                  <th className="text-right pb-2 font-medium">층</th>
+                  <th className="text-right pb-2 font-medium">전용</th>
+                  <th className="text-right pb-2 font-medium">호가</th>
+                  <th className="text-right pb-2 font-medium">전일 대비</th>
+                  <th className="text-right pb-2 font-medium">실거래 중위 대비</th>
+                  <th className="text-right pb-2 font-medium">확인일</th>
+                  <th className="text-left pb-2 pl-2 font-medium">비고</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-800/50">
+                {sorted.map(item => (
+                  <tr
+                    key={item.listing_id}
+                    className={item.status === '삭제' ? 'text-gray-600' : 'hover:bg-gray-800/30 transition-colors'}
+                    title={item.summary_opinion || undefined}
+                  >
+                    <td className="py-2">{item.dong ? `${item.dong}동` : '-'}</td>
+                    <td className="py-2 text-right">
+                      {item.floor != null ? `${item.floor}층` : '-'}
+                      {item.total_floor ? <span className="text-gray-600">/{item.total_floor}</span> : null}
+                    </td>
+                    <td className="py-2 text-right text-gray-400">
+                      {item.area != null ? `${Number(item.area).toFixed(1)}㎡` : '-'}
+                    </td>
+                    <td className="py-2 text-right font-semibold text-blue-400">{formatPrice(item.asking_price)}</td>
+                    <td className="py-2 text-right">
+                      {item.change_amount != null ? (
+                        <span className={item.change_amount < 0 ? 'text-emerald-400' : item.change_amount > 0 ? 'text-orange-400' : 'text-gray-500'}>
+                          {formatSigned(item.change_amount)}
+                          {item.change_pct != null ? ` (${item.change_pct > 0 ? '+' : ''}${item.change_pct}%)` : ''}
+                        </span>
+                      ) : (
+                        <span className="text-gray-600">-</span>
+                      )}
+                    </td>
+                    <td className="py-2 text-right">
+                      {item.gap_pct != null ? (
+                        <span className={item.gap_pct <= 0 ? 'text-emerald-400 font-semibold' : 'text-gray-300'}>
+                          {item.gap_pct > 0 ? '+' : ''}{item.gap_pct}%
+                        </span>
+                      ) : (
+                        <span className="text-gray-600" title="실거래 3개월 표본 3건 미만">-</span>
+                      )}
+                    </td>
+                    <td className="py-2 text-right text-gray-500">{item.confirmed_date || '-'}</td>
+                    <td className="py-2 pl-2"><ListingBadges item={item} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* 모바일 카드형 */}
+          <ul className="sm:hidden divide-y divide-gray-800/60">
+            {sorted.map(item => (
+              <li key={item.listing_id} className="py-2.5 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`text-xs font-medium ${item.status === '삭제' ? 'text-gray-600' : 'text-gray-300'}`}>
+                    {item.dong ? `${item.dong}동 ` : ''}{item.floor != null ? `${item.floor}층` : '-'}
+                    <span className="text-gray-500"> · {item.area != null ? `${Number(item.area).toFixed(0)}㎡` : '-'}</span>
+                  </span>
+                  <ListingBadges item={item} />
+                </div>
+                <div className="flex items-end justify-between gap-2">
+                  <span className="text-sm font-bold text-blue-400">{formatPrice(item.asking_price)}</span>
+                  <span className="text-[11px] text-gray-500">
+                    {item.change_amount != null
+                      ? `${formatSigned(item.change_amount)}${item.change_pct != null ? ` (${item.change_pct > 0 ? '+' : ''}${item.change_pct}%)` : ''}`
+                      : '전일 정보 없음'}
+                    {item.gap_pct != null ? ` · 중위 대비 ${item.gap_pct > 0 ? '+' : ''}${item.gap_pct}%` : ''}
+                  </span>
+                </div>
+                {item.status === '삭제' && (
+                  <p className="text-[10px] text-gray-600">목록에서 내려감(계약 여부와 무관)</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   )
 }

@@ -13,7 +13,7 @@ from services.region_rules import SEED_REGIONS
 
 load_dotenv()
 
-app = FastAPI(title="SweetHome API", version="1.17.0")
+app = FastAPI(title="SweetHome API", version="1.18.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -264,4 +264,5 @@ def _seed_regions():
 
 @app.get("/")
 def root():
-    return {"status": "ok", "version": "1.13.1", "message": "SweetHome API v1.13.1 가동 중"}
+    # 버전 문자열은 app.version 한 곳에서만 관리한다(작업 4-1) — 버전을 올리면 안내 문구도 같이 바뀐다.
+    return {"status": "ok", "version": app.version, "message": f"SweetHome API v{app.version} 가동 중"}

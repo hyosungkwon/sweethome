@@ -5,6 +5,7 @@ import { useProfile } from '../context/ProfileContext'
 import ComplexDetailModal from '../components/ComplexDetailModal'
 import { formatPrice, getProfileMaxBudget, getRegionRule, NEWS_HIGHLIGHT_MIN_IMPACT, REGION_RULE_LIST } from '../constants/regionRules'
 import { SAVED_FILTER_KEY } from './Explorer'
+import { getListingsIndex } from '../api/listings'
 
 // ─── 원형 점수 게이지 ──────────────────────────────────────────────────────────
 function ScoreGauge({ score, size = 68 }) {
@@ -311,9 +312,12 @@ function TopRecommendCard({ item, rank, onSelect }) {
 }
 
 // ─── 관심 단지 미니 카드 ────────────────────────────────────────────────────────
-function WatchlistMiniCard({ item, onSelect }) {
+function WatchlistMiniCard({ item, onSelect, listing }) {
   const pct = item.achievement_rate != null ? Math.min(100, item.achievement_rate) : null
   const achieved = item.achievement_rate != null && item.achievement_rate >= 100
+  const hasListingNews = Boolean(
+    listing && ((listing.new_count || 0) > 0 || (listing.cut_count || 0) > 0 || (listing.bargain_count || 0) > 0)
+  )
 
   return (
     <div
@@ -329,6 +333,27 @@ function WatchlistMiniCard({ item, onSelect }) {
         </div>
         <p className="text-xs font-bold text-blue-400 flex-shrink-0">{formatPrice(item.current_price)}</p>
       </div>
+
+      {/* 매물(호가) 배지 — listings_index.json만 사용 (작업 5) */}
+      {hasListingNews && (
+        <div className="flex items-center gap-1 flex-wrap mb-2">
+          {(listing.new_count || 0) > 0 && (
+            <span className="px-1.5 py-0.5 text-[10px] rounded border bg-blue-900/40 border-blue-700 text-blue-300">
+              신규 {listing.new_count}
+            </span>
+          )}
+          {(listing.cut_count || 0) > 0 && (
+            <span className="px-1.5 py-0.5 text-[10px] rounded border bg-emerald-900/40 border-emerald-700 text-emerald-300">
+              인하 {listing.cut_count}
+            </span>
+          )}
+          {(listing.bargain_count || 0) > 0 && (
+            <span className="px-1.5 py-0.5 text-[10px] rounded border bg-red-900/40 border-red-700 text-red-300">
+              🔥 급매 {listing.bargain_count}
+            </span>
+          )}
+        </div>
+      )}
 
       {pct !== null ? (
         <div>
@@ -391,6 +416,7 @@ export default function Dashboard() {
   const [bargainDistrict, setBargainDistrict] = useState('')
   const [news, setNews] = useState([])
   const [alerts, setAlerts] = useState([])
+  const [listingIndex, setListingIndex] = useState({ available: false, complexes: {} })
   const [collectStatus, setCollectStatus] = useState(null)
   const [loading, setLoading] = useState(true)
   const [selectedComplexId, setSelectedComplexId] = useState(null)
@@ -437,6 +463,12 @@ export default function Dashboard() {
       .then(setBargains)
       .catch(() => setBargains([]))
   }, [bargainDistrict])
+
+  useEffect(() => {
+    getListingsIndex()
+      .then(setListingIndex)
+      .catch(() => setListingIndex({ available: false, complexes: {} }))
+  }, [])
 
   const hasProfile = profile.annual_income > 0
   const maxBudget = useMemo(() => getProfileMaxBudget(profile), [profile])
@@ -734,7 +766,12 @@ export default function Dashboard() {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {watchlist.slice(0, 6).map(item => (
-                <WatchlistMiniCard key={item.id} item={item} onSelect={setSelectedComplexId} />
+                <WatchlistMiniCard
+                  key={item.id}
+                  item={item}
+                  onSelect={setSelectedComplexId}
+                  listing={listingIndex.complexes?.[String(item.complex_id)]}
+                />
               ))}
             </div>
           </section>

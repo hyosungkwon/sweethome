@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.17.0)
+## 주요 기능 (v1.18.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -16,6 +16,7 @@
 | **대시보드** | `/` | 전역 빠른 단지 검색, 데이터 신선도 배지, 저장된 내 조건 바로가기, 보유 현금·관심 단지·최대 매수 예산 요약, 추천 TOP 5, **최근 30일 급매 TOP 5**, 뉴스 하이라이트(`impact 4+`) |
 | **지역탐색 & 내 조건 맞춤 필터** | `/explorer` | 성남·용인 전체 단지 검색 + URL 쿼리 DSL(`?lawd=&area=&priceMax=&ltv=auto&discountMin=&builtAfter=&walkMax=`) · 구별 LTV 자동 최대가 · 조건 저장/공유, 시·구·동 계층 탐색 |
 | **단지 상세 · AI 예측 · 층별/전세 분석** | `/complex/:id` | 기흥역세권 6단지 메타 태그, **전세가율·갭 3-스탯 카드**, 평형별 실거래가 차트(해제 제외 · 직거래 토글 · 전세/예측 오버레이), **층수 구간별(저·중·고·로얄) 시세 및 같은 층 최근 5건**, 직전 3M 대비 할인율, 100점 종합 점수 |
+| **등록 매물(호가) 분석** | `/complex/:id` | 기흥역세권 6단지 **전용 84㎡ 매매 매물 호가**(네이버 부동산 → 수동 파일 폴백) 수집 · 매물 수/최저·중위 호가/실거래 3개월 중위 갭 4스탯 · 전일 대비(신규·하락·상승) · **같은 층 실거래 대비** · 결정적 템플릿 "호가 vs 실거래 분석 의견" · 대시보드 관심단지 `신규 N · 인하 M` 배지 · 텔레그램 `LISTING_BARGAIN`/`LISTING_PRICE_CUT`(하루 1통·최대 5건) |
 | **즐겨찾기 & 서버리스 알림** | `/watchlist`, `/alerts` | 목표가 인라인 편집, 달성률 바, 4종 알림 조건, 정적 모드 `watch_targets.json` → `alerts.json` 자동 조건 충족 기록 |
 | **대출 · 예산 · 손익분기 계산기** | `/simulator`, `/calculator`, `/hold-vs-buy` | 2026-07-01 규제(기흥 등 투기과열 LTV 40%/유주택 0%) · 시가별 대출한도 캡(6/4/2억) · 수도권 스트레스 DSR(+3.0%p) 반영, 3단계 예산 역산, **매수 vs 월세 손익분기(금리×기간 민감도)** |
 | **매물(호실) 트래커** | `/deals` | 후보 동·호·층·향·호가·중개사·메모, 5종 체크리스트(등기부등본/전입세대/임대차/일조/하자) 진행률, 호가 변동 스파크라인, 층별 평균 대비 자동 비교, JSON 백업 통합 |
@@ -135,6 +136,15 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.18.0** (작업 5 — 등록 매물(호가) 수집·실거래 대비 분석):
+  - **매물 수집 파이프라인 (`backend/scripts/collect_listings.py`, `import_listings.py`, `backend/services/listing_analysis.py`, `config/listing_sources.json`)**: 기흥역세권 6단지 84㎡ 매매 매물을 네이버 부동산(비공식) → 수동 파일(`listings_manual.json`) 순으로 수집·정규화, 어제 스냅샷과 비교해 `신규/하락/상승/유지/삭제`·`prev_asking_price`·`days_on_market` 계산, `listings_index.json`·`list_<lawd>.json` 생성. 수집이 막히면 `available:false`(이전 데이터는 `stale:true` 유지)로 내보내 **빌드·배포는 실패시키지 않는다**
+  - **호가 vs 실거래 분석 의견 (5-3 결정적 템플릿)**: 실거래 3개월 중위(해제·직거래 제외, 84㎡대)·`next_floor_tx`(같은 층 최근 거래)와 비교해 6규칙 중 첫 문장만 생성. 표본 3건 미만이면 중위·갭·급매 판정은 `null`(추정 금지)
+  - **웹 UI (`ComplexDetail.jsx`, `Dashboard.jsx`, `api/listings.js`)**: 단지 상세에 "현재 등록 매물 · 호가 변동" 4스탯 + 의견 박스 + 급매 토글 + 표(모바일 카드형), 관심단지 카드에 `신규 N · 인하 M · 🔥 급매 N` 배지(대시보드는 `listings_index.json`만 로드)
+  - **텔레그램 (`notify_alerts.py`, `export_static.py`)**: `LISTING_BARGAIN`(목표가 이하·급매 신규/하락)·`LISTING_PRICE_CUT`(1,000만 원 이상 인하) 추가, 매물별 중복 방지 키(`LISTING_*:listing:{listing_id}`), 한 통 최대 5건 + "외 N건", 상태 파일이 사라져도 24시간 내 발송분은 시드해 재발송 차단
+  - **07:00 파이프라인 (`update_snapshot.py`)**: 실거래 적재 뒤·`export_static` 앞에 매물 스텝(`--listings-source`, `--skip-listings`) 추가, 실패해도 계속 진행. `meta.json`에 `listings_available`·`listings_as_of`·`listings_source` 추가
+  - **소결함 2건 (작업 4)**: `backend/main.py` `/` 안내 문구를 `app.version` 참조로 바꿔 버전 불일치 제거, 상태 파일 소실 시 재발송 문제 수정
+  - **문서·테스트**: `docs/listings-source.md`(출처·요청 상한·수동 파일 형식·미큐레이션 상태), `backend/tests/test_listings.py` 27건(파서·병합·상태 전이·표본 부족·실패 경로·6규칙·알림 5건 상한·재발송 차단)
 
 - **v1.17.0** (Phase 13-4 / B-3 — 07:00 스냅샷 갱신 연동 텔레그램 자동 알림 발송):
   - **텔레그램 급매·목표가 발송기 (`backend/scripts/notify_alerts.py`, `export_static.py`)**: `alerts.json`에 `tx_id`·`floor`·`discount_pct`를 추가하고, `BELOW_TARGET`·`DISCOUNT_5`·`NEW_LOW_52W` 신규 충족 건을 1통의 HTML 요약 메시지(단지·평형·가격·거래일/층·목표가/3M 중위 대비 할인율·라이브 링크)로 묶어 텔레그램 발송 (`--dry-run` / `--test` 지원)

@@ -1,0 +1,135 @@
+# 등록 매물(호가) 수집 출처·정책 — 작업 5 (A단계)
+
+> `backend/scripts/collect_listings.py` · `import_listings.py` 가 어떤 출처를 어떤 규칙으로 쓰는지,
+> 그리고 **무엇을 하지 않는지**를 날짜와 함께 남긴다(작업 5-2 요구).
+
+## 1. 이 데이터가 하는 일
+
+SweetHome은 원래 국토부에 **신고가 끝난 실거래**만 보여준다. 실거래는 계약 후 30~60일 늦게 들어오므로
+"지금 시장"이 아니다. 그래서 기흥역세권 6개 단지의 **현재 등록 매물 호가**를 실거래 3개월 중위가와
+나란히 놓아, 매일 아침 손으로 하던 비교(예: 2026-11-30 `기흥역더퍼스트푸르지오 102동 803호 8층`
+10억 2,000만 → 9억 7,000만 급매, 3개월 중위 대비 +4.3%)를 자동화한다.
+
+- 범위: **A단계 = 기흥역세권 6단지 · 전용 84㎡ · 매매 매물만**
+  (`1040` 기흥역더퍼스트푸르지오, `17` 기흥역센트럴푸르지오, `33` 기흥역파크푸르지오,
+  `37` 기흥역 롯데캐슬 레이시티, `96` 기흥역더샵, `36` 힐스테이트기흥)
+- 제외: 전월세·오피스텔·상가·분양권, 84㎡대(82.0~87.0㎡) 밖 평형.
+
+## 2. 출처 우선순위
+
+| 순위 | 출처 | 조건 | 비고 |
+|---|---|---|---|
+| 1 | 네이버 부동산 매물 목록(비공식 JSON `new.land.naver.com/api/articles/complex/{no}`) | `config/listing_sources.json` 에 `naver_complex_no` 가 큐레이션된 단지만 | 공식 오픈 API 없음 · 봇 차단 가능 |
+| 2 | 호갱노노(비공식) | 1순위가 **3일 연속** 실패한 단지만 | A단계에서는 미구현(같은 출처를 동시에 두드리지 않는다) |
+| 3 | `listings_manual.json` (수동·NAS n8n·로컬 브라우저) | 파일이 있을 때 | `import_listings.py` 로 같은 스키마로 정규화 |
+| — | `--source none` | 검증용 | "수집 실패" 경로를 강제로 재현 |
+
+### 2026-12-04 판단 기록 — 네이버 단지번호 미큐레이션 상태
+
+- `config/listing_sources.json` 의 6개 단지 `naver_complex_no` 는 **아직 `null`(TODO)** 이다.
+  이름 자동 매칭은 금지(예: "기흥역더퍼스트푸르지오" vs "더퍼스트푸르지오" 오매칭 위험)이므로,
+  단지번호를 채우기 전까지 네이버 경로는 **수집을 건너뛰고 로그·요약에 사유를 남긴다**.
+- 이 환경(클라우드 IP)에서는 `new.land.naver.com` 접속이 **차단(TLS/HTTP 000)** 되어 단지번호를
+  스스로 확인할 수 없었다. 따라서 **추측으로 번호를 넣지 않았다.**
+- 채우는 방법(2분/단지): 네이버 부동산 앱/웹에서 단지를 연 뒤 주소의 `complexNo`(예: `/complex/info/<번호>`)를
+  `config/listing_sources.json` 의 해당 단지 `naver_complex_no` 에 넣고 `"curation": "done"` 으로 바꾼다.
+  첫 수집에서 단지명이 설정과 다르면 수집기가 **그 단지만 건너뛰고** 사유를 남긴다(다른 단지 호가를 섞지 않음).
+
+## 3. 요청 예절·상한 (2026-12-04 확정)
+
+- 하루 1회(07:00 스냅샷), **단지당 최대 3페이지**, **전체 60요청 이내**, 요청 간 2.5초.
+- 실패 시 백오프 5초 → 15초 → 45초, 최대 3회. `403/429` 는 즉시 그 단지만 실패로 기록.
+- 브라우저 UA·`Referer: https://new.land.naver.com/` 를 쓰되 **로그인 쿠키·개인 세션은 쓰지 않는다**.
+- `robots.txt`·이용약관 위반이 확인되면 **수집을 중단하고 3순위(수동 파일)로 전환**하며, 그 판단을 이 문서에
+  날짜와 함께 남긴다. (현재까지 위반 확인된 바 없음 — 2026-12-04)
+
+## 4. 하지 않는 것 (저작권·개인정보)
+
+- 화면 캡처·HTML 원문을 저장/커밋하지 않는다. 매물 JSON 필드만 남긴다.
+- 중개사 상호·전화번호를 저장하지 않는다. 같은 주소 매물 수(`realtor_count`)만 숫자로 둔다.
+- `prev_asking_price` 는 **우리 스냅샷(어제 파일)** 에서만 가져온다. 출처가 주지 않으면 `null` + `"유지"`.
+- `status: "삭제"` 를 "계약됨·판매됨"으로 표기하지 않는다. (목록에서 내려간 것일 뿐)
+- 실거래 표본 3건 미만이면 중위·갭·급매 판정은 전부 `null` — 추정값으로 채우지 않는다.
+
+## 5. 출력 파일
+
+| 파일 | 소비처 | 내용 |
+|---|---|---|
+| `frontend/public/data/listings_index.json` | 대시보드·관심단지 배지, 텔레그램 | 단지별 `count/min_asking/median_asking/new_count/cut_count/removed_count/bargain_count/tx_median_3m/ask_gap_pct/stale/as_of` |
+| `frontend/public/data/list_41463.json` | 단지 상세 | 단지별 매물 배열 + `tx_median_3m` · `next_floor_tx` · `complex_opinion` |
+
+수집이 실패하면 두 파일 모두 `{"available": false, "reason": "…"}` 로 나가고 UI는
+"매물 정보 없음 — 매일 07:00 수집(현재 수집 실패/미지원)"을 띄운다. **빌드·배포는 실패시키지 않는다.**
+
+### 상태·변동 규칙
+
+- `status`: `신규`(오늘 처음 봄) / `하락`(`prev > 현재`) / `상승` / `유지` / `삭제`(어제 있었는데 오늘 없음).
+  `삭제`는 배열에서 빼지 않고 `last_seen` 유지, **7일 뒤 제거**.
+- `change_amount`/`change_pct`: 우리 스냅샷 대비. `cut_count` = 오늘 호가가 내린 매물 수(금액 무관).
+- `gap_pct = (호가 − 실거래 3개월 중위) / 중위 × 100` (소수 1자리, **양수 = 호가가 비쌈**).
+- `is_bargain` = `gap_pct <= 0` **또는** `change_pct <= -3`.
+- `next_floor_tx` = 같은 단지·84㎡ 최근 3개월 실거래 중 **매물과 층이 가장 가까운 1건**(동점이면 최신).
+- 기준일(`as_of`, `ref_date`) = 스냅샷 최신 실거래일(`meta.data_latest_deal_date`). 3개월 창은 그 날짜에서 계산한다.
+
+## 6. 수동 파일(`listings_manual.json`) 형식
+
+저장소 루트(또는 `--file` 로 지정한 경로)에 둔다. 세 형식을 모두 받는다.
+
+```json
+{
+  "source": "manual",
+  "collected_at": "2026-12-04 06:50",
+  "complexes": {
+    "1040": [
+      {
+        "listing_id": "102-803",
+        "dong": "102",
+        "floor": 8,
+        "total_floor": 37,
+        "area": 84.92,
+        "asking_price": 97000,
+        "confirmed_date": "2026-11-20",
+        "realtor_count": 6
+      }
+    ]
+  }
+}
+```
+
+- `listing_id` 를 생략하면 `sha1(단지:동:층:면적:호가)` 앞 12자를 쓴다. 호가가 바뀌면 키도 바뀌므로,
+  병합 단계에서 **(동, 층, 전용면적)** 2차 매칭으로 `prev_asking_price`·`하락` 상태를 복원한다.
+- 키 별칭 허용: `price`/`asking_price`, `area`/`exclusive_area`, `floor`/`floor_info`(`"8/37"`), `articleNo`/`id`.
+- 가격은 만원 정수 또는 `"9억 7,000"` 표기 모두 허용.
+- `--dry-run` 으로 파일을 쓰지 않고 단지별 매물 수·실거래 중위만 확인할 수 있다.
+
+## 7. 실행
+
+```bash
+# 수집 실패 경로 검증(빌드가 깨지지 않는지)
+python backend/scripts/collect_listings.py --source none
+
+# 수동 파일 반영
+python backend/scripts/import_listings.py --file listings_manual.json
+
+# 네이버 수집(단지번호 큐레이션 후)
+python backend/scripts/collect_listings.py --source naver --complex 1040 --dry-run
+
+# 07:00 파이프라인에서는 update_snapshot.py 가 자동 호출(실거래 적재 뒤, export 앞)
+python backend/scripts/update_snapshot.py --skip-listings   # 끄기
+```
+
+## 8. 텔레그램 알림
+
+- `LISTING_BARGAIN`(목표가 이하·급매 신규/하락 매물), `LISTING_PRICE_CUT`(호가 1,000만 원 이상 인하).
+- `LISTING_SOLD` 는 만들지 않는다 — 매물 삭제는 계약을 뜻하지 않는다.
+- 중복 방지 키: `LISTING_*:listing:{listing_id}` (ID 없으면 `단지:동:층:호가`).
+- 한 통에 최대 5건, 나머지는 "외 N건" 1줄 + 라이브 링크. 하루 1회(07:00).
+- 상태 파일(`state/alert_sent.json`)이 사라져도 `alerts.json` 의 `sent_at` 이 24시간 이내이고
+  30분 넘게 지난 항목은 발송 완료로 시드해 재발송하지 않는다(방금 만든 알림은 정상 발송).
+
+## 9. 남은 일
+
+1. `naver_complex_no` 6개 큐레이션(위 2절 방법) → `--source naver --dry-run` 으로 단지명 일치 확인.
+2. 3일간 실제 수집 성공률을 보고 B단계(기흥구 84㎡ 거래량 상위 30단지) 확장 여부를 **사용자에게 묻는다**(임의 확장 금지).
+3. `.github/workflows/update-snapshot.yml` 에 `skip_listings` 입력·`continue-on-error` 스텝 추가는 **PC에서만** 푸시 가능
+   (Pickle 쪽 GitHub App에 `workflows` 권한 없음). 현재는 `update_snapshot.py` 안에서 폴백까지 처리하므로 워크플로 수정 없이도 동작한다.

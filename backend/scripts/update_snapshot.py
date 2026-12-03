@@ -7,7 +7,10 @@ GitHub Actions 및 로컬에서 정적 스냅샷(frontend/public/data/*.json)을
    - 6개 구(성남 수정·중원·분당, 용인 처인·기흥·수지) 중 미수집 월(예: 용인 처인구 41461)을 최대 backfill_months만큼 자동 백필
    - 모든 구의 최근 recent_months(기본 2개월)를 재조회해 신규/지연 신고 실거래가 반영
 3. 네이버·구글 RSS 부동산 뉴스 수집(collect_news)
-4. export_static()으로 frontend/public/data/*.json 재생성
+4. 등록 매물(호가) 수집 → frontend/public/data/listings_index.json · list_<lawd>.json (작업 5)
+   - 실거래 적재 **뒤**, export_static **앞**에 실행한다(중위가 계산에 실거래가 필요하다).
+   - 네이버 매물 수집이 막히면 수동 파일 → available:false 순으로 폴백하며 절대 파이프라인을 실패시키지 않는다.
+5. export_static()으로 frontend/public/data/*.json 재생성
 
 실행 예:
     python scripts/update_snapshot.py
@@ -367,6 +370,23 @@ async def run_molit_incremental(db, backfill_months: int, recent_months: int, ma
     return total_saved
 
 
+def run_listings_step(db_path: Path, out_dir: Path, source: str = "auto") -> dict:
+    """등록 매물(호가) 수집 스텝 — 실패해도 예외를 밖으로 던지지 않는다(작업 5)."""
+    try:
+        from scripts.collect_listings import run_collect
+
+        result = run_collect(out_dir=out_dir, source=source, db_path=db_path)
+        if result.get("available"):
+            print(f"[Listings] 완료 — 단지별 매물 {result.get('counts')} · 기준일 {result.get('ref_date')} · source {result.get('source')}")
+        else:
+            detail = result.get("failures") or result.get("skipped")
+            print(f"[Listings] 매물 없음/수집 실패 — 기존 데이터 유지 여부와 무관하게 배포는 계속합니다. 사유: {detail}")
+        return result
+    except Exception as e:  # noqa: BLE001 — 매물은 부가 데이터이므로 어떤 오류도 배포를 막지 않는다
+        print(f"[Listings] 경고: 매물 수집 실패 (계속 진행): {e}")
+        return {"available": False, "error": str(e)}
+
+
 async def run_update(
     db_path: Path,
     out_dir: Path,
@@ -378,6 +398,8 @@ async def run_update(
     predict_top: int = 0,
     use_prophet: bool = False,
     rent_months: int = 0,
+    listings_source: str = "auto",
+    skip_listings: bool = False,
 ) -> None:
     existed = db_path.exists() and db_path.stat().st_size > 0
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -424,6 +446,10 @@ async def run_update(
         db.close()
         engine.dispose()
 
+    # 등록 매물(호가) 수집 — 실거래 적재 뒤, export 앞. 실패해도 배포는 계속된다.
+    if not skip_listings:
+        run_listings_step(db_path, out_dir, source=listings_source)
+
     export_static(db_path, out_dir)
 
 
@@ -439,6 +465,9 @@ if __name__ == "__main__":
     parser.add_argument("--use-prophet", action="store_true", help="로컬 전용: 경량 모델 대신 Prophet 사용")
     parser.add_argument("--skip-molit", action="store_true", help="실거래가 수집 건너뛰기")
     parser.add_argument("--skip-news", action="store_true", help="RSS 뉴스 수집 건너뛰기")
+    parser.add_argument("--listings-source", choices=["auto", "naver", "hogangnono", "manual", "none"],
+                        default="auto", help="등록 매물(호가) 수집원 (기본 auto: 수동 파일 → 네이버)")
+    parser.add_argument("--skip-listings", action="store_true", help="등록 매물(호가) 수집 건너뛰기")
     args = parser.parse_args()
 
     asyncio.run(
@@ -453,5 +482,7 @@ if __name__ == "__main__":
             predict_top=args.predict_top,
             use_prophet=args.use_prophet,
             rent_months=args.rent_months,
+            listings_source=args.listings_source,
+            skip_listings=args.skip_listings,
         )
     )

@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-04",
+  "purpose": "작업 5(A단계) — 기흥역세권 6개 단지 전용 84㎡ 매매 매물(호가) 수집 매핑. 이름 자동 매칭 금지, 단지별 수동 큐레이션.",
+  "unit_area_label": "84",
+  "area_min": 82.0,
+  "area_max": 87.0,
+  "request_policy": {
+    "max_pages_per_complex": 3,
+    "max_requests_total": 60,
+    "delay_seconds": 2.5,
+    "retries": 3,
+    "retry_backoff_seconds": [5, 15, 45],
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+    "referer": "https://new.land.naver.com/",
+    "stop_on_tos_violation": true
+  },
+  "sources": {
+    "1040": {
+      "complex_name": "기흥역더퍼스트푸르지오",
+      "lawd_cd": "41463",
+      "unit_area_hint": 84.92,
+      "naver_complex_no": null,
+      "hogangnono_id": null,
+      "enabled": true,
+      "curation": "TODO",
+      "note": "네이버 단지번호 미입력 — 네이버 부동산 앱에서 단지 열고 공유 링크의 complexNo를 이 값에 넣는다. 입력 전에는 수집을 건너뛰고 로그에 남긴다."
+    },
+    "17": {
+      "complex_name": "기흥역센트럴푸르지오",
+      "lawd_cd": "41463",
+      "unit_area_hint": 84.74,
+      "naver_complex_no": null,
+      "hogangnono_id": null,
+      "enabled": true,
+      "curation": "TODO",
+      "note": "네이버 단지번호 미입력"
+    },
+    "33": {
+      "complex_name": "기흥역파크푸르지오",
+      "lawd_cd": "41463",
+      "unit_area_hint": 84.96,
+      "naver_complex_no": null,
+      "hogangnono_id": null,
+      "enabled": true,
+      "curation": "TODO",
+      "note": "네이버 단지번호 미입력"
+    },
+    "37": {
+      "complex_name": "기흥역 롯데캐슬 레이시티",
+      "lawd_cd": "41463",
+      "unit_area_hint": 84.12,
+      "naver_complex_no": null,
+      "hogangnono_id": null,
+      "enabled": true,
+      "curation": "TODO",
+      "note": "네이버 단지번호 미입력"
+    },
+    "96": {
+      "complex_name": "기흥역더샵",
+      "lawd_cd": "41463",
+      "unit_area_hint": 84.98,
+      "naver_complex_no": null,
+      "hogangnono_id": null,
+      "enabled": true,
+      "curation": "TODO",
+      "note": "네이버 단지번호 미입력"
+    },
+    "36": {
+      "complex_name": "힐스테이트기흥",
+      "lawd_cd": "41463",
+      "unit_area_hint": 84.95,
+      "naver_complex_no": null,
+      "hogangnono_id": null,
+      "enabled": true,
+      "curation": "TODO",
+      "note": "네이버 단지번호 미입력"
+    }
+  }
+}
