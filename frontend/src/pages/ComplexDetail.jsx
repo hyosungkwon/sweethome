@@ -18,6 +18,7 @@ import {
 import { api } from '../api/client'
 import { useProfile } from '../context/ProfileContext'
 import WatchlistModal from '../components/WatchlistModal'
+import LivingCheckCard from '../components/LivingCheckCard'
 import { attachTxDiscounts, computeFloorStats, getSameFloorRecent } from '../utils/marketAnalytics'
 
 const SENTIMENT_STYLE = {
@@ -868,6 +869,13 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
           </div>
         )}
       </div>
+
+      {/* 실거주 체크카드 + 통학/출퇴근/생활권 메모 (B-4) */}
+      <LivingCheckCard
+        complexId={complex.id}
+        complexName={complex.name}
+        complexProfile={complexProfile}
+      />
 
       {/* 관련 뉴스 */}
       <div className="card">

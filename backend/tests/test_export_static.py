@@ -107,6 +107,12 @@ def test_snapshot_files_and_schema():
     profiles = json.loads((DATA_DIR / "complex_profiles.json").read_text(encoding="utf-8"))
     curated = [k for k in profiles if not k.startswith("_")]
     assert len(curated) >= 6
+    # Phase 13-3 (B-4): 기흥역세권 6단지 통학 도보·출퇴근·출처 메타 검증
+    assert profiles.get("_meta", {}).get("sources"), "complex_profiles.json missing source attribution"
+    for cid_str in ("1040", "17", "33", "37", "96", "36"):
+        p = profiles[cid_str]
+        assert p.get("walk_min") is not None and p.get("school") and p.get("school_walk_min") is not None
+        assert p.get("commute") and p.get("commute_basis")
 
 
 DEALS = [

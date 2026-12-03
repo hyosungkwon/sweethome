@@ -1,10 +1,12 @@
 {
   "_meta": {
-    "description": "기흥역세권 주요 단지 수동 큐레이션 메타데이터 (B-5 / 12-3-E)",
+    "description": "기흥역세권 주요 단지 수동 큐레이션 메타데이터 (B-5 · B-4 실거주 체크카드)",
     "updated_at": "2026-12-03",
     "sources": [
       "KB부동산·국토부 공동주택 기본정보·경기도교육청 초등학교 통학구역 공개 자료",
-      "미확인 항목은 추정하지 않고 null 표기"
+      "초등 도보 통학 시간: 리치고·집품·당근부동산 공개 도보 기준(동 위치에 따라 ±2~3분 차이)",
+      "출퇴근 소요시간: 수인분당선 기흥역 승차 기준(정자역 신분당선 환승 판교 28분 / 선릉역 2호선 환승 강남 53분, 환승 대기 포함)",
+      "미확인 항목(소음·관리비·반려동물·EV충전)은 추정하지 않고 null(미등록) 표기"
     ]
   },
   "1040": {
@@ -13,11 +15,19 @@
     "walk_min": 5,
     "lines": ["수인분당선", "에버라인"],
     "school": "구갈초",
+    "school_walk_min": 10,
+    "commute": { "판교": 28, "강남": 53 },
+    "commute_basis": "기흥역 지하철 기준(정자 환승 판교 · 선릉 환승 강남)",
     "parking": "1.14대/세대",
+    "parking_ratio": 1.14,
     "shape": "주상복합",
     "units": 561,
     "move_in": "2017-11",
     "sun": null,
+    "noise": null,
+    "mgmt_fee": null,
+    "pet": null,
+    "ev": null,
     "note": "4개동 아파트 561세대(오피스텔 162실 별도) · 구성역 GTX-A 1정거장 환승"
   },
   "17": {
@@ -26,11 +36,19 @@
     "walk_min": 3,
     "lines": ["수인분당선", "에버라인"],
     "school": "용인한얼초",
+    "school_walk_min": 6,
+    "commute": { "판교": 28, "강남": 53 },
+    "commute_basis": "기흥역 지하철 기준(정자 환승 판교 · 선릉 환승 강남)",
     "parking": "1.2대/세대",
+    "parking_ratio": 1.2,
     "shape": "주상복합",
     "units": 1316,
     "move_in": "2018-06",
     "sun": null,
+    "noise": null,
+    "mgmt_fee": null,
+    "pet": null,
+    "ev": null,
     "note": "6개동 대단지 아파트 1,316세대(오피스텔 182실 별도) · AK플라자 인접"
   },
   "33": {
@@ -39,12 +57,20 @@
     "walk_min": 6,
     "lines": ["수인분당선", "에버라인"],
     "school": "용인한얼초",
+    "school_walk_min": 4,
+    "commute": { "판교": 28, "강남": 53 },
+    "commute_basis": "기흥역 지하철 기준(정자 환승 판교 · 선릉 환승 강남)",
     "parking": "1.2대/세대",
+    "parking_ratio": 1.2,
     "shape": "주상복합",
     "units": 768,
     "move_in": "2018-07",
     "sun": null,
-    "note": "5개동 아파트 768세대 · 용인한얼초 바로 인접"
+    "noise": null,
+    "mgmt_fee": null,
+    "pet": null,
+    "ev": null,
+    "note": "5개동 아파트 768세대 · 용인한얼초 바로 인접(초품아)"
   },
   "37": {
     "name": "기흥역 롯데캐슬 레이시티",
@@ -52,11 +78,19 @@
     "walk_min": 3,
     "lines": ["수인분당선", "에버라인"],
     "school": "구갈초",
+    "school_walk_min": 10,
+    "commute": { "판교": 28, "강남": 53 },
+    "commute_basis": "기흥역 지하철 기준(정자 환승 판교 · 선릉 환승 강남)",
     "parking": "1.2대/세대",
+    "parking_ratio": 1.2,
     "shape": "주상복합",
     "units": 260,
     "move_in": "2017-11",
     "sun": null,
+    "noise": null,
+    "mgmt_fee": null,
+    "pet": null,
+    "ev": null,
     "note": "2개동 아파트 260세대(오피스텔 403실 별도) · 구갈초 통행로 연계"
   },
   "96": {
@@ -65,11 +99,19 @@
     "walk_min": 4,
     "lines": ["수인분당선", "에버라인"],
     "school": "용인한얼초",
+    "school_walk_min": 8,
+    "commute": { "판교": 28, "강남": 53 },
+    "commute_basis": "기흥역 지하철 기준(정자 환승 판교 · 선릉 환승 강남)",
     "parking": "1.2대/세대",
+    "parking_ratio": 1.2,
     "shape": "주상복합",
     "units": 1219,
     "move_in": "2018-11",
     "sun": null,
+    "noise": null,
+    "mgmt_fee": null,
+    "pet": null,
+    "ev": null,
     "note": "6개동 대단지 아파트 1,219세대(오피스텔 175실 별도)"
   },
   "36": {
@@ -78,11 +120,19 @@
     "walk_min": 2,
     "lines": ["수인분당선", "에버라인"],
     "school": "용인한얼초",
+    "school_walk_min": 9,
+    "commute": { "판교": 28, "강남": 53 },
+    "commute_basis": "기흥역 지하철 기준(정자 환승 판교 · 선릉 환승 강남)",
     "parking": "1.3대/세대",
+    "parking_ratio": 1.3,
     "shape": "주상복합",
     "units": 976,
     "move_in": "2018-08",
     "sun": null,
+    "noise": null,
+    "mgmt_fee": null,
+    "pet": null,
+    "ev": null,
     "note": "5개동 아파트 976세대 · AK플라자 기흥점 인접 초역세권"
   }
 }

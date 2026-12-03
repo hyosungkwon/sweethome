@@ -6,6 +6,7 @@ import {
 } from 'recharts'
 import { api } from '../api/client'
 import { useProfile } from '../context/ProfileContext'
+import LivingCheckCard from '../components/LivingCheckCard'
 
 const COLORS = ['#60a5fa', '#34d399', '#f59e0b']
 const COLOR_NAMES = ['파랑', '초록', '주황']
@@ -317,6 +318,7 @@ export default function ComplexCompare() {
   const [watchlistItems, setWatchlistItems] = useState([])
   const [selected, setSelected] = useState(new Set())
   const [compareData, setCompareData] = useState([])
+  const [profilesMap, setProfilesMap] = useState({})
   const [loading, setLoading] = useState(false)
   const [showPicker, setShowPicker] = useState(false)
 
@@ -331,10 +333,13 @@ export default function ComplexCompare() {
     loan_period: profile.loan_period || 30,
   }), [profile])
 
-  // Load watchlist for picker
+  // Load watchlist & complex profiles
   useEffect(() => {
     api.getWatchlist()
       .then(setWatchlistItems)
+      .catch(() => {})
+    api.getComplexProfiles()
+      .then(all => setProfilesMap(all || {}))
       .catch(() => {})
   }, [])
 
@@ -382,6 +387,12 @@ export default function ComplexCompare() {
           <p className="text-xs sm:text-sm text-gray-500 mt-0.5">즐겨찾기 단지 2~3개 나란히 비교</p>
         </div>
         <div className="flex items-center gap-2">
+          <Link
+            to="/compare-cost"
+            className="text-xs px-3 py-2 sm:py-1.5 rounded-lg bg-blue-600/20 border border-blue-600 text-blue-300 hover:bg-blue-600/30 transition-colors"
+          >
+            총부대비용 비교 ↗
+          </Link>
           {items.length > 0 && (
             <button
               onClick={() => setShowPicker(v => !v)}
@@ -735,6 +746,25 @@ export default function ComplexCompare() {
                 ))}
               </div>
               <RadarCompareChart items={items} />
+            </div>
+          </div>
+
+          {/* 실거주 체크카드 나란히 비교 (B-4) */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <h2 className="text-sm font-semibold text-gray-200">실거주 체크카드 비교 (역 도보 · 초등 통학 · 출퇴근 · 내 메모)</h2>
+              <span className="text-[11px] text-gray-500">단지 상세 하단에서 내 임장 메모를 수정할 수 있습니다</span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {items.map((item, i) => (
+                <LivingCheckCard
+                  key={`${item.complex_id}-${i}`}
+                  complexId={item.complex_id}
+                  complexName={item.complex_name}
+                  complexProfile={profilesMap?.[String(item.complex_id)] || null}
+                  compact
+                />
+              ))}
             </div>
           </div>
 
