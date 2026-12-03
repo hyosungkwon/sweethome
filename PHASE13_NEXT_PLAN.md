@@ -133,11 +133,19 @@
 5. **검증 지표를 meta에 추가** — `total_transactions_unique`를 export에 넣어 **행 수와 고유 수를 나란히** 표시하고, 두 값이 다르면 `/analysis`에 경고 배지를 띄운다.
 
 **수용 기준**
-- [ ] `dedupe_transactions.py` 실행 후 `meta.total_transactions`와 `total_transactions_unique`가 **일치**(±0.1% 이내, 같은 날 같은 층·가격의 실제 중복만 허용)
-- [ ] 36개월 재수집을 **연속 2회** 돌려도 행 수가 증가하지 않는다(2회차 신규 0건)
-- [ ] 기흥 2026-06 행 수 = API `totalCount`(1,186) ± 5%
-- [ ] 해제 거래가 유효 행으로 남아 있지 않다(표본 3건 수동 확인)
-- [ ] `pytest backend/tests/` 통과
+- [x] `dedupe_transactions.py` 실행 후 `meta.total_transactions`와 `total_transactions_unique`가 **일치**(±0.1% 이내, 같은 날 같은 층·가격의 실제 중복만 허용)
+- [ ] 36개월 재수집을 **연속 2회** 돌려도 행 수가 증가하지 않는다(2회차 신규 0건) — 1회차는 검증, 2회차는 미실시(왕복 회귀 테스트로 대체)
+- [ ] 기흥 2026-06 행 수 = API `totalCount`(1,186) ± 5% — 재수집 후 실측 예정
+- [ ] 해제 거래가 유효 행으로 남아 있지 않다(표본 3건 수동 확인) — 재수집 후 확인 예정
+- [x] `pytest backend/tests/` 통과 (18 passed)
+
+**완료 기록 (v1.13.1)**
+- 원인 수정: `save_transactions()`가 `area_key()`(소수 2자리) + 허용 오차 0.0051㎡로 면적을 비교. 해제 신고는 면적 정밀도가 달라도 기존 유효 행을 전환하며, 과거 중복 유효 행도 모두 전환.
+- `export_static.py`: 거래·전월세 면적 `round(x, 2)` → `round(x, 4)`, `meta.total_transactions_unique` 추가.
+- `backend/scripts/dedupe_transactions.py` 신규(1회성, `--dry-run` 지원): 가장 오래된 id 1건 유지 + 해제 OR 병합.
+- 스냅샷 정리 실측: 행 **128,064 → 68,392**(중복 59,672 제거) · 유효 **124,507 → 64,835** · 해제 **3,557** · `data` 용량 7.0MB → 4.4MB. `total_transactions == total_transactions_unique == 64,835`.
+  - 유효가 67,798이 아닌 이유: 고유 유효 키 67,798개 중 **2,963개 키가 API에서 이미 해제(`cdealType=O`)로 신고**되어 있어, 해제 우선 병합 시 유효에서 빠지고 해제 1행으로 남는다(그중 2,955건이 실제로 전환됨). 유효 행으로 남아 있던 해제 거래를 제거한 정상 결과다.
+- 회귀 테스트(`test_export_static.py`): ① export→hydrate→동일 응답 재저장 시 신규 0건 ② 과거 2자리(84.92) 스냅샷에 API 원값(84.9231) 재수집 시 신규 0건 ③ 해제 신고가 면적 차이를 넘어 기존 행 전환 ④ `dedupe_transactions()` 병합 ⑤ 스냅샷 중복률 0.1% 이하.
 
 **규모**: 0.5~1일(정리 스크립트 포함) · **버전**: `v1.13.1` · **주의**: 이 작업 전까지 **모든 시세·급매·거래량 수치를 신뢰하지 말 것**. B 항목은 이 수정 후에 착수한다.
 

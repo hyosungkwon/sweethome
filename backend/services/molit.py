@@ -249,6 +249,33 @@ def _parse_item(item: dict, fallback_dong_code: str) -> dict:
     }
 
 
+# 전용면적 동일 거래 판정 허용 오차 — 소수 2자리 기준(84.9231 ≈ 84.92).
+# 스냅샷은 면적을 소수 4자리로 내보내지만, 과거 스냅샷(2자리)을 복원한 DB와
+# API 원값(4자리)을 비교해도 같은 거래로 판정되도록 넉넉히 잡는다.
+AREA_MATCH_TOLERANCE = 0.0051
+
+
+def area_key(area) -> float | None:
+    """중복 판정용 전용면적 키 — 소수 2자리 반올림(반올림 경계의 부동소수 오차 보정)."""
+    if area is None:
+        return None
+    try:
+        return round(float(area) + 1e-9, 2)
+    except (TypeError, ValueError):
+        return None
+
+
+def _area_filter_conditions(base_q, area_key_value: float | None):
+    """면적이 같은(소수 2자리 기준) 행만 남기는 필터를 덧붙인다."""
+    if area_key_value is None:
+        return base_q.filter(Transaction.area.is_(None))
+    return base_q.filter(
+        Transaction.area.isnot(None),
+        Transaction.area >= area_key_value - AREA_MATCH_TOLERANCE,
+        Transaction.area <= area_key_value + AREA_MATCH_TOLERANCE,
+    )
+
+
 def _tx_dedup_key(f: dict) -> tuple:
     try:
         price = int(f["price_raw"])
@@ -263,7 +290,7 @@ def _tx_dedup_key(f: dict) -> tuple:
     except (ValueError, TypeError):
         floor = None
     deal_date = f"{f['year']}-{f['month']}-{f['day']}" if f["year"] else None
-    return (f["apt_name"], f["dong_code"], deal_date, price, floor, area)
+    return (f["apt_name"], f["dong_code"], deal_date, price, floor, area_key(area))
 
 
 def save_transactions(db: Session, dong_code: str, raw_items: list[dict]) -> int:
@@ -335,14 +362,18 @@ def save_transactions(db: Session, dong_code: str, raw_items: list[dict]) -> int
             floor = None
 
         is_canceled = f["is_canceled"]
-        dedup_key = (f["apt_name"], actual_code, deal_date, price, floor, exclusive_area)
+        dedup_key = (f["apt_name"], actual_code, deal_date, price, floor, area_key(exclusive_area))
 
-        base_q = db.query(Transaction).filter(
-            Transaction.complex_id == complex_obj.id,
-            Transaction.deal_date == deal_date,
-            Transaction.price == price,
-            Transaction.floor == floor,
-            Transaction.area == exclusive_area,
+        # 면적은 소수 2자리 기준으로 비교한다. 스냅샷 복원값(과거 84.92)과
+        # API 원값(84.9231)을 정확 일치로 비교하면 매 재수집마다 전 거래가 중복 INSERT된다(A-1).
+        base_q = _area_filter_conditions(
+            db.query(Transaction).filter(
+                Transaction.complex_id == complex_obj.id,
+                Transaction.deal_date == deal_date,
+                Transaction.price == price,
+                Transaction.floor == floor,
+            ),
+            area_key(exclusive_area),
         )
 
         if is_canceled == 1:
@@ -362,20 +393,22 @@ def save_transactions(db: Session, dong_code: str, raw_items: list[dict]) -> int
 
             # 동일 키에 정상 신고 건이 없고 기존 DB에 정상 건이 있었다면 해제 상태로 전환
             if dedup_key not in valid_keys:
-                existing_valid = base_q.filter(
+                existing_valids = base_q.filter(
                     or_(Transaction.is_canceled == 0, Transaction.is_canceled.is_(None))
-                ).first()
-                if existing_valid:
-                    existing_valid.is_canceled = 1
-                    existing_valid.cancel_day = f["cancel_day"] or existing_valid.cancel_day
-                    if f["deal_type"]:
-                        existing_valid.deal_type = f["deal_type"]
-                    if f["apt_dong"]:
-                        existing_valid.apt_dong = f["apt_dong"]
-                    if f["jibun"]:
-                        existing_valid.jibun = f["jibun"]
-                    if f["buyer_gbn"]:
-                        existing_valid.buyer_gbn = f["buyer_gbn"]
+                ).all()
+                if existing_valids:
+                    # 과거 중복 적재로 같은 거래가 여러 벌 남아 있어도 정상 행은 모두 해제 처리한다.
+                    for existing_valid in existing_valids:
+                        existing_valid.is_canceled = 1
+                        existing_valid.cancel_day = f["cancel_day"] or existing_valid.cancel_day
+                        if f["deal_type"]:
+                            existing_valid.deal_type = f["deal_type"]
+                        if f["apt_dong"]:
+                            existing_valid.apt_dong = f["apt_dong"]
+                        if f["jibun"]:
+                            existing_valid.jibun = f["jibun"]
+                        if f["buyer_gbn"]:
+                            existing_valid.buyer_gbn = f["buyer_gbn"]
                     updated_meta += 1
                     skipped_dup += 1
                     continue

@@ -29,6 +29,7 @@ from services.market_analytics import (
     classify_discount_badge,
     compute_recent_bargains,
 )
+from services.molit import area_key
 from services.molit_rent import compute_rent_metrics
 from services.region_rules import DEFAULT_BACKFILL_MONTHS, DISTRICT_LIST, REGION_RULES, SEED_REGIONS
 
@@ -146,6 +147,8 @@ def export_static(db_path: Path, out_dir: Path) -> None:
         canceled_count = 0
         direct_deal_count = 0
         valid_tx_dicts: list[dict] = []
+        # (단지, 계약일, 가격, 층, 면적 2자리) 고유 거래 집합 — 행 수와 고유 수를 함께 노출해 중복 재발을 감지한다.
+        unique_valid_keys: set[tuple] = set()
 
         for tid, cid, utid, price, floor, deal_date, area, deal_type, is_canceled in all_txs:
             is_canc = 1 if is_canceled else 0
@@ -162,6 +165,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 cur_peak = complex_peak.get(cid)
                 if price and (cur_peak is None or price > cur_peak[0]):
                     complex_peak[cid] = (price, deal_date)
+                unique_valid_keys.add((cid, deal_date, price, floor, area_key(area)))
                 if dt_code != 1 and deal_date and price:
                     unit_valid_txs[(cid, utid)].append((deal_date, price, tid))
                     valid_tx_dicts.append({
@@ -171,7 +175,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                         "deal_date": deal_date,
                         "price": price,
                         "floor": floor,
-                        "area": round(area, 2) if area is not None else None,
+                        "area": round(area, 4) if area is not None else None,
                         "deal_type": deal_type,
                         "is_canceled": 0,
                     })
@@ -183,7 +187,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 deal_date,
                 price,
                 floor,
-                round(area, 2) if area is not None else None,
+                round(area, 4) if area is not None else None,
                 dt_code,
                 is_canc,
             ])
@@ -218,7 +222,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             lawd = complex_lawd.get(rcid, "other")
             rent_by_lawd[lawd][str(rcid)].append([
                 rid, rutid, rdate, rdep, rmrent or 0, rfl,
-                round(rarea, 2) if rarea is not None else None,
+                round(rarea, 4) if rarea is not None else None,
             ])
             rents_by_complex[rcid].append({
                 "id": rid,
@@ -562,6 +566,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             "molit_enabled": bool((os.getenv("MOLIT_API_KEY") or "").strip()),
             "total_complexes": len(complexes_index),
             "total_transactions": len(all_txs) - canceled_count,
+            "total_transactions_unique": len(unique_valid_keys),
             "canceled_count": canceled_count,
             "direct_deal_count": direct_deal_count,
             "total_predictions": len(pred_map),

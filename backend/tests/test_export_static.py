@@ -1,12 +1,31 @@
-"""정적 스냅샷 JSON 스키마 및 무결성 회귀 테스트 (Phase 12-4 / A-7)."""
+"""정적 스냅샷 JSON 스키마 및 무결성 회귀 테스트 (Phase 12-4 / A-7).
+
+Phase 13-0(A-1)에서 추가:
+- 스냅샷 행 수 대비 고유 거래 수(중복률) 검사
+- export → hydrate → save_transactions 왕복 시 중복 0건 검증
+- 해제 신고가 면적 정밀도 차이를 넘어 기존 유효 행을 전환하는지 검증
+"""
 from __future__ import annotations
 
 import glob
 import json
+import sys
+from collections import Counter
 from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "frontend" / "public" / "data"
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
 
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from models import Base, Complex, Region, Transaction, UnitType, ensure_schema_migrations
+from scripts.dedupe_transactions import dedupe_transactions
+from scripts.export_static import export_static
+from scripts.update_snapshot import hydrate_db_from_snapshot
+from services.molit import area_key, save_transactions
 
 def test_snapshot_files_and_schema():
     required_files = [
@@ -35,12 +54,18 @@ def test_snapshot_files_and_schema():
 
     tx_files = sorted(glob.glob(str(DATA_DIR / "tx_*.json")))
     assert len(tx_files) >= 6, f"expected >= 6 tx files, got {len(tx_files)}"
-    tx_total = sum(
-        len(v)
-        for f in tx_files
-        for v in json.loads(Path(f).read_text(encoding="utf-8")).values()
-    )
-    assert tx_total >= 95000, f"transaction count regression: {tx_total}"
+    tx_keys: Counter = Counter()
+    tx_total = 0
+    for f in tx_files:
+        for cid, rows in json.loads(Path(f).read_text(encoding="utf-8")).items():
+            for r in rows:
+                tx_total += 1
+                tx_keys[(cid, r[2], r[3], r[4], area_key(r[5]))] += 1
+    assert tx_total >= 65000, f"transaction count regression: {tx_total}"
+
+    # 동일 거래 키가 행의 0.1%를 넘게 중복되면 중복 적재 버그가 재발한 것 (Phase 13-0 / A-1)
+    duplicates = sum(n - 1 for n in tx_keys.values())
+    assert duplicates <= tx_total * 0.001, f"duplicate transactions: {duplicates:,}/{tx_total:,}"
 
     preds = json.loads((DATA_DIR / "predictions.json").read_text(encoding="utf-8"))
     assert len(preds) >= 200, f"expected >= 200 predictions, got {len(preds)}"
@@ -61,7 +86,167 @@ def test_snapshot_files_and_schema():
     assert len(curated) >= 6
 
 
+DEALS = [
+    ("2026-06-12", 90000, 41, 84.9231),
+    ("2026-07-03", 91000, 22, 84.7384),
+    ("2026-08-19", 88500, 7, 74.8123),
+]
+
+
+def _new_db(path: Path):
+    engine = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    ensure_schema_migrations(engine)
+    return engine, sessionmaker(bind=engine)()
+
+
+def _seed(db, deals=DEALS):
+    db.add(Region(sido="경기도", sigungu="용인시 기흥구", dong="구갈동", dong_code="4146310200"))
+    c = Complex(
+        name="테스트푸르지오",
+        dong_code="4146310200",
+        address="경기도 용인시 기흥구 구갈동",
+        build_year=2020,
+        total_units=999,
+    )
+    db.add(c)
+    db.flush()
+    ut = UnitType(complex_id=c.id, area_type="84", exclusive_area=deals[0][3])
+    db.add(ut)
+    db.flush()
+    for date, price, floor, area in deals:
+        db.add(Transaction(
+            complex_id=c.id, unit_type_id=ut.id, price=price, floor=floor,
+            deal_date=date, area=area, deal_type="중개거래", is_canceled=0,
+        ))
+    db.commit()
+
+
+def _raw_items(deals=DEALS, areas=None, canceled=False):
+    items = []
+    for i, (date, price, floor, area) in enumerate(deals):
+        area_str = areas[i] if areas else f"{area}"
+        item = {
+            "aptNm": "테스트푸르지오",
+            "dealAmount": f"{price:,}",
+            "excluUseAr": area_str,
+            "dealYear": date[:4],
+            "dealMonth": date[5:7],
+            "dealDay": date[8:],
+            "floor": str(floor),
+            "sggCd": "41463",
+            "umdCd": "10200",
+            "dealingGbn": "중개거래",
+        }
+        if canceled:
+            item["cdealType"] = "O"
+            item["cdealDay"] = "26.11.25"
+        items.append(item)
+    return items
+
+
+def test_export_hydrate_resave_roundtrip_no_duplicates(tmp_path):
+    """export(면적 4자리) → hydrate → 동일 응답 재저장 시 행 수 불변(중복 0건)."""
+    out_dir = tmp_path / "data"
+    out_dir.mkdir()
+    db_path = tmp_path / "src.db"
+    engine, db = _new_db(db_path)
+    try:
+        _seed(db)
+    finally:
+        db.close()
+        engine.dispose()
+
+    export_static(db_path, out_dir)
+
+    bucket = json.loads((out_dir / "tx_41463.json").read_text(encoding="utf-8"))
+    areas = {r[5] for rows in bucket.values() for r in rows}
+    assert 84.9231 in areas, f"면적 정밀도 손실: {sorted(areas)}"
+
+    engine2, db2 = _new_db(tmp_path / "roundtrip.db")
+    try:
+        hydrate_db_from_snapshot(db2, out_dir)
+        before = db2.query(Transaction).count()
+        assert before == len(DEALS)
+        saved = save_transactions(db2, "4146310200", _raw_items())
+        assert saved == 0, f"재수집이 중복 INSERT됨: {saved}건"
+        assert db2.query(Transaction).count() == before
+    finally:
+        db2.close()
+        engine2.dispose()
+
+
+def test_legacy_2dp_snapshot_recoll_no_duplicate(tmp_path):
+    """과거 스냅샷(면적 2자리 84.92)을 복원한 DB에 API 원값(84.9231)을 재저장해도 중복 0건."""
+    deals = [("2026-06-12", 90000, 41, 84.92)]
+    db_path = tmp_path / "src.db"
+    engine, db = _new_db(db_path)
+    try:
+        _seed(db, deals=deals)
+    finally:
+        db.close()
+        engine.dispose()
+
+    out_dir = tmp_path / "data"
+    out_dir.mkdir()
+    export_static(db_path, out_dir)
+
+    engine2, db2 = _new_db(tmp_path / "legacy.db")
+    try:
+        hydrate_db_from_snapshot(db2, out_dir)
+        assert db2.query(Transaction).count() == 1
+        saved = save_transactions(db2, "4146310200", _raw_items(deals=deals, areas=["84.9231"]))
+        assert saved == 0, f"2자리 면적 스냅샷에서 중복 INSERT됨: {saved}건"
+        assert db2.query(Transaction).count() == 1
+    finally:
+        db2.close()
+        engine2.dispose()
+
+
+def test_canceled_report_converts_existing_row_across_area_precision(tmp_path):
+    """해제 신고가 면적 2자리/4자리 차이를 넘어 기존 유효 행을 해제로 전환(중복 INSERT 없음)."""
+    deals = [("2026-06-12", 90000, 41, 84.92)]
+    engine, db = _new_db(tmp_path / "cancel.db")
+    try:
+        _seed(db, deals=deals)
+        saved = save_transactions(
+            db, "4146310200", _raw_items(deals=deals, areas=["84.9231"], canceled=True)
+        )
+        assert saved == 0
+        rows = db.query(Transaction).all()
+        assert len(rows) == 1, f"해제 신고가 별도 행으로 적재됨: {len(rows)}행"
+        assert rows[0].is_canceled == 1
+        assert rows[0].cancel_day == "26.11.25"
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_dedupe_transactions_merges_duplicates(tmp_path):
+    """중복 3벌(유효 2 + 해제 1) → 1벌로 정리, 해제 상태는 OR 병합."""
+    engine, db = _new_db(tmp_path / "dup.db")
+    try:
+        _seed(db, deals=[("2026-06-12", 90000, 41, 84.9231)])
+        cid, utid = db.query(Transaction.complex_id, Transaction.unit_type_id).first()
+        for area, canceled in ((84.92, 0), (84.9231, 0), (84.9231, 1)):
+            db.add(Transaction(
+                complex_id=cid, unit_type_id=utid, price=90000, floor=41,
+                deal_date="2026-06-12", area=area, deal_type="중개거래", is_canceled=canceled,
+            ))
+        db.commit()
+        assert db.query(Transaction).count() == 4
+
+        summary = dedupe_transactions(db)
+        assert summary["deleted"] == 3
+        rows = db.query(Transaction).all()
+        assert len(rows) == 1
+        assert rows[0].is_canceled == 1
+    finally:
+        db.close()
+        engine.dispose()
+
+
 if __name__ == "__main__":
     test_snapshot_files_and_schema()
     print("PASS: test_snapshot_files_and_schema")
-    print("ALL 1 SNAPSHOT TESTS PASSED")
+    print("ALL 1 SNAPSHOT TESTS PASSED (round-trip tests need pytest tmp_path)")
