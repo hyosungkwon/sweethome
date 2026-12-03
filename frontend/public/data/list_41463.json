@@ -1,1 +1,1 @@
-{"available":false,"reason":"1040: 네이버 단지번호 미입력(config 큐레이션 전); 17: 네이버 단지번호 미입력(config 큐레이션 전); 33: 네이버 단지번호 미입력(config 큐레이션 전); 37: 네이버 단지번호 미입력(config 큐레이션 전); 96: 네이버 단지번호 미입력(config 큐레이션 전); 36: 네이버 단지번호 미입력(config 큐레이션 전)","generated_at":"2026-12-04 03:13"}
+{"available":false,"reason":"1040: URLError: <urlopen error timed out>; 17: URLError: <urlopen error timed out>; 33: URLError: <urlopen error timed out>; 37: URLError: <urlopen error timed out>; 96: URLError: <urlopen error timed out>; 36: URLError: <urlopen error timed out>","generated_at":"2026-12-04 03:55"}

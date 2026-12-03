@@ -2,8 +2,9 @@
 
 > **읽는 사람**: PC에서 Antigravity(`agy`) / Gemini CLI로 이 저장소를 구현하는 작업자.
 > **먼저 읽을 것**: `AGENTS.md`(버전·검증·보안 규칙, 충돌 시 이 문서보다 우선) → `README.md` → `PHASE13_NEXT_PLAN.md`(Phase 13 실행 계획, **A-1~B-4 전부 완료**) → 이 문서.
-> **작성 기준**: 2026-12-04 02:55 KST · `main` = `5fc58ae`(`v1.17.0`) · 라이브 <https://hyosungkwon.github.io/sweethome/>
-> **작업 순서**: **작업 5(최우선) → 1 → 2 → 3 → 4**. 작업마다 `git pull --rebase` → `pytest` → `npm run build` → 커밋 → `git push origin main`.
+> **작성 기준**: 2026-12-04 04:00 KST · `main` = `v1.18.0`(`9db48ab` + 후속 데이터·문서 커밋) · 라이브 <https://hyosungkwon.github.io/sweethome/>
+> **갱신(2026-12-04 04:00)**: **작업 5(등록 매물·호가) A단계 코드 구현 완료** · **작업 4-1·4-2 완료** · 남은 것은 ⑴ 네이버 실제 수집 성공 확인, ⑵ 워크플로 파일 수정(PC 전용), ⑶ 사용자 결정 2건(1040 목표가, 전월세 활용신청)이다.
+> **작업 순서**: **작업 5 A단계 ✅ 완료(실수집 확인만 남음) → 1 → 2 → 3 → 4-3**. 작업마다 `git pull --rebase` → `pytest` → `npm run build` → 커밋 → `git push origin main`.
 > **추가(2026-12-04)**: 사용자 요청으로 **작업 5(등록 매물·호가 분석)**를 신설했다. 번호는 마지막이지만 **다른 작업보다 먼저 착수한다**(5-8 구현 순서 참고).
 
 ---
@@ -18,6 +19,8 @@
 | **B-1** 총부대비용 비교 | `v1.15.0` · `473f881` | `/compare-cost` |
 | **B-2 / B-4** 임장 12항목·실거주 카드 | `v1.16.0` · `9959d8f` | `/deals`, `/complex/:id` |
 | **B-3** 07:00 스냅샷 → 텔레그램 | `v1.17.0` · `5fc58ae` | `backend/scripts/notify_alerts.py` + `update-snapshot.yml` 3스텝(cache 복원 → 발송 → cache 저장) |
+| **작업 5 (A단계)** 등록 매물·호가 수집·분석 | `v1.18.0` · `9db48ab` | `config/listing_sources.json`(6단지 매핑) · `backend/scripts/collect_listings.py` · `import_listings.py` · `backend/services/listing_analysis.py` · `listings_index.json`/`list_41463.json` · 단지 상세 매물 표·의견 박스 · 대시보드 `신규·인하` 배지 · `LISTING_BARGAIN`/`LISTING_PRICE_CUT` 알림 |
+| **작업 4-1·4-2** 버전 문구·알림 재발송 | `v1.18.0` | `/` 문구가 `app.version` 참조 · 상태 파일 소실 시 24시간 내 발송분 시드(30분 이내 신규 알림은 정상 발송) |
 
 **라이브 실측(2026-12-04 02:50, `data/meta.json`)**
 ```text
@@ -28,11 +31,24 @@ exported_at 2026-12-03 23:49
 ```
 - `data/alerts.json`에는 실제 알림 2건이 이미 있다(힐스테이트기흥 84㎡ 2026-12-01 10.21억 = 목표 11억 이하 / 3개월 중위 대비 −5%).
 - `backend/main.py`의 FastAPI `version="1.17.0"`과 `/` 안내 문구가 서로 다르다(아래 작업 4).
-- **등록 매물(호가) 데이터는 아직 없다.** `frontend/public/data/`에 `listings_index.json`·`list_<lawd>.json`이 없고, 앱은 **신고가 끝난 실거래만** 보여준다. 이번 **작업 5**에서 신설한다.
+- **등록 매물(호가) 파일은 생성됐지만 `available: false`** — 6단지 네이버 단지번호는 입력했으나(2026-12-04), 이 환경에서 `new.land.naver.com` 이 타임아웃/`TOO_MANY_REQUESTS` 로 막혀 실제 수집이 아직 성공하지 못했다. 웹은 "매물 정보 없음"을 띄우고 빌드·배포는 정상이다. 07:00 Actions 또는 PC에서 `--source naver --dry-run` 으로 첫 성공을 확인한다.
 
 ---
 
 ## 작업 5. 등록 매물(호가·급매·변동) 수집 및 실거래 대비 분석 의견 — 웹 + 텔레그램 (**P0 · 최우선 착수**)
+
+
+**구현 현황 (2026-12-04 04:00 KST · `v1.18.0`)** — 코드·문서·테스트·배포까지 끝났고, 남은 것은 **실제 수집 성공 1회 확인**과 **PC 전용 워크플로 수정**이다.
+
+| 단계 | 상태 | 실제 위치 / 남은 일 |
+|---|---|---|
+| 5-1 스키마(`listings_index.json` / `list_<lawd>.json`) | ✅ | `backend/scripts/collect_listings.py` · 두 파일 모두 저장소에 커밋됨(현재 `available:false`) |
+| 5-2 수집 전략(네이버 → 수동 → none) | ✅ 코드 / ⏳ 실수집 | `--source naver\|manual\|none`, `--from-file`, `--complex`, `--dry-run` · `import_listings.py` · `config/listing_sources.json` 6단지 네이버 번호 입력(2026-12-04) · **이 환경에서 네이버 접속 차단으로 실수집 미확인** |
+| 5-3 의견 템플릿(6규칙)·`next_floor_tx` | ✅ | `backend/services/listing_analysis.py` (`build_complex_opinion`·`build_summary_opinion`), 표본 3건 미만이면 `null` |
+| 5-4 웹 UI | ✅ | `frontend/src/pages/ComplexDetail.jsx`(`ListingBoard`), `Dashboard.jsx`(`WatchlistMiniCard` 배지), `frontend/src/api/listings.js` · 새 라우트 없음 |
+| 5-5 텔레그램 | ✅ | `notify_alerts.py`(`LISTING_BARGAIN`·`LISTING_PRICE_CUT`, `listing_id` 중복키, 5건 상한) · `export_static.py` 알림 생성 |
+| 5-6 수용 기준 | 대부분 ✅ | 실패 경로·표본부족·재발송 차단·5건 상한 모두 테스트로 고정(`backend/tests/test_listings.py` 27건). **남음: 실제 매물 데이터 1건 이상** |
+| 워크플로 스텝(`skip_listings` 입력·`continue-on-error` 명시) | ⏳ PC 전용 | `update_snapshot.py` 안에서 폴백·요약까지 처리하므로 **워크플로 수정 없이도 동작**한다. 입력·스텝 추가는 PC에서만 푸시 가능 |
 
 **왜** — 지금 SweetHome은 **국토부에 신고가 끝난 실거래만** 보여준다. 실거래 신고는 계약 후 30~60일 늦게 들어오므로 "지금 시장"이 아니다. 사용자는 매일 아침 브리핑에서 **현재 등록 매물의 호가·층수·급매 변동**을 실거래 중위가와 직접 비교해 판단해 왔고(예: 2026-11-30 `기흥역더퍼스트푸르지오 102동 803호 8층`, 7~9일 전 10억 2,000만 원 → 하루 만에 5,000만 원 인하한 **9억 7,000만 원 급매**, 실거래 3개월 중위 9억 3,000만 원 대비 +4.3%), 이 비교를 **사람이 매일 손으로** 하고 있다. 같은 판단을 웹과 텔레그램(`SweethomeK`)이 자동으로 해 주는 것이 이 작업의 목표다.
 
@@ -224,7 +240,7 @@ Actions에는 LLM 키가 없고, 같은 입력에 같은 문장이 나와야 신
 **왜** — `update-snapshot.yml`의 cron(`0 22 * * *` UTC = 07:00 KST)이 등록돼 있는데, **스케줄로 실행된 기록이 0건**이다(지금까지 전부 `workflow_dispatch` 수동 실행). 즉 매일 아침 자동 갱신이 실제로 도는지 아직 확인된 적이 없다. 이게 안 돌면 07:00 텔레그램(B-3)도 영원히 안 온다.
 
 **할 일**
-1. 2026-12-04 07:00 KST 이후 확인
+1. 2026-12-04 07:00 KST 이후 확인 — **2026-12-04 03:30 확인 시점까지 `--event schedule` 실행 0건**(예정된 07:00 실행으로 판정)
    ```bash
    gh run list -R hyosungkwon/sweethome --event schedule --limit 5
    gh run list -R hyosungkwon/sweethome --workflow=update-snapshot.yml --limit 5
@@ -245,9 +261,9 @@ Actions에는 LLM 키가 없고, 같은 입력에 같은 문장이 나와야 신
 
 | # | 위치 | 현상 | 수정 |
 |---|---|---|---|
-| 1 | `backend/main.py:267` | `/` 안내 문구가 `"SweetHome API v1.13.1 가동 중"` **하드코딩** — 실제 앱 버전은 `1.17.0` | `app.version`을 참조해 문구 생성. 버전 올릴 때 같이 바뀌게 |
-| 2 | `backend/scripts/notify_alerts.py` | `state/alert_sent.json`이 없으면(캐시 만료) `alerts.json` 전체를 신규로 보고 **옛 알림을 다시 발송** | `sent_at`이 24시간 이내인 항목은 발송 완료로 시드(작업 1-5와 동일 수정) |
-| 3 | `.github/workflows/update-snapshot.yml` | `notify` 스텝이 `continue-on-error: true`라 **키 미설정도 조용히 통과** | 로그에 "TELEGRAM_BOT_TOKEN 미설정 — 발송 생략"을 명시적으로 남긴다(실패는 아님) |
+| 1 ✅ | `backend/main.py` | `/` 안내 문구가 `"SweetHome API v1.13.1 가동 중"` **하드코딩** — 실제 앱 버전은 `1.17.0` | `app.version`을 참조해 문구 생성. 버전 올릴 때 같이 바뀌게 (**v1.18.0에서 완료**) |
+| 2 ✅ | `backend/scripts/notify_alerts.py` | `state/alert_sent.json`이 없으면(캐시 만료) `alerts.json` 전체를 신규로 보고 **옛 알림을 다시 발송** | `sent_at`이 24시간 이내인 항목은 발송 완료로 시드(작업 1-5와 동일 수정). **v1.18.0 완료** — 단, 30분 이내에 만들어진 알림은 시드하지 않아 그날 알림이 누락되지 않는다 |
+| 3 ⏳ | `.github/workflows/update-snapshot.yml` | `notify` 스텝이 `continue-on-error: true`라 **키 미설정도 조용히 통과** | 로그·실행 요약에 "TELEGRAM_BOT_TOKEN 미설정 — 발송 생략"을 남긴다. 스크립트 쪽 로그는 v1.18.0에서 보강됨, **워크플로 문구는 PC에서만** 수정 가능 |
 
 **수용 기준**
 - [ ] `/health`·`/` 응답의 버전이 한 곳(`app.version`)에서 나온다
@@ -294,11 +310,16 @@ cd frontend && npm ci && npm run build && cd ..
 # 데이터 정합성(라이브)
 curl -s https://hyosungkwon.github.io/sweethome/data/meta.json | python -c "import json,sys;m=json.load(sys.stdin);print({k:m.get(k) for k in ['total_transactions','total_transactions_unique','total_rents','total_predictions','exported_at']})"
 
-# 알림 미리보기(발송 없음)
+# 등록 매물(호가) — 수집 실패 경로 / 수동 파일 / 실제 수집
+python backend/scripts/collect_listings.py --source none
+python backend/scripts/import_listings.py --file listings_manual.json
+python backend/scripts/collect_listings.py --source naver --complex 1040 --dry-run
+
+# 알림 미리보기(발송 없음) — 실거래 + 매물 알림 함께 출력
 python backend/scripts/notify_alerts.py --dry-run
 
 # Actions
 gh run list -R hyosungkwon/sweethome --limit 5
 ```
 
-*기준 커밋 `5fc58ae`(`v1.17.0`) · 다음 갱신: 작업 5 → 1~4 완료 후*
+*기준 커밋 `v1.18.0`(`9db48ab`, 2026-12-04 04:00) · 다음 갱신: 07:00 스케줄 실행 확인 + 실제 매물 수집 성공 후*

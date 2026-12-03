@@ -996,7 +996,11 @@ function ListingBoard({ complex }) {
       <div className="card space-y-1">
         <h2 className="text-sm font-semibold text-gray-300">현재 등록 매물 · 호가 변동</h2>
         <p className="text-xs text-gray-500">매물 정보 없음 — 매일 07:00 수집(현재 수집 실패/미지원)</p>
-        {state.reason && <p className="text-[11px] text-gray-600">사유: {state.reason}</p>}
+        {state.reason && (
+          <p className="text-[11px] text-gray-600" title={state.reason}>
+            사유: {String(state.reason).split(';')[0]}{String(state.reason).includes(';') ? ' 외' : ''}
+          </p>
+        )}
       </div>
     )
   }

@@ -10,7 +10,11 @@
     "max_requests_total": 60,
     "delay_seconds": 2.5,
     "retries": 3,
-    "retry_backoff_seconds": [5, 15, 45],
+    "retry_backoff_seconds": [
+      5,
+      15,
+      45
+    ],
     "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
     "referer": "https://new.land.naver.com/",
     "stop_on_tos_violation": true
@@ -20,61 +24,67 @@
       "complex_name": "기흥역더퍼스트푸르지오",
       "lawd_cd": "41463",
       "unit_area_hint": 84.92,
-      "naver_complex_no": null,
+      "naver_complex_no": "109893",
       "hogangnono_id": null,
       "enabled": true,
-      "curation": "TODO",
-      "note": "네이버 단지번호 미입력 — 네이버 부동산 앱에서 단지 열고 공유 링크의 complexNo를 이 값에 넣는다. 입력 전에는 수집을 건너뛰고 로그에 남긴다."
+      "curation": "mapped_2026-12-04",
+      "note": "2026-12-04 매핑: 네이버 부동산 단지 링크(complexes/109893)를 단지 주소·세대수로 대조. 첫 수집 시 수집기가 응답 단지명을 설정과 비교한다.",
+      "verification": "third_party_link(주소·세대수 대조) + 수집기 단지명 대조"
     },
     "17": {
       "complex_name": "기흥역센트럴푸르지오",
       "lawd_cd": "41463",
       "unit_area_hint": 84.74,
-      "naver_complex_no": null,
+      "naver_complex_no": "110526",
       "hogangnono_id": null,
       "enabled": true,
-      "curation": "TODO",
-      "note": "네이버 단지번호 미입력"
+      "curation": "mapped_2026-12-04",
+      "note": "2026-12-04 매핑: 네이버 부동산 단지 링크(complexes/110526)를 단지 주소·세대수로 대조. 첫 수집 시 수집기가 응답 단지명을 설정과 비교한다.",
+      "verification": "third_party_link(주소·세대수 대조) + 수집기 단지명 대조"
     },
     "33": {
       "complex_name": "기흥역파크푸르지오",
       "lawd_cd": "41463",
       "unit_area_hint": 84.96,
-      "naver_complex_no": null,
+      "naver_complex_no": "111334",
       "hogangnono_id": null,
       "enabled": true,
-      "curation": "TODO",
-      "note": "네이버 단지번호 미입력"
+      "curation": "mapped_2026-12-04",
+      "note": "2026-12-04 매핑: 네이버 부동산 단지 링크(complexes/111334)를 단지 주소·세대수로 대조. 첫 수집 시 수집기가 응답 단지명을 설정과 비교한다.",
+      "verification": "third_party_link(주소·세대수 대조) + 수집기 단지명 대조"
     },
     "37": {
       "complex_name": "기흥역 롯데캐슬 레이시티",
       "lawd_cd": "41463",
       "unit_area_hint": 84.12,
-      "naver_complex_no": null,
+      "naver_complex_no": "109108",
       "hogangnono_id": null,
       "enabled": true,
-      "curation": "TODO",
-      "note": "네이버 단지번호 미입력"
+      "curation": "mapped_2026-12-04",
+      "note": "2026-12-04 매핑: 네이버 부동산 단지 링크(complexes/109108)를 단지 주소·세대수로 대조. 첫 수집 시 수집기가 응답 단지명을 설정과 비교한다.",
+      "verification": "third_party_link(주소·세대수 대조) + 수집기 단지명 대조"
     },
     "96": {
       "complex_name": "기흥역더샵",
       "lawd_cd": "41463",
       "unit_area_hint": 84.98,
-      "naver_complex_no": null,
+      "naver_complex_no": "111385",
       "hogangnono_id": null,
       "enabled": true,
-      "curation": "TODO",
-      "note": "네이버 단지번호 미입력"
+      "curation": "mapped_2026-12-04",
+      "note": "2026-12-04 매핑: 네이버 부동산 단지 링크(complexes/111385)를 단지 주소·세대수로 대조. 첫 수집 시 수집기가 응답 단지명을 설정과 비교한다.",
+      "verification": "third_party_link(주소·세대수 대조) + 수집기 단지명 대조"
     },
     "36": {
       "complex_name": "힐스테이트기흥",
       "lawd_cd": "41463",
       "unit_area_hint": 84.95,
-      "naver_complex_no": null,
+      "naver_complex_no": "109996",
       "hogangnono_id": null,
       "enabled": true,
-      "curation": "TODO",
-      "note": "네이버 단지번호 미입력"
+      "curation": "mapped_2026-12-04",
+      "note": "2026-12-04 매핑: 네이버 부동산 단지 링크(complexes/109996)를 단지 주소·세대수로 대조. 첫 수집 시 수집기가 응답 단지명을 설정과 비교한다.",
+      "verification": "third_party_link(주소·세대수 대조) + 수집기 단지명 대조"
     }
   }
 }

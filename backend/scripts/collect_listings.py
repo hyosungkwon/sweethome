@@ -727,6 +727,10 @@ def run_collect(
                 requests_made += used
                 if err:
                     failures[str(cid)] = err
+                elif not recs:
+                    # 200인데 84㎡ 매매 매물이 0건 → 응답 스키마가 바뀌었거나 평형 필터가 어긋난 경우가 많다.
+                    # 빈 결과로 이전 데이터를 지우지 않고, 그 단지만 어제 데이터 유지 + 사유 기록.
+                    skipped[str(cid)] = "매물 0건(응답 스키마/면적 필터 확인 필요) — 이전 데이터 유지"
                 else:
                     records_by_complex[str(cid)] = recs
                     collected_at = generated_at

@@ -372,18 +372,32 @@ async def run_molit_incremental(db, backfill_months: int, recent_months: int, ma
 
 def run_listings_step(db_path: Path, out_dir: Path, source: str = "auto") -> dict:
     """등록 매물(호가) 수집 스텝 — 실패해도 예외를 밖으로 던지지 않는다(작업 5)."""
+    def _summarize(line: str) -> None:
+        """워크플로 실행 요약에도 한 줄 남긴다(조용한 실패 금지 — 작업 4-3)."""
+        summary_path = os.getenv("GITHUB_STEP_SUMMARY")
+        if not summary_path:
+            return
+        try:
+            with open(summary_path, "a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+        except OSError:
+            pass
+
     try:
         from scripts.collect_listings import run_collect
 
         result = run_collect(out_dir=out_dir, source=source, db_path=db_path)
         if result.get("available"):
             print(f"[Listings] 완료 — 단지별 매물 {result.get('counts')} · 기준일 {result.get('ref_date')} · source {result.get('source')}")
+            _summarize(f"- 등록 매물(호가): 수집 완료 {result.get('counts')} (기준일 {result.get('ref_date')}, source {result.get('source')})")
         else:
             detail = result.get("failures") or result.get("skipped")
             print(f"[Listings] 매물 없음/수집 실패 — 기존 데이터 유지 여부와 무관하게 배포는 계속합니다. 사유: {detail}")
+            _summarize(f"- 등록 매물(호가): **수집 실패/미지원** — 기존 데이터 유지, 웹은 '매물 정보 없음'. 사유: `{detail}`")
         return result
     except Exception as e:  # noqa: BLE001 — 매물은 부가 데이터이므로 어떤 오류도 배포를 막지 않는다
         print(f"[Listings] 경고: 매물 수집 실패 (계속 진행): {e}")
+        _summarize(f"- 등록 매물(호가): 수집 예외 `{e}` — 배포는 계속")
         return {"available": False, "error": str(e)}
 
 
