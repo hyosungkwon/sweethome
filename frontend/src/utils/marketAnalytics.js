@@ -15,12 +15,71 @@ function medianNum(arr) {
     : sorted[mid]
 }
 
+function formatLocalYmd(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 function shiftDaysStr(dateStr, days) {
-  if (!dateStr) return ''
-  const d = new Date(dateStr.slice(0, 10) + 'T00:00:00')
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}/.test(dateStr)) return ''
+  const y = Number(dateStr.slice(0, 4))
+  const m = Number(dateStr.slice(5, 7))
+  const day = Number(dateStr.slice(8, 10))
+  const d = new Date(y, m - 1, day)
   if (isNaN(d.getTime())) return ''
   d.setDate(d.getDate() - days)
-  return d.toISOString().slice(0, 10)
+  return formatLocalYmd(d)
+}
+
+export function periodMonths(period) {
+  if (period === '3m') return 3
+  if (period === '6m') return 6
+  if (period === '1y') return 12
+  if (period === '2y') return 24
+  if (period === '3y') return 36
+  return null
+}
+
+/**
+ * 기준일(YYYY-MM-DD)에서 N개월 전 날짜를 로컬 달력 연산으로 반환 (UTC 변환 밀림 방지).
+ */
+export function cutoffDateStr(refDateStr, months) {
+  let y, m, d
+  if (refDateStr && /^\d{4}-\d{2}-\d{2}/.test(refDateStr)) {
+    y = Number(refDateStr.slice(0, 4))
+    m = Number(refDateStr.slice(5, 7))
+    d = Number(refDateStr.slice(8, 10))
+  } else {
+    const now = new Date()
+    y = now.getFullYear()
+    m = now.getMonth() + 1
+    d = now.getDate()
+  }
+  const totalM = y * 12 + (m - 1) - months
+  const ny = Math.floor(totalM / 12)
+  const nm = (totalM % 12) + 1
+  const maxD = new Date(ny, nm, 0).getDate()
+  const nd = Math.min(d, maxD)
+  return `${ny}-${String(nm).padStart(2, '0')}-${String(nd).padStart(2, '0')}`
+}
+
+/**
+ * 거래 필터 (기본 includeDirect=false 로 백엔드 기본값과 일치).
+ */
+export function filterTxs(txs, { unitTypeId, period, includeDirect = false, refDate = null } = {}) {
+  let list = txs || []
+  if (unitTypeId != null) {
+    list = list.filter(t => t.unit_type_id === Number(unitTypeId))
+  }
+  if (!includeDirect) {
+    list = list.filter(t => t.deal_type !== '직거래')
+  }
+  const m = periodMonths(period)
+  if (m && list.length > 0) {
+    const latestDate = refDate || list[0]?.deal_date
+    const cut = cutoffDateStr(latestDate, m)
+    list = list.filter(t => (t.deal_date || '') >= cut)
+  }
+  return list
 }
 
 export function classifyDiscountBadge(discountPct) {

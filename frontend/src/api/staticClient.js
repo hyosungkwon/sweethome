@@ -11,7 +11,8 @@ import {
   calcHoldVsBuy,
   simulateLoan,
 } from '../constants/regionRules'
-import { computeFloorStats, computeRentMetrics } from '../utils/marketAnalytics'
+import { computeFloorStats, computeRentMetrics, cutoffDateStr, filterTxs } from '../utils/marketAnalytics'
+export { cutoffDateStr, filterTxs }
 
 const PYEONG = 3.3058
 const WL_STORAGE_KEY = 'sweethome_static_watchlist_v1'
@@ -50,10 +51,15 @@ function dataUrl(file) {
 
 async function fetchJson(file) {
   if (cache.has(file)) return cache.get(file)
-  const promise = fetch(dataUrl(file)).then(res => {
-    if (!res.ok) throw new Error(`스냅샷 파일 로드 실패: ${file}`)
-    return res.json()
-  })
+  const promise = fetch(dataUrl(file))
+    .then(res => {
+      if (!res.ok) throw new Error(`스냅샷 파일 로드 실패: ${file}`)
+      return res.json()
+    })
+    .catch(err => {
+      cache.delete(file)
+      throw err
+    })
   cache.set(file, promise)
   return promise
 }
@@ -85,38 +91,6 @@ async function getTxForComplex(complexId, { includeCanceled = false } = {}) {
   } catch {
     return []
   }
-}
-
-function periodMonths(period) {
-  if (period === '3m') return 3
-  if (period === '6m') return 6
-  if (period === '1y') return 12
-  if (period === '2y') return 24
-  if (period === '3y') return 36
-  return null
-}
-
-function cutoffDateStr(refDateStr, months) {
-  const base = refDateStr ? new Date(refDateStr + 'T00:00:00') : new Date()
-  base.setMonth(base.getMonth() - months)
-  return base.toISOString().slice(0, 10)
-}
-
-function filterTxs(txs, { unitTypeId, period, includeDirect = true, refDate = null } = {}) {
-  let list = txs
-  if (unitTypeId != null) {
-    list = list.filter(t => t.unit_type_id === Number(unitTypeId))
-  }
-  if (!includeDirect) {
-    list = list.filter(t => t.deal_type !== '직거래')
-  }
-  const m = periodMonths(period)
-  if (m && list.length > 0) {
-    const latestDate = refDate || list[0]?.deal_date
-    const cut = cutoffDateStr(latestDate, m)
-    list = list.filter(t => (t.deal_date || '') >= cut)
-  }
-  return list
 }
 
 function simulateLocal(params) {
@@ -735,6 +709,9 @@ export const staticApi = {
       ...meta.backfill_status,
       canceled_count: meta.canceled_count ?? 0,
       direct_deal_count: meta.direct_deal_count ?? 0,
+      total_transactions: meta.total_transactions ?? null,
+      total_transactions_unique: meta.total_transactions_unique ?? null,
+      prediction_coverage: meta.prediction_coverage ?? null,
       data_latest_deal_date: meta.data_latest_deal_date ?? null,
       data_stale_days: meta.data_stale_days ?? null,
     }

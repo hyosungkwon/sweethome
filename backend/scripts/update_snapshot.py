@@ -154,20 +154,23 @@ def hydrate_db_from_snapshot(db, snapshot_dir: Path) -> None:
             tx_total += len(batch)
     print(f"[Hydrate] 실거래 {tx_total:,}건 복원")
 
-    # 4. CollectLogs 재구성 (이미 거래가 존재하는 (구, 월) 조합을 백필 완료로 기록 + 실제 월별 건수 반영)
+    # 4. CollectLogs 재구성 (거래가 존재하는 월 + 이전 수집에서 확인된 0건 월도 복원하여 불필요한 API 재조회 방지, A-4 #6)
     meta_file = snapshot_dir / "meta.json"
     last_dt = datetime.utcnow()
+    meta_data = {}
     if meta_file.exists():
-        meta = json.loads(meta_file.read_text(encoding="utf-8"))
-        last_str = meta.get("last_collected_at")
+        meta_data = json.loads(meta_file.read_text(encoding="utf-8"))
+        last_str = meta_data.get("last_collected_at")
         if last_str:
             try:
                 last_dt = datetime.strptime(last_str, "%Y-%m-%d %H:%M")
             except Exception:
                 pass
     log_batch = []
+    seen_log_keys: set[tuple[str, str]] = set()
     for lawd, month_counts in seen_lawd_month_counts.items():
         for ym, cnt in sorted(month_counts.items()):
+            seen_log_keys.add((lawd, ym))
             log_batch.append(CollectLog(
                 dong_code=lawd,
                 yyyymm=ym,
@@ -176,6 +179,19 @@ def hydrate_db_from_snapshot(db, snapshot_dir: Path) -> None:
                 source="backfill",
                 collected_at=last_dt,
             ))
+    for d_info in (meta_data.get("backfill_status") or {}).get("districts") or []:
+        lawd = d_info.get("lawd_cd")
+        for ym in d_info.get("zero_tx_yms") or []:
+            if lawd and ym and (lawd, ym) not in seen_log_keys:
+                seen_log_keys.add((lawd, ym))
+                log_batch.append(CollectLog(
+                    dong_code=lawd,
+                    yyyymm=ym,
+                    count=0,
+                    status="ok",
+                    source="backfill",
+                    collected_at=last_dt,
+                ))
     if log_batch:
         db.bulk_save_objects(log_batch)
         db.commit()

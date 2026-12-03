@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.13.1)
+## 주요 기능 (v1.13.2)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -135,6 +135,11 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.13.2** (Phase 13-0 / A-4 — v1.13.0 코드 소결함 7건 수정 및 회귀 테스트):
+  - **정적 클라이언트 안정화 (`marketAnalytics.js`, `staticClient.js`)**: `cutoffDateStr()`·`shiftDaysStr()` 순수 로컬 달력 연산으로 전환(UTC 변환 1일 밀림 제거), `fetchJson()` 실패 Promise 캐시 즉시 제거(일시 오류 영구 캐싱 방지), `filterTxs()` 기본값 `includeDirect=false`로 백엔드 정합
+  - **수집 현황·관측성 정합 (`export_static.py`, `admin.py`, `update_snapshot.py`, `Analysis.jsx`, `update-snapshot.yml`)**: `molit_enabled`를 API 키 또는 최근 3일 이내 수집 이력 기준으로 판정(`data_source` 메타 추가), 36개월 백필 분모에서 당월(신고 대기) 제외(직전 35개월 완료 기준 + `current_month_pending` 배지), `zero_tx_yms` hydrate 복원, Actions `$GITHUB_STEP_SUMMARY`에 고유 거래 수·전월세·예측 커버리지·0건 월 추가
+  - **회귀 테스트 (`test_export_static.py`, `ci.yml`)**: `zero_tx_yms` 왕복·당월 제외·`molit_enabled` pytest 테스트 및 `cutoffDateStr`·`filterTxs` CI JS 패리티 검증 추가
 
 - **v1.13.1** (Phase 13-0 / A-1 — 거래 중복 적재 수정 및 스냅샷 정리):
   - **중복 판정 정규화 (`molit.py`)**: `save_transactions()`가 전용면적을 **소수 2자리 기준**(`area_key` = `round(x, 2)`, 비교 창 ±0.0055㎡)으로 판정한다 — 스냅샷 복원값(84.92)과 API 원값(84.9231), 반내림 경계(133.29 vs 133.295)를 같은 거래로 본다. 정확 일치 비교로 매 재수집마다 전 거래가 중복 INSERT되던 원인 제거. 해제 신고는 면적 정밀도가 달라도 기존 유효 행을 해제로 전환하고, 같은 응답에 정상·해제가 함께 오면 **해제 우선**(유효 행 미저장)으로 해제 거래가 되살아나지 않게 한다

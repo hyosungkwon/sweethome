@@ -139,13 +139,18 @@ export default function Analysis() {
           </div>
           <p className="text-xs text-gray-500 mt-2">
             {status.total_months_collected}개월 완료 / {status.total_months_expected}개월 목표
-            ({status.districts.length}개 구 × {EXPECTED_MONTHS}개월)
+            ({status.districts.length}개 구 × 완료 월 기준 · 당월 신고 대기 별도)
             {(status.canceled_count > 0 || status.direct_deal_count > 0) && (
               <span className="ml-2 text-gray-400">
                 · 해제 {status.canceled_count?.toLocaleString() || 0}건 · 직거래 {status.direct_deal_count?.toLocaleString() || 0}건
               </span>
             )}
           </p>
+          {status.total_transactions != null && status.total_transactions_unique != null && status.total_transactions !== status.total_transactions_unique && (
+            <p className="text-xs text-yellow-400 mt-1.5">
+              ⚠️ 행 수({status.total_transactions.toLocaleString()})와 고유 거래 수({status.total_transactions_unique.toLocaleString()})에 차이가 있습니다. 중복 정리 점검이 필요합니다.
+            </p>
+          )}
         </div>
       )}
 
@@ -178,6 +183,9 @@ export default function Analysis() {
                 <div className="flex items-center justify-between text-xs text-gray-400 sm:contents">
                   <div className="sm:col-span-2 sm:text-center">
                     <p className="text-xs text-gray-400">{d.months_collected}<span className="text-gray-600">/{d.months_expected}개월</span></p>
+                    {d.current_month_pending && (
+                      <p className="text-[10px] text-gray-500 mt-0.5">이번 달 신고 대기</p>
+                    )}
                   </div>
                   <div className="sm:col-span-1 sm:text-right">
                     <p className="text-xs text-gray-400">{d.tx_count.toLocaleString()}건</p>

@@ -21,7 +21,7 @@ if str(BACKEND_DIR) not in sys.path:
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from models import Base, Complex, Region, Transaction, UnitType, ensure_schema_migrations
+from models import Base, CollectLog, Complex, Region, Transaction, UnitType, ensure_schema_migrations
 from scripts.dedupe_transactions import dedupe_transactions
 from scripts.export_static import export_static
 from scripts.update_snapshot import hydrate_db_from_snapshot
@@ -270,6 +270,61 @@ def test_dedupe_transactions_merges_duplicates(tmp_path):
     finally:
         db.close()
         engine.dispose()
+
+
+def test_a4_backfill_zero_tx_roundtrip_and_molit_enabled(tmp_path, monkeypatch):
+    """Phase 13-0(A-4): zero_tx_yms 왕복 복원, 당월 제외(months_expected=35), molit_enabled 최근 수집 반영."""
+    from datetime import date, datetime, timedelta
+
+    monkeypatch.delenv("MOLIT_API_KEY", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+    out_dir = tmp_path / "data"
+    out_dir.mkdir()
+    db_path = tmp_path / "src.db"
+    engine, db = _new_db(db_path)
+    try:
+        _seed(db)
+        today = date.today()
+        prev_y, prev_m = (today.year - 1, 12) if today.month == 1 else (today.year, today.month - 1)
+        prev_ym = f"{prev_y}{str(prev_m).zfill(2)}"
+        db.add(CollectLog(
+            dong_code="41463",
+            yyyymm=prev_ym,
+            count=0,
+            status="ok",
+            source="backfill",
+            collected_at=datetime.utcnow() - timedelta(hours=2),
+        ))
+        db.commit()
+    finally:
+        db.close()
+        engine.dispose()
+
+    export_static(db_path, out_dir)
+    meta = json.loads((out_dir / "meta.json").read_text(encoding="utf-8"))
+    assert meta["data_source"] == "local"
+    assert meta["molit_enabled"] is True, "최근 3일 이내 수집 기록이 있으면 키 미설정이라도 true여야 함"
+    bs = meta["backfill_status"]
+    giheung = next(d for d in bs["districts"] if d["lawd_cd"] == "41463")
+    assert giheung["months_expected"] == 35, f"당월 제외 직전 35개월 기준: {giheung['months_expected']}"
+    assert giheung["current_month_pending"] is True
+    assert prev_ym in giheung["zero_tx_yms"]
+    assert giheung["zero_tx_months"] >= 1
+
+    # hydrate 복원 시 zero_tx_yms도 CollectLog(count=0)로 복원되는지 확인
+    engine2, db2 = _new_db(tmp_path / "hydrated.db")
+    try:
+        hydrate_db_from_snapshot(db2, out_dir)
+        zero_logs = (
+            db2.query(CollectLog)
+            .filter(CollectLog.dong_code == "41463", CollectLog.yyyymm == prev_ym, CollectLog.count == 0)
+            .all()
+        )
+        assert len(zero_logs) == 1, f"zero_tx_yms hydrate 실패: {len(zero_logs)}"
+    finally:
+        db2.close()
+        engine2.dispose()
 
 
 if __name__ == "__main__":

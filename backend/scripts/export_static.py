@@ -438,19 +438,24 @@ def export_static(db_path: Path, out_dir: Path) -> None:
         region_summary = sorted(region_summary_map.values(), key=lambda x: -x["total"])
 
         # 5. Backfill status & tx_stats (Analysis 페이지용)
-        months_expected = DEFAULT_BACKFILL_MONTHS  # 36개월(3년)
+        # 당월(신고 지연 구간)은 모집단에서 제외하여 6개 구가 동일한 완료 월 창(35개월)으로 집계되게 한다 (A-4 #7).
         today_d = date.today()
+        current_ym = f"{today_d.year}{str(today_d.month).zfill(2)}"
         expected_yms: set[str] = set()
         yy, mm = today_d.year, today_d.month
-        for _ in range(months_expected):
-            expected_yms.add(f"{yy}{str(mm).zfill(2)}")
+        for idx in range(DEFAULT_BACKFILL_MONTHS):
+            ym_str = f"{yy}{str(mm).zfill(2)}"
+            if idx > 0:  # 당월(idx == 0) 제외
+                expected_yms.add(ym_str)
             mm -= 1
             if mm == 0:
                 mm = 12
                 yy -= 1
+        months_expected = len(expected_yms)
 
         district_rows = []
         total_collected = 0
+        total_zero_tx_months = 0
         for lawd_cd, name in DISTRICT_LIST:
             months_done = (
                 db.query(func.count(func.distinct(CollectLog.yyyymm)))
@@ -463,8 +468,8 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 )
                 .scalar() or 0
             )
-            zero_tx_months = (
-                db.query(func.count(func.distinct(CollectLog.yyyymm)))
+            zero_ym_rows = (
+                db.query(func.distinct(CollectLog.yyyymm))
                 .filter(
                     CollectLog.dong_code == lawd_cd,
                     CollectLog.source == "backfill",
@@ -472,8 +477,25 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                     CollectLog.count == 0,
                     CollectLog.yyyymm.in_(expected_yms),
                 )
-                .scalar() or 0
+                .all()
             )
+            zero_tx_yms = sorted(r[0] for r in zero_ym_rows if r[0])
+            zero_tx_months = len(zero_tx_yms)
+            total_zero_tx_months += zero_tx_months
+
+            # 당월 거래 유무 확인 (이번 달 신고 대기 표기용, A-4 #6)
+            cur_month_has_tx = (
+                db.query(func.count(CollectLog.id))
+                .filter(
+                    CollectLog.dong_code == lawd_cd,
+                    CollectLog.source == "backfill",
+                    CollectLog.status == "ok",
+                    CollectLog.count > 0,
+                    CollectLog.yyyymm == current_ym,
+                )
+                .scalar() or 0
+            ) > 0
+
             months_done = min(months_done, months_expected)
             cids = get_complex_ids_for_district(db, lawd_cd)
             tx_cnt = (
@@ -490,8 +512,11 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 "name": name,
                 "months_collected": months_done,
                 "zero_tx_months": zero_tx_months,
+                "zero_tx_yms": zero_tx_yms,
+                "current_month": current_ym,
+                "current_month_pending": not cur_month_has_tx,
                 "months_expected": months_expected,
-                "percentage": round(months_done / months_expected * 100, 1),
+                "percentage": round(months_done / months_expected * 100, 1) if months_expected else 0.0,
                 "tx_count": tx_cnt,
             })
 
@@ -533,6 +558,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             "districts": district_rows,
             "total_months_expected": total_expected,
             "total_months_collected": total_collected,
+            "total_zero_tx_months": total_zero_tx_months,
             "percentage": round(total_collected / total_expected * 100, 1) if total_expected else 0,
             "last_run_at": last_log.collected_at.strftime("%Y-%m-%d %H:%M") if last_log and last_log.collected_at else None,
             "eligible_for_prediction": eligible_count,
@@ -554,8 +580,16 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             except ValueError:
                 data_stale_days = None
 
+        # A-4 #4: 로컬 export 시에도 최근 3일 내 수집 이력이 있으면 molit_enabled=True로 파생 + data_source 기록
+        has_api_key = bool((os.getenv("MOLIT_API_KEY") or "").strip())
+        recently_collected = False
+        if last_log and last_log.collected_at:
+            recently_collected = (datetime.utcnow() - last_log.collected_at).days <= 3
+        data_source = "ci" if os.getenv("GITHUB_ACTIONS") == "true" else "local"
+
         meta = {
             "exported_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "data_source": data_source,
             "last_collected_at": backfill_status["last_run_at"],
             "last_dong_code": last_log.dong_code if last_log else None,
             "data_latest_deal_date": latest_deal_date,
@@ -563,7 +597,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             "rent_latest_date": rent_latest_date,
             "total_rents": len(all_rents),
             "data_stale_days": data_stale_days,
-            "molit_enabled": bool((os.getenv("MOLIT_API_KEY") or "").strip()),
+            "molit_enabled": has_api_key or recently_collected,
             "total_complexes": len(complexes_index),
             "total_transactions": len(all_txs) - canceled_count,
             "total_transactions_unique": len(unique_valid_keys),

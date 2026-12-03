@@ -8,32 +8,36 @@ from services.region_rules import DEFAULT_BACKFILL_MONTHS, DISTRICT_LIST as DIST
 
 router = APIRouter()
 
-MONTHS_EXPECTED = DEFAULT_BACKFILL_MONTHS  # 36개월(3년) 기준
+MONTHS_EXPECTED = DEFAULT_BACKFILL_MONTHS - 1  # 직전 35개월 완료 기준 (당월은 신고 대기)
 
 
-def _expected_yyyymm_set(n: int) -> set[str]:
+def _expected_yyyymm_set(n: int) -> tuple[set[str], str]:
+    """당월(신고 대기)을 제외한 직전 n개월(YYYYMM)과 당월 문자열 반환."""
     today = date.today()
+    current_ym = f"{today.year}{str(today.month).zfill(2)}"
     out = set()
     y, m = today.year, today.month
-    for _ in range(n):
-        out.add(f"{y}{str(m).zfill(2)}")
+    for idx in range(n + 1):
+        if idx > 0:
+            out.add(f"{y}{str(m).zfill(2)}")
         m -= 1
         if m == 0:
             m = 12
             y -= 1
-    return out
+    return out, current_ym
 
 
 @router.get("/admin/backfill-status")
 def backfill_status(db: Session = Depends(get_db)):
     district_rows = []
     total_collected = 0
+    total_zero_tx = 0
 
-    expected_yms = _expected_yyyymm_set(MONTHS_EXPECTED)
+    expected_yms, current_ym = _expected_yyyymm_set(MONTHS_EXPECTED)
     not_canceled = or_(Transaction.is_canceled == 0, Transaction.is_canceled.is_(None))
 
     for lawd_cd, name in DISTRICTS:
-        # CollectLog 중 status='ok' & count > 0 인 월 (36개월 대상 내)
+        # CollectLog 중 status='ok' & count > 0 인 월 (직전 35개월 대상 내)
         months_done = (
             db.query(func.count(func.distinct(CollectLog.yyyymm)))
             .filter(
@@ -56,6 +60,17 @@ def backfill_status(db: Session = Depends(get_db)):
             )
             .scalar() or 0
         )
+        cur_month_done = (
+            db.query(func.count(func.distinct(CollectLog.yyyymm)))
+            .filter(
+                CollectLog.dong_code == lawd_cd,
+                CollectLog.source == "backfill",
+                CollectLog.status == "ok",
+                CollectLog.count > 0,
+                CollectLog.yyyymm == current_ym,
+            )
+            .scalar() or 0
+        ) > 0
 
         # 해당 lawd_cd 소속 단지들의 총 거래 건수 (해제 제외)
         complex_ids = [
@@ -72,12 +87,15 @@ def backfill_status(db: Session = Depends(get_db)):
 
         months_done = min(months_done, MONTHS_EXPECTED)
         total_collected += months_done
+        total_zero_tx += zero_tx_months
         district_rows.append({
             "lawd_cd": lawd_cd,
             "name": name,
             "months_collected": months_done,
             "zero_tx_months": zero_tx_months,
             "months_expected": MONTHS_EXPECTED,
+            "current_month": current_ym,
+            "current_month_pending": not cur_month_done,
             "percentage": round(months_done / MONTHS_EXPECTED * 100, 1),
             "tx_count": tx_count,
         })
@@ -108,6 +126,8 @@ def backfill_status(db: Session = Depends(get_db)):
         "districts": district_rows,
         "total_months_expected": total_expected,
         "total_months_collected": total_collected,
+        "total_zero_tx_months": total_zero_tx,
+        "current_month": current_ym,
         "percentage": overall_pct,
         "last_run_at": last_run_at,
         "eligible_for_prediction": eligible_count,

@@ -103,9 +103,15 @@ jobs:
               print(f"| 최신 실거래일 | `{m.get('data_latest_deal_date')}` (경과 **{m.get('data_stale_days')}일**) |")
               print(f"| 최신 뉴스일 | `{m.get('data_latest_news_date')}` |")
               print(f"| 총 단지 수 | {m.get('total_complexes', 0):,}개 |")
-              print(f"| 유효 실거래 건수 | {m.get('total_transactions', 0):,}건 (해제 {m.get('canceled_count', 0):,} · 직거래 {m.get('direct_deal_count', 0):,}) |")
-              print(f"| 예측 데이터 건수 | {len(preds):,}건 |")
+              print(f"| 유효 실거래 건수 | {m.get('total_transactions', 0):,}건 (고유 {m.get('total_transactions_unique', m.get('total_transactions', 0)):,} · 해제 {m.get('canceled_count', 0):,} · 직거래 {m.get('direct_deal_count', 0):,}) |")
+              print(f"| 전월세 실거래 건수 | {m.get('total_rents', 0):,}건 (최신일 `{m.get('rent_latest_date')}`) |")
+              pc = m.get("prediction_coverage") or {}
+              if pc:
+                  print(f"| 예측 커버리지 | {pc.get('predicted', len(preds)):,}/{pc.get('eligible', 0):,}건 (**{pc.get('pct', 0)}%**) |")
+              else:
+                  print(f"| 예측 데이터 건수 | {len(preds):,}건 |")
               print(f"| 뉴스 건수 | {m.get('total_news', 0):,}건 |")
               bf = m.get("backfill_status") or {}
-              print(f"| 36개월 백필 진행률 | **{bf.get('percentage', 0)}%** ({bf.get('total_months_collected', 0)}/{bf.get('total_months_expected', 0)}개월) |")
+              zero_cnt = bf.get("total_zero_tx_months", sum(d.get("zero_tx_months", 0) for d in bf.get("districts", [])))
+              print(f"| 36개월 백필 진행률 | **{bf.get('percentage', 0)}%** ({bf.get('total_months_collected', 0)}/{bf.get('total_months_expected', 0)}개월 · 거래 0건 월 {zero_cnt}개) |")
           EOF
