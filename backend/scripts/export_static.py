@@ -531,16 +531,62 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 Transaction.complex_id,
                 Transaction.unit_type_id,
                 func.count().label("cnt"),
+                func.count(func.distinct(func.substr(Transaction.deal_date, 1, 7))).label("n_months"),
             )
             .filter(
                 Transaction.unit_type_id.isnot(None),
+                Transaction.deal_date.isnot(None),
                 or_(Transaction.is_canceled == 0, Transaction.is_canceled.is_(None)),
             )
             .group_by(Transaction.complex_id, Transaction.unit_type_id)
             .order_by(func.count().desc())
             .all()
         )
-        eligible_count = sum(1 for _, _, cnt in eligible_rows if cnt >= 12)
+        eligible_pairs = {
+            (cid, utid)
+            for cid, utid, cnt, n_months in eligible_rows
+            if cnt >= 12 and n_months >= 3
+        }
+        eligible_count = len(eligible_pairs)
+
+        # 구별 예측 파일 분할 (pred_<lawd>.json) & 커버리지 집계 (A-2 #3, #4)
+        pred_by_lawd: dict[str, dict[str, dict]] = {lawd: {} for lawd, _ in DISTRICT_LIST}
+        for key, p_obj in pred_map.items():
+            try:
+                cid_i = int(key.split(":")[0])
+            except ValueError:
+                continue
+            lawd = complex_lawd.get(cid_i, "other")
+            pred_by_lawd.setdefault(lawd, {})[key] = p_obj
+
+        eligible_by_lawd: dict[str, int] = defaultdict(int)
+        predicted_by_lawd: dict[str, int] = defaultdict(int)
+        for cid, utid in eligible_pairs:
+            lawd = complex_lawd.get(cid, "other")
+            eligible_by_lawd[lawd] += 1
+            if f"{cid}:{utid}" in pred_map:
+                predicted_by_lawd[lawd] += 1
+
+        predicted_eligible_cnt = sum(predicted_by_lawd.values())
+        prediction_coverage = {
+            "eligible": eligible_count,
+            "predicted": predicted_eligible_cnt,
+            "total_predictions": len(pred_map),
+            "pct": round(predicted_eligible_cnt / eligible_count * 100, 1) if eligible_count else 0.0,
+            "by_district": {
+                lawd_cd: {
+                    "name": name,
+                    "eligible": eligible_by_lawd.get(lawd_cd, 0),
+                    "predicted": predicted_by_lawd.get(lawd_cd, 0),
+                    "pct": (
+                        round(predicted_by_lawd.get(lawd_cd, 0) / eligible_by_lawd[lawd_cd] * 100, 1)
+                        if eligible_by_lawd.get(lawd_cd, 0) else 0.0
+                    ),
+                }
+                for lawd_cd, name in DISTRICT_LIST
+            },
+        }
+
         c_name_map = {c.id: c.name for c in complexes}
         tx_stats = [
             {
@@ -549,9 +595,9 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 "unit_type_id": utid,
                 "unit_type_label": ut_map.get(utid, {}).get("area_type", "?"),
                 "tx_count": cnt,
-                "eligible": cnt >= 12,
+                "eligible": cnt >= 12 and n_months >= 3,
             }
-            for cid, utid, cnt in eligible_rows[:50]
+            for cid, utid, cnt, n_months in eligible_rows[:50]
         ]
 
         backfill_status = {
@@ -604,6 +650,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             "canceled_count": canceled_count,
             "direct_deal_count": direct_deal_count,
             "total_predictions": len(pred_map),
+            "prediction_coverage": prediction_coverage,
             "total_news": len(news_list),
             "backfill_status": backfill_status,
             "tx_stats": tx_stats,
@@ -713,7 +760,17 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                 utid = ut["id"]
                 u_lat = unit_latest_map.get((cid, utid))
                 if u_lat:
-                    u_dict[str(utid)] = [u_lat[0], u_lat[1], unit_max_map.get((cid, utid), u_lat[0])]
+                    p_obj = pred_map.get(f"{cid}:{utid}")
+                    if p_obj and p_obj.get("pred_12m") and p_obj.get("confidence") not in ("불가", None):
+                        u_dict[str(utid)] = [
+                            u_lat[0],
+                            u_lat[1],
+                            unit_max_map.get((cid, utid), u_lat[0]),
+                            p_obj["pred_12m"],
+                            p_obj["confidence"],
+                        ]
+                    else:
+                        u_dict[str(utid)] = [u_lat[0], u_lat[1], unit_max_map.get((cid, utid), u_lat[0])]
             if entry["recent_price"] is not None:
                 latest_index[str(cid)] = {
                     "p": entry["recent_price"],
@@ -769,8 +826,22 @@ def export_static(db_path: Path, out_dir: Path) -> None:
 
         for lawd, c_txs in tx_by_lawd.items():
             total_bytes += _write_json(out_dir / f"tx_{lawd}.json", c_txs)
+        for lawd, c_preds in pred_by_lawd.items():
+            total_bytes += _write_json(out_dir / f"pred_{lawd}.json", c_preds)
         for lawd, c_rents in rent_by_lawd.items():
             total_bytes += _write_json(out_dir / f"rent_{lawd}.json", c_rents)
+
+        # 단지 단위 실거래 JSON 분할 (A-3 #1: 상세 최초 로딩 1.8MB → 평균 2~20KB)
+        complex_tx_dir = out_dir / "complex_tx"
+        complex_tx_dir.mkdir(parents=True, exist_ok=True)
+        written_cids: set[str] = set()
+        for lawd, c_txs in tx_by_lawd.items():
+            for cid_str, rows in c_txs.items():
+                written_cids.add(cid_str)
+                _write_json(complex_tx_dir / f"{cid_str}.json", rows)
+        for old_file in complex_tx_dir.glob("*.json"):
+            if old_file.stem not in written_cids:
+                old_file.unlink(missing_ok=True)
 
         print(
             f"[Export] 완료 → {out_dir}\n"

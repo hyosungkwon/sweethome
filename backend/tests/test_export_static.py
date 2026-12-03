@@ -70,6 +70,29 @@ def test_snapshot_files_and_schema():
     preds = json.loads((DATA_DIR / "predictions.json").read_text(encoding="utf-8"))
     assert len(preds) >= 200, f"expected >= 200 predictions, got {len(preds)}"
 
+    # Phase 13-1 (A-2): 100% 예측 커버리지, 1040 전 평형 포함, 옛 예측(stale) 0건, 구별 분할 ≤ 200KB
+    pc = meta.get("prediction_coverage")
+    assert pc and pc["pct"] == 100.0, f"prediction coverage must be 100%, got {pc}"
+    complexes_data = json.loads((DATA_DIR / "complexes.json").read_text(encoding="utf-8"))
+    c1040 = next((c for c in complexes_data if c["id"] == 1040), None)
+    assert c1040 is not None
+    for ut in c1040.get("unit_types") or []:
+        assert f"1040:{ut['id']}" in preds, f"1040:{ut['id']} missing from predictions.json"
+    pred_dates = {(v.get("created_at") or "")[:10] for v in preds.values() if v.get("created_at")}
+    assert len(pred_dates) == 1, f"stale predictions detected across dates: {pred_dates}"
+
+    pred_files = sorted(glob.glob(str(DATA_DIR / "pred_*.json")))
+    assert len(pred_files) >= 6, f"expected >= 6 pred_<lawd>.json files, got {len(pred_files)}"
+    for pf in pred_files:
+        assert Path(pf).stat().st_size <= 200_000, f"{Path(pf).name} exceeds 200KB: {Path(pf).stat().st_size}"
+
+    # Phase 13-1 (A-3): 단지별 실거래 분할 JSON 검증
+    ctx_1040 = DATA_DIR / "complex_tx" / "1040.json"
+    assert ctx_1040.exists(), "missing complex_tx/1040.json"
+    assert ctx_1040.stat().st_size <= 50_000, f"complex_tx/1040.json too large: {ctx_1040.stat().st_size}"
+    tx_giheung = json.loads((DATA_DIR / "tx_41463.json").read_text(encoding="utf-8"))
+    assert json.loads(ctx_1040.read_text(encoding="utf-8")) == tx_giheung["1040"]
+
     latest = json.loads((DATA_DIR / "latest.json").read_text(encoding="utf-8"))
     assert len(latest) >= 1000
     assert (DATA_DIR / "latest.json").stat().st_size < 300_000
@@ -325,6 +348,60 @@ def test_a4_backfill_zero_tx_roundtrip_and_molit_enabled(tmp_path, monkeypatch):
     finally:
         db2.close()
         engine2.dispose()
+
+
+def test_a2_prediction_batch_priority_and_stale_cleanup(tmp_path):
+    """Phase 13-1(A-2): 우선 단지 상한 분리 보장 및 옛 예측(stale) 자동 삭제 검증."""
+    from datetime import datetime, timedelta
+    from models import Prediction
+    from services.predictor_light import run_light_prediction_batch
+
+    engine, db = _new_db(tmp_path / "pred_batch.db")
+    try:
+        db.add(Region(sido="경기도", sigungu="용인시 기흥구", dong="구갈동", dong_code="4146310200"))
+        c1 = Complex(id=1040, name="기흥역더퍼스트푸르지오", dong_code="4146310200")
+        c2 = Complex(id=2001, name="일반단지A", dong_code="4146310200")
+        c3 = Complex(id=2002, name="일반단지B", dong_code="4146310200")
+        db.add_all([c1, c2, c3])
+        db.flush()
+        ut1 = UnitType(complex_id=1040, area_type="84", exclusive_area=84.92)
+        ut2 = UnitType(complex_id=2001, area_type="84", exclusive_area=84.50)
+        ut3 = UnitType(complex_id=2002, area_type="84", exclusive_area=84.50)
+        db.add_all([ut1, ut2, ut3])
+        db.flush()
+
+        # c1(우선단지) 12건, c2 20건, c3 18건 (모두 6개월 분산)
+        for cid, utid, count in ((1040, ut1.id, 12), (2001, ut2.id, 20), (2002, ut3.id, 18)):
+            for i in range(count):
+                m = (i % 6) + 1
+                d = (i % 20) + 1
+                db.add(Transaction(
+                    complex_id=cid, unit_type_id=utid, price=90000 + i * 100,
+                    floor=10, deal_date=f"2026-{m:02d}-{d:02d}", area=84.92,
+                    deal_type="중개거래", is_canceled=0,
+                ))
+        # 옛 예측(stale) 1건 삽입
+        db.add(Prediction(
+            complex_id=9999, unit_type_id=9999, pred_12m=80000, confidence="보통",
+            created_at=datetime.utcnow() - timedelta(days=30),
+        ))
+        db.commit()
+
+        # top_n=1 이어도 우선단지 1040은 반드시 포함 + 일반 1개(c2) 추가 + stale(9999) 삭제
+        created = run_light_prediction_batch(db, top_n=1, priority_complex_ids=(1040,))
+        assert created == 2
+        keys = {(p.complex_id, p.unit_type_id) for p in db.query(Prediction).all()}
+        assert (1040, ut1.id) in keys, "우선 단지 1040 누락"
+        assert (2001, ut2.id) in keys
+        assert (9999, 9999) not in keys, "옛 예측(stale) 삭제 실패"
+
+        # top_n=0 → 전체 자격 조합 100% 생성
+        created_all = run_light_prediction_batch(db, top_n=0, priority_complex_ids=(1040,))
+        assert created_all == 3
+        assert db.query(Prediction).count() == 3
+    finally:
+        db.close()
+        engine.dispose()
 
 
 if __name__ == "__main__":

@@ -375,7 +375,7 @@ async def run_update(
     skip_molit: bool,
     skip_news: bool,
     max_pages: int = 10,
-    predict_top: int = 250,
+    predict_top: int = 0,
     use_prophet: bool = False,
     rent_months: int = 0,
 ) -> None:
@@ -414,7 +414,7 @@ async def run_update(
             except Exception as e:
                 print(f"[News] 경고: 뉴스 수집 실패 (계속 진행): {e}")
 
-        if predict_top > 0:
+        if predict_top >= 0:
             try:
                 from services.predictor_light import run_light_prediction_batch
                 run_light_prediction_batch(db, top_n=predict_top, use_prophet=use_prophet)
@@ -434,7 +434,7 @@ if __name__ == "__main__":
     parser.add_argument("--backfill-months", type=int, default=DEFAULT_BACKFILL_MONTHS, help="미수집 구 자동 백필 개월 수 (기본 36 = 3년)")
     parser.add_argument("--recent-months", type=int, default=2, help="전 구 최근 재조회 개월 수")
     parser.add_argument("--max-pages", type=int, default=10, help="월별 API 최대 페이지 수 (기본 10)")
-    parser.add_argument("--predict-top", type=int, default=250, help="상위 N개 (단지·평형) 경량 예측 생성 (0이면 건너뜀)")
+    parser.add_argument("--predict-top", type=int, default=0, help="경량 예측 생성 대상 수 (0=전체 자격 조합, -1=건너뜀)")
     parser.add_argument("--rent-months", type=int, default=0, help="전월세 실거래 수집 개월 수 (활용신청 후 12 권장, 0이면 건너뜀)")
     parser.add_argument("--use-prophet", action="store_true", help="로컬 전용: 경량 모델 대신 Prophet 사용")
     parser.add_argument("--skip-molit", action="store_true", help="실거래가 수집 건너뛰기")

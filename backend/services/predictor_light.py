@@ -190,14 +190,36 @@ def upsert_prediction(db: Session, complex_id: int, unit_type_id: int, result: d
     return pred
 
 
+def _load_watch_target_complex_ids() -> set[int]:
+    """루트 watch_targets.json에 등록된 관심 단지 ID 목록 로드."""
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[2] / "watch_targets.json"
+    if not path.exists():
+        return set()
+    try:
+        items = json.loads(path.read_text(encoding="utf-8"))
+        return {int(x["complex_id"]) for x in items if x.get("complex_id")}
+    except Exception:
+        return set()
+
+
 def run_light_prediction_batch(
     db: Session,
-    top_n: int = 250,
+    top_n: int = 0,
     use_prophet: bool = False,
     priority_complex_ids: tuple[int, ...] = (1040, 17, 33, 37, 96, 36),
+    extra_priority_ids: tuple[int, ...] | set[int] | None = None,
 ) -> int:
-    """거래량 상위 N개 (complex_id, unit_type_id) 조합에 대해 일괄 예측을 생성·갱신한다."""
-    if top_n <= 0:
+    """자격 조합(유효 거래 12건+ · 3개월+)에 대해 일괄 예측을 생성·갱신하고 옛 예측을 정리한다.
+
+    - top_n == 0 (기본): 전체 자격 조합 100% 생성
+    - top_n > 0: 우선 단지(기흥역세권 6단지 + watch_targets.json + extra_priority_ids)를
+      상한과 무관하게 먼저 모두 포함하고, 나머지를 거래량 순으로 top_n개까지 추가
+    - top_n < 0: 실행 건너뜀
+    """
+    if top_n < 0:
         return 0
 
     eligible_rows = (
@@ -205,13 +227,18 @@ def run_light_prediction_batch(
             Transaction.complex_id,
             Transaction.unit_type_id,
             func.count().label("cnt"),
+            func.count(func.distinct(func.substr(Transaction.deal_date, 1, 7))).label("n_months"),
         )
         .filter(
             Transaction.unit_type_id.isnot(None),
+            Transaction.deal_date.isnot(None),
             or_(Transaction.is_canceled == 0, Transaction.is_canceled.is_(None)),
         )
         .group_by(Transaction.complex_id, Transaction.unit_type_id)
-        .having(func.count() >= PRED_MIN_TX_COUNT)
+        .having(
+            func.count() >= PRED_MIN_TX_COUNT,
+            func.count(func.distinct(func.substr(Transaction.deal_date, 1, 7))) >= 3,
+        )
         .order_by(func.count().desc())
         .all()
     )
@@ -219,23 +246,28 @@ def run_light_prediction_batch(
     selected: list[tuple[int, int]] = []
     seen: set[tuple[int, int]] = set()
 
-    # 기흥역세권 주요 단지 우선 포함
-    priority_set = set(priority_complex_ids)
-    for cid, utid, _ in eligible_rows:
+    # 1) 우선 포함 (상한 top_n과 분리하여 100% 보장)
+    priority_set = set(priority_complex_ids) | _load_watch_target_complex_ids()
+    if extra_priority_ids:
+        priority_set |= {int(x) for x in extra_priority_ids}
+
+    for cid, utid, _, _ in eligible_rows:
         if cid in priority_set and (cid, utid) not in seen:
             selected.append((cid, utid))
             seen.add((cid, utid))
 
-    for cid, utid, _ in eligible_rows:
-        if len(selected) >= top_n:
+    # 2) 나머지 자격 조합 (top_n == 0이면 전체, top_n > 0이면 추가 상한 적용)
+    extra_added = 0
+    for cid, utid, _, _ in eligible_rows:
+        if (cid, utid) in seen:
+            continue
+        if top_n > 0 and extra_added >= top_n:
             break
-        if (cid, utid) not in seen:
-            selected.append((cid, utid))
-            seen.add((cid, utid))
+        selected.append((cid, utid))
+        seen.add((cid, utid))
+        extra_added += 1
 
-    # 기존 구버전 '불가' 예측 정리
-    db.query(Prediction).filter(Prediction.confidence == "불가").delete(synchronize_session=False)
-
+    generated_keys: set[tuple[int, int]] = set()
     created = 0
     for cid, utid in selected:
         if use_prophet:
@@ -248,8 +280,22 @@ def run_light_prediction_batch(
 
         if res.get("confidence") != "불가":
             upsert_prediction(db, cid, utid, res)
+            generated_keys.add((cid, utid))
             created += 1
 
+    # 3) 옛 예측(이번 배치 대상 외) 및 '불가' 예측 정리 (A-2 #6: stale 누적 0건 보장)
+    stale_ids = [
+        p.id
+        for p in db.query(Prediction.id, Prediction.complex_id, Prediction.unit_type_id, Prediction.confidence).all()
+        if p.confidence == "불가" or (p.complex_id, p.unit_type_id) not in generated_keys
+    ]
+    if stale_ids:
+        for i in range(0, len(stale_ids), 500):
+            db.query(Prediction).filter(Prediction.id.in_(stale_ids[i:i + 500])).delete(synchronize_session=False)
+
     db.commit()
-    print(f"[PredictBatch] 완료 — 대상 {len(selected)}건 중 {created}건 생성/갱신 (use_prophet={use_prophet})")
+    print(
+        f"[PredictBatch] 완료 — 자격 {len(eligible_rows)}건 중 대상 {len(selected)}건 → "
+        f"{created}건 생성/갱신, 옛 예측 {len(stale_ids)}건 정리 (use_prophet={use_prophet})"
+    )
     return created

@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.13.2)
+## 주요 기능 (v1.14.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -135,6 +135,11 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.14.0** (Phase 13-1 / A-2 · A-3 — AI 예측 100% 커버리지 · 구별/단지별 JSON 분할 · 차트 UX & 캐시 무효화):
+  - **AI 예측 100% 확대 및 옛 예측 정리 (`predictor_light.py`, `update_snapshot.py`, `export_static.py`, `update-snapshot.yml`)**: `--predict-top 0`(전체 자격 조합) 기본값 전환 → 6개 구 자격 조합 **1,387/1,387건(100%)** 전수 예측 생성, 기흥역세권 6단지·`watch_targets.json` 우선 포함을 상한과 분리, 이번 배치 대상 외 옛 예측(stale) 자동 삭제
+  - **구별 예측 분할 & 단지별 실거래 분할 (`export_static.py`, `staticClient.js`, `Analysis.jsx`)**: `pred_<lawd>.json`(26~153KB) + `complex_tx/<cid>.json`(평균 2.8KB, 기흥 1040 4.3KB) 분할 출력 및 `latest.json`에 `pred_12m`·`confidence` 요약 탑재 → 단지 상세 최초 로딩 ~140KB로 대폭 축소. `meta.json.prediction_coverage` 및 `/analysis` 구별 예측 커버리지 추가, 자격 미달 단지(12건 미만)에 실제 거래 건수 안내 표시
+  - **모바일 차트 UX & 캐시 무효화 (`ComplexDetail.jsx`, `staticClient.js`)**: 200건 초과 구간에서 월별 중위가 라인 + 최근 50건 개별 점 자동 축약(전체 점 전환 토글 · 툴팁 중위/최저/최고/건수), 20px 터치 타깃, `"36개월 실거래 불러오는 중..."` 로딩 표시, 5분 주기 `meta.json.exported_at` 변경 감지 시 메모리 캐시 자동 무효화
 
 - **v1.13.2** (Phase 13-0 / A-4 — v1.13.0 코드 소결함 7건 수정 및 회귀 테스트):
   - **정적 클라이언트 안정화 (`marketAnalytics.js`, `staticClient.js`)**: `cutoffDateStr()`·`shiftDaysStr()` 순수 로컬 달력 연산으로 전환(UTC 변환 1일 밀림 제거), `fetchJson()` 실패 Promise 캐시 즉시 제거(일시 오류 영구 캐싱 방지), `filterTxs()` 기본값 `includeDirect=false`로 백엔드 정합

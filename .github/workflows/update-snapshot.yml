@@ -15,9 +15,9 @@ on:
         required: false
         default: "2"
       predict_top:
-        description: "경량 시세 예측 배치 대상 수 (기본 250)"
+        description: "경량 시세 예측 배치 대상 수 (0=전체 자격 조합, -1=건너뜀)"
         required: false
-        default: "250"
+        default: "0"
       rent_months:
         description: "전월세 실거래 수집 개월 수 (활용신청 완료 시 12 입력, 기본 0)"
         required: false
@@ -62,7 +62,7 @@ jobs:
           ARGS="--db /tmp/sweethome_snapshot.db --out frontend/public/data"
           ARGS="$ARGS --backfill-months ${{ inputs.backfill_months || '36' }}"
           ARGS="$ARGS --recent-months ${{ inputs.recent_months || '2' }}"
-          ARGS="$ARGS --predict-top ${{ inputs.predict_top || '250' }}"
+          ARGS="$ARGS --predict-top ${{ inputs.predict_top || '0' }}"
           ARGS="$ARGS --rent-months ${{ inputs.rent_months || '0' }}"
           if [ "${{ inputs.skip_molit }}" = "true" ]; then ARGS="$ARGS --skip-molit"; fi
           if [ "${{ inputs.skip_news }}" = "true" ]; then ARGS="$ARGS --skip-news"; fi

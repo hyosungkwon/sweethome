@@ -103,10 +103,18 @@ export default function Analysis() {
             color={status.percentage >= 100 ? 'text-green-400' : 'text-blue-400'}
           />
           <SummaryCard
-            label="예측 가능 단지"
-            value={`${status.eligible_for_prediction}개`}
-            sub="거래 12건+ (평형 기준)"
-            color="text-orange-400"
+            label="AI 예측 커버리지"
+            value={
+              status.prediction_coverage
+                ? `${status.prediction_coverage.pct}%`
+                : `${status.eligible_for_prediction}개`
+            }
+            sub={
+              status.prediction_coverage
+                ? `${status.prediction_coverage.predicted?.toLocaleString()} / ${status.prediction_coverage.eligible?.toLocaleString()} 자격 조합`
+                : '거래 12건+ (평형 기준)'
+            }
+            color={status.prediction_coverage?.pct >= 100 ? 'text-green-400' : 'text-orange-400'}
           />
           <SummaryCard
             label="수집 완료 구"
@@ -150,6 +158,27 @@ export default function Analysis() {
             <p className="text-xs text-yellow-400 mt-1.5">
               ⚠️ 행 수({status.total_transactions.toLocaleString()})와 고유 거래 수({status.total_transactions_unique.toLocaleString()})에 차이가 있습니다. 중복 정리 점검이 필요합니다.
             </p>
+          )}
+          {status.prediction_coverage?.by_district && (
+            <div className="mt-3 pt-3 border-t border-gray-800">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-medium text-gray-300">구별 AI 예측 커버리지 (유효 12건+ · 3개월+ 자격 조합)</span>
+                <span className="text-xs font-semibold text-green-400">
+                  {status.prediction_coverage.predicted?.toLocaleString()}/{status.prediction_coverage.eligible?.toLocaleString()} ({status.prediction_coverage.pct}%)
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+                {Object.entries(status.prediction_coverage.by_district).map(([code, info]) => (
+                  <div key={code} className="rounded-lg bg-gray-900/70 border border-gray-800 px-2.5 py-1.5">
+                    <p className="text-[11px] text-gray-400 truncate">{info.name}</p>
+                    <p className="text-xs font-semibold text-gray-200 mt-0.5">
+                      {info.predicted}/{info.eligible}{' '}
+                      <span className={info.pct >= 100 ? 'text-green-400' : 'text-orange-400'}>({info.pct}%)</span>
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       )}

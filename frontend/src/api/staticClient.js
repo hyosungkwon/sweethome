@@ -43,18 +43,58 @@ const DEFAULT_RULE = {
 }
 
 const cache = new Map()
+const META_CHECK_INTERVAL_MS = 5 * 60 * 1000
+let knownExportedAt = null
+let lastMetaCheckAt = 0
 
 function dataUrl(file) {
   const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '')
   return `${base}/data/${file}`
 }
 
+export async function checkSnapshotFreshness(force = false) {
+  const now = Date.now()
+  if (!force && now - lastMetaCheckAt < META_CHECK_INTERVAL_MS) return false
+  lastMetaCheckAt = now
+  try {
+    const res = await fetch(dataUrl('meta.json'), { cache: 'no-store' })
+    if (!res.ok) return false
+    const fresh = await res.json()
+    if (knownExportedAt && fresh?.exported_at && fresh.exported_at !== knownExportedAt) {
+      cache.clear()
+      knownExportedAt = fresh.exported_at
+      cache.set('meta.json', Promise.resolve(fresh))
+      return true
+    }
+    if (fresh?.exported_at) knownExportedAt = fresh.exported_at
+  } catch {
+    // 오프라인/일시 오류는 무시
+  }
+  return false
+}
+
+if (typeof window !== 'undefined' && typeof window.setInterval === 'function') {
+  window.setInterval(() => {
+    checkSnapshotFreshness(false)
+  }, META_CHECK_INTERVAL_MS)
+}
+
 async function fetchJson(file) {
+  if (file === 'meta.json' && knownExportedAt && Date.now() - lastMetaCheckAt >= META_CHECK_INTERVAL_MS) {
+    await checkSnapshotFreshness(true)
+  }
   if (cache.has(file)) return cache.get(file)
   const promise = fetch(dataUrl(file))
     .then(res => {
       if (!res.ok) throw new Error(`스냅샷 파일 로드 실패: ${file}`)
       return res.json()
+    })
+    .then(data => {
+      if (file === 'meta.json' && data?.exported_at) {
+        knownExportedAt = data.exported_at
+        lastMetaCheckAt = Date.now()
+      }
+      return data
     })
     .catch(err => {
       cache.delete(file)
@@ -64,33 +104,44 @@ async function fetchJson(file) {
   return promise
 }
 
+function parseTxRows(rows) {
+  // [id, unit_type_id, deal_date, price, floor, area, deal_type_code?, is_canceled?]
+  return (rows || []).map(r => {
+    const dtCode = r.length > 6 ? r[6] : 0
+    const isCanc = r.length > 7 ? Boolean(r[7]) : false
+    return {
+      id: r[0],
+      unit_type_id: r[1],
+      deal_date: r[2],
+      price: r[3],
+      floor: r[4],
+      area: r[5],
+      deal_type: dtCode === 1 ? '직거래' : dtCode === 2 ? '중개거래' : null,
+      is_canceled: isCanc,
+    }
+  })
+}
+
 async function getTxForComplex(complexId, { includeCanceled = false } = {}) {
-  const complexes = await fetchJson('complexes.json')
-  const c = complexes.find(x => x.id === Number(complexId))
-  if (!c) return []
-  const lawd = (c.dong_code || '').slice(0, 5)
+  const cid = Number(complexId)
+  // A-3 #1: 단지별 경량 JSON(평균 2~20KB) 우선 조회 → 없으면 기존 구별 파일 폴백
+  let rows = null
   try {
-    const bucket = await fetchJson(`tx_${lawd}.json`)
-    const rows = bucket[String(c.id)] || []
-    // [id, unit_type_id, deal_date, price, floor, area, deal_type_code?, is_canceled?]
-    const parsed = rows.map(r => {
-      const dtCode = r.length > 6 ? r[6] : 0
-      const isCanc = r.length > 7 ? Boolean(r[7]) : false
-      return {
-        id: r[0],
-        unit_type_id: r[1],
-        deal_date: r[2],
-        price: r[3],
-        floor: r[4],
-        area: r[5],
-        deal_type: dtCode === 1 ? '직거래' : dtCode === 2 ? '중개거래' : null,
-        is_canceled: isCanc,
-      }
-    })
-    return includeCanceled ? parsed : parsed.filter(t => !t.is_canceled)
+    rows = await fetchJson(`complex_tx/${cid}.json`)
   } catch {
-    return []
+    const complexes = await fetchJson('complexes.json')
+    const c = complexes.find(x => x.id === cid)
+    if (!c) return []
+    const lawd = (c.dong_code || '').slice(0, 5)
+    try {
+      const bucket = await fetchJson(`tx_${lawd}.json`)
+      rows = bucket[String(c.id)] || []
+    } catch {
+      return []
+    }
   }
+  const parsed = parseTxRows(rows)
+  return includeCanceled ? parsed : parsed.filter(t => !t.is_canceled)
 }
 
 function simulateLocal(params) {
@@ -115,8 +166,45 @@ async function getPredictionMerged(complexId, unitTypeId) {
   const key = `${complexId}:${unitTypeId || 0}`
   const local = loadLocalPredictions()[key]
   if (local) return local
-  const snapshot = await fetchJson('predictions.json')
-  if (snapshot[key]) return snapshot[key]
+
+  // A-2 #3: 구별 분할 파일(pred_<lawd>.json, ≤200KB) 우선 조회 → 없으면 predictions.json 폴백
+  try {
+    const complexes = await fetchJson('complexes.json')
+    const c = complexes.find(x => x.id === Number(complexId))
+    const lawd = (c?.dong_code || '').slice(0, 5)
+    if (lawd) {
+      const districtPreds = await fetchJson(`pred_${lawd}.json`)
+      if (districtPreds && districtPreds[key]) return districtPreds[key]
+    }
+  } catch {
+    // 구별 분할 파일이 없는 구버전 스냅샷은 아래 전체 파일로 폴백
+  }
+
+  try {
+    const snapshot = await fetchJson('predictions.json')
+    if (snapshot[key]) return snapshot[key]
+  } catch {
+    // ignore
+  }
+
+  // A-2 #5: 예측 자격 미달(거래 12건 미만 또는 3개월 미만) 사유에 실제 건수 표시
+  if (unitTypeId) {
+    try {
+      const allTxs = await getTxForComplex(complexId)
+      const scoped = allTxs.filter(t => t.unit_type_id === Number(unitTypeId))
+      const cnt = scoped.length
+      if (cnt < 12) {
+        return { confidence: '불가', reason: `거래 ${cnt}건 — 예측 최소 12건 필요` }
+      }
+      const nMonths = new Set(scoped.map(t => (t.deal_date || '').slice(0, 7)).filter(Boolean)).size
+      if (nMonths < 3) {
+        return { confidence: '불가', reason: `월별 시계열 ${nMonths}개월 — 예측 최소 3개월 필요` }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   return { confidence: '미실행', reason: '아직 예측이 실행되지 않았습니다.' }
 }
 
@@ -158,14 +246,23 @@ async function computeScoreLocal(complexId, unitTypeId, params = {}) {
   const rule = REGION_RULES[dong_code.slice(0, 5)] || DEFAULT_RULE
   const sigungu = rule.sigungu
 
-  // A. 가격 예측 (35점)
+  // A. 가격 예측 (35점) — latest.json 요약값 우선 참조로 추가 네트워크 요청 절감
   let pred_score = 0
   let pred_pct = null
   let confidence = null
-  const pred = unitTypeId ? await getPredictionMerged(complexId, unitTypeId) : null
-  if (pred && pred.pred_12m && !['불가', '미실행', null, undefined].includes(pred.confidence) && current_price) {
-    confidence = pred.confidence
-    pred_pct = (pred.pred_12m - current_price) / current_price * 100
+  const uEntryForPred = unitTypeId ? latEntry?.u?.[String(unitTypeId)] : null
+  let pred12m = uEntryForPred && uEntryForPred.length >= 5 ? uEntryForPred[3] : null
+  let predConf = uEntryForPred && uEntryForPred.length >= 5 ? uEntryForPred[4] : null
+  if (unitTypeId && (!pred12m || !predConf)) {
+    const pred = await getPredictionMerged(complexId, unitTypeId)
+    if (pred && pred.pred_12m && !['불가', '미실행', null, undefined].includes(pred.confidence)) {
+      pred12m = pred.pred_12m
+      predConf = pred.confidence
+    }
+  }
+  if (pred12m && !['불가', '미실행', null, undefined].includes(predConf) && current_price) {
+    confidence = predConf
+    pred_pct = (pred12m - current_price) / current_price * 100
     if (pred_pct >= 15) pred_score = 35
     else if (pred_pct >= 10) pred_score = 28
     else if (pred_pct >= 5) pred_score = 21

@@ -108,6 +108,7 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
   const [floorStats, setFloorStats] = useState(null)
   const [rentMetrics, setRentMetrics] = useState(null)
   const [selectedFloor, setSelectedFloor] = useState('')
+  const [chartMode, setChartMode] = useState('auto') // 'auto'(200건+ 월별 중위 축약) | 'all'(전체 점)
   const [page, setPage] = useState(1)
   const [showWatchlistModal, setShowWatchlistModal] = useState(false)
   const [watchlistSaved, setWatchlistSaved] = useState(false)
@@ -232,17 +233,72 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
     return getSameFloorRecent(prices, Number(selectedFloor), 0)
   }, [prices, selectedFloor])
 
-  // 예측 + 전세 추이 포함 차트 데이터
+  const isAggregatedChart = chartMode === 'auto' && prices.length > 200
+
+  // 예측 + 전세 추이 포함 차트 데이터 (200건 초과 시 월별 중위가 라인 + 최근 50건 개별 점, A-3 #2)
   const chartWithPred = useMemo(() => {
-    const base = prices.map(p => ({
-      deal_date: p.deal_date, price: p.price, jeonse: null, pred: null, pred_low: null, pred_diff: null,
-    }))
+    let base
+    if (isAggregatedChart) {
+      const byMonth = new Map()
+      for (const p of prices) {
+        const ym = (p.deal_date || '').slice(0, 7)
+        if (!ym) continue
+        if (!byMonth.has(ym)) byMonth.set(ym, [])
+        byMonth.get(ym).push(p.price)
+      }
+      base = [...byMonth.keys()].sort().map(ym => {
+        const arr = [...byMonth.get(ym)].sort((a, b) => a - b)
+        const midIdx = Math.floor(arr.length / 2)
+        const med = arr.length % 2 === 0 ? Math.round((arr[midIdx - 1] + arr[midIdx]) / 2) : arr[midIdx]
+        return {
+          deal_date: `${ym}-15`,
+          price: med,
+          is_monthly_agg: true,
+          agg_month: ym,
+          agg_min: arr[0],
+          agg_max: arr[arr.length - 1],
+          agg_count: arr.length,
+          recent_dot: null,
+          jeonse: null,
+          pred: null,
+          pred_low: null,
+          pred_diff: null,
+        }
+      })
+      const recent50 = prices.slice(-50)
+      for (const p of recent50) {
+        base.push({
+          deal_date: p.deal_date,
+          price: null,
+          recent_dot: p.price,
+          floor: p.floor,
+          area: p.area,
+          jeonse: null,
+          pred: null,
+          pred_low: null,
+          pred_diff: null,
+        })
+      }
+      base.sort((a, b) => (a.deal_date || '').localeCompare(b.deal_date || ''))
+    } else {
+      base = prices.map(p => ({
+        deal_date: p.deal_date,
+        price: p.price,
+        floor: p.floor,
+        area: p.area,
+        recent_dot: null,
+        jeonse: null,
+        pred: null,
+        pred_low: null,
+        pred_diff: null,
+      }))
+    }
     if (rentMetrics?.jeonse_trend?.length) {
       const minDate = prices[0]?.deal_date || ''
       for (const jt of rentMetrics.jeonse_trend) {
         if (!minDate || jt.deal_date >= minDate) {
           base.push({
-            deal_date: jt.deal_date, price: null, jeonse: jt.jeonse_price, pred: null, pred_low: null, pred_diff: null,
+            deal_date: jt.deal_date, price: null, recent_dot: null, jeonse: jt.jeonse_price, pred: null, pred_low: null, pred_diff: null,
           })
         }
       }
@@ -254,19 +310,22 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
     const today = new Date()
     const addM = (mo) => {
       const d = new Date(today.getFullYear(), today.getMonth() + mo, 1)
-      return d.toISOString().slice(0, 10)
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
     }
     const lastPrice = prices.length ? prices[prices.length - 1].price : 0
     base.push(
-      { deal_date: addM(0),  price: null, jeonse: null, pred: lastPrice,            pred_low: null, pred_diff: null },
-      { deal_date: addM(3),  price: null, jeonse: null, pred: prediction.pred_3m,   pred_low: prediction.pred_3m_low,  pred_diff: (prediction.pred_3m_high  - prediction.pred_3m_low)  },
-      { deal_date: addM(6),  price: null, jeonse: null, pred: prediction.pred_6m,   pred_low: prediction.pred_6m_low,  pred_diff: (prediction.pred_6m_high  - prediction.pred_6m_low)  },
-      { deal_date: addM(12), price: null, jeonse: null, pred: prediction.pred_12m,  pred_low: prediction.pred_12m_low, pred_diff: (prediction.pred_12m_high - prediction.pred_12m_low) },
+      { deal_date: addM(0),  price: null, recent_dot: null, jeonse: null, pred: lastPrice,            pred_low: null, pred_diff: null },
+      { deal_date: addM(3),  price: null, recent_dot: null, jeonse: null, pred: prediction.pred_3m,   pred_low: prediction.pred_3m_low,  pred_diff: (prediction.pred_3m_high  - prediction.pred_3m_low)  },
+      { deal_date: addM(6),  price: null, recent_dot: null, jeonse: null, pred: prediction.pred_6m,   pred_low: prediction.pred_6m_low,  pred_diff: (prediction.pred_6m_high  - prediction.pred_6m_low)  },
+      { deal_date: addM(12), price: null, recent_dot: null, jeonse: null, pred: prediction.pred_12m,  pred_low: prediction.pred_12m_low, pred_diff: (prediction.pred_12m_high - prediction.pred_12m_low) },
     )
     return base
-  }, [prices, prediction, rentMetrics])
+  }, [prices, prediction, rentMetrics, isAggregatedChart])
 
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), [])
+  const todayStr = useMemo(() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }, [])
 
   if (loadingComplex) return (
     <div className="flex items-center justify-center py-24">
@@ -541,8 +600,38 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
 
       {/* 시세 차트 */}
       <div className="card">
-        <h2 className="text-sm font-semibold text-gray-300 mb-4">시세 추이</h2>
-        {!loadingPrices && prices.length === 0 ? (
+        <div className="flex items-center justify-between gap-2 flex-wrap mb-4">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-gray-300">시세 추이</h2>
+            {isAggregatedChart && (
+              <span className="px-2 py-0.5 text-[11px] rounded bg-blue-900/30 border border-blue-800/60 text-blue-300">
+                월별 중위 + 최근 50건 ({prices.length}건 축약)
+              </span>
+            )}
+          </div>
+          {prices.length > 200 && (
+            <div className="flex items-center gap-1 text-[11px] bg-gray-900 border border-gray-800 rounded-lg p-0.5">
+              <button
+                onClick={() => setChartMode('auto')}
+                className={`px-2 py-1 rounded ${chartMode === 'auto' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-gray-200'}`}
+              >
+                월별 중위
+              </button>
+              <button
+                onClick={() => setChartMode('all')}
+                className={`px-2 py-1 rounded ${chartMode === 'all' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-gray-200'}`}
+              >
+                전체 {prices.length}건
+              </button>
+            </div>
+          )}
+        </div>
+        {loadingPrices && prices.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-12 gap-2.5 text-gray-400 text-xs">
+            <Spinner size="md" />
+            <span>36개월 실거래 불러오는 중...</span>
+          </div>
+        ) : !loadingPrices && prices.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 text-gray-600 text-sm">
             이 기간의 거래 데이터가 없습니다.
           </div>
@@ -552,14 +641,25 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
               <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
               <XAxis dataKey="deal_date" tick={{ fill: '#6b7280', fontSize: 11 }} tickLine={false} axisLine={{ stroke: '#374151' }} interval="preserveStartEnd" />
               <YAxis tickFormatter={v => `${(v / 10000).toFixed(0)}억`} tick={{ fill: '#6b7280', fontSize: 11 }} tickLine={false} axisLine={false} width={48} />
-              <Tooltip content={<PriceTooltip />} />
+              <Tooltip
+                content={<PriceTooltip />}
+                allowEscapeViewBox={{ x: false, y: true }}
+                wrapperStyle={{ pointerEvents: 'none', zIndex: 30 }}
+              />
               {/* 예측 신뢰구간 (stacked area hack) */}
               <Area type="linear" stackId="ci" dataKey="pred_low"  fill="transparent" stroke="none" connectNulls isAnimationActive={false} />
               <Area type="linear" stackId="ci" dataKey="pred_diff" fill="rgba(249,115,22,0.15)" stroke="none" connectNulls isAnimationActive={false} />
-              {/* 실거래가 라인 */}
-              <Line type="monotone" dataKey="price" stroke="#3b82f6" strokeWidth={1.5}
-                dot={(props) => <PriceDot {...props} maxPrice={maxPrice} minPrice={minPrice} />}
-                activeDot={{ r: 5, fill: '#60a5fa', strokeWidth: 0 }} isAnimationActive={false} />
+              {/* 실거래가(또는 월별 중위가) 라인 */}
+              <Line type="monotone" dataKey="price" stroke="#3b82f6" strokeWidth={isAggregatedChart ? 2 : 1.5}
+                connectNulls
+                dot={isAggregatedChart ? { r: 3, fill: '#3b82f6', strokeWidth: 0 } : (props) => <PriceDot {...props} maxPrice={maxPrice} minPrice={minPrice} />}
+                activeDot={{ r: 6, fill: '#60a5fa', strokeWidth: 0 }} isAnimationActive={false} />
+              {/* 월별 축약 모드에서 최근 50건 개별 거래 점 */}
+              {isAggregatedChart && (
+                <Line type="monotone" dataKey="recent_dot" stroke="none" strokeWidth={0}
+                  dot={(props) => <RecentScatterDot {...props} maxPrice={maxPrice} minPrice={minPrice} />}
+                  activeDot={{ r: 5, fill: '#93c5fd', strokeWidth: 0 }} isAnimationActive={false} />
+              )}
               {/* 전세 시세 라인 (B-1) */}
               {rentMetrics?.jeonse_trend?.length > 0 && (
                 <Line type="monotone" dataKey="jeonse" name="전세 중위가" stroke="#10b981" strokeWidth={1.5}
@@ -809,25 +909,61 @@ function SummaryCard({ label, value, sub, valueColor = 'text-blue-400' }) {
 }
 
 function PriceDot({ cx, cy, payload, maxPrice, minPrice }) {
-  if (payload.price === maxPrice)
-    return <circle cx={cx} cy={cy} r={5} fill="#ef4444" stroke="#1f2937" strokeWidth={1.5} />
-  if (payload.price === minPrice)
-    return <circle cx={cx} cy={cy} r={5} fill="#60a5fa" stroke="#1f2937" strokeWidth={1.5} />
-  return <circle cx={cx} cy={cy} r={2} fill="#374151" strokeWidth={0} />
+  if (cx == null || cy == null || payload?.price == null) return null
+  const isMax = payload.price === maxPrice
+  const isMin = payload.price === minPrice
+  return (
+    <g>
+      <circle cx={cx} cy={cy} r={10} fill="transparent" />
+      {isMax ? (
+        <circle cx={cx} cy={cy} r={5} fill="#ef4444" stroke="#1f2937" strokeWidth={1.5} />
+      ) : isMin ? (
+        <circle cx={cx} cy={cy} r={5} fill="#60a5fa" stroke="#1f2937" strokeWidth={1.5} />
+      ) : (
+        <circle cx={cx} cy={cy} r={2} fill="#374151" strokeWidth={0} />
+      )}
+    </g>
+  )
+}
+
+function RecentScatterDot({ cx, cy, payload, maxPrice, minPrice }) {
+  if (cx == null || cy == null || payload?.recent_dot == null) return null
+  const v = payload.recent_dot
+  const fill = v === maxPrice ? '#ef4444' : v === minPrice ? '#60a5fa' : '#93c5fd'
+  return (
+    <g>
+      <circle cx={cx} cy={cy} r={10} fill="transparent" />
+      <circle cx={cx} cy={cy} r={3} fill={fill} fillOpacity={0.85} stroke="#111827" strokeWidth={1} />
+    </g>
+  )
 }
 
 function PriceTooltip({ active, payload }) {
   if (!active || !payload?.length) return null
   const d = payload[0].payload
+  const fmtMan = (v) =>
+    v >= 10000
+      ? `${Math.floor(v / 10000)}억 ${v % 10000 > 0 ? `${(v % 10000).toLocaleString()}만` : ''}`.trim()
+      : `${v.toLocaleString()}만`
+
+  if (d.is_monthly_agg) {
+    return (
+      <div className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs shadow-xl">
+        <p className="text-gray-400 mb-1">{d.agg_month} 월별 집계 ({d.agg_count}건)</p>
+        <p className="font-bold text-blue-400 text-sm">중위 {fmtMan(d.price)}</p>
+        <p className="text-gray-400 mt-0.5">최저 {fmtMan(d.agg_min)} · 최고 {fmtMan(d.agg_max)}</p>
+      </div>
+    )
+  }
+
+  const val = d.price ?? d.recent_dot
   return (
     <div className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs shadow-xl">
       <p className="text-gray-400 mb-1">{d.deal_date}</p>
-      <p className="font-bold text-blue-400 text-sm">
-        {d.price >= 10000
-          ? `${Math.floor(d.price / 10000)}억 ${(d.price % 10000).toLocaleString()}만`
-          : `${d.price.toLocaleString()}만`}
-      </p>
-      {d.area != null && <p className="text-gray-500 mt-0.5">{d.area.toFixed(1)}㎡</p>}
+      {val != null && <p className="font-bold text-blue-400 text-sm">{fmtMan(val)}</p>}
+      {d.jeonse != null && <p className="font-bold text-emerald-400 text-sm">전세 {fmtMan(d.jeonse)}</p>}
+      {d.pred != null && <p className="font-bold text-orange-400 text-sm">예측 {fmtMan(d.pred)}</p>}
+      {d.area != null && <p className="text-gray-500 mt-0.5">{Number(d.area).toFixed(1)}㎡</p>}
       {d.floor != null && <p className="text-gray-500">{d.floor}층</p>}
     </div>
   )
