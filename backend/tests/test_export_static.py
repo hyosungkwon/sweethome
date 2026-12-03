@@ -177,30 +177,35 @@ def test_export_hydrate_resave_roundtrip_no_duplicates(tmp_path):
 
 
 def test_legacy_2dp_snapshot_recoll_no_duplicate(tmp_path):
-    """과거 스냅샷(면적 2자리 84.92)을 복원한 DB에 API 원값(84.9231)을 재저장해도 중복 0건."""
-    deals = [("2026-06-12", 90000, 41, 84.92)]
-    db_path = tmp_path / "src.db"
-    engine, db = _new_db(db_path)
-    try:
-        _seed(db, deals=deals)
-    finally:
-        db.close()
-        engine.dispose()
+    """과거 스냅샷(면적 2자리)을 복원한 DB에 API 원값(4자리)을 재저장해도 중복 0건.
 
-    out_dir = tmp_path / "data"
-    out_dir.mkdir()
-    export_static(db_path, out_dir)
+    84.9231→84.92 같은 일반 반올림과, 133.295→133.29(파이썬 round의 반내림 경계) 둘 다 확인한다.
+    """
+    cases = [("84.92", "84.9231"), ("133.29", "133.295")]
+    for i, (stored_area, api_area) in enumerate(cases):
+        deals = [("2026-06-12", 90000, 41, float(stored_area))]
+        db_path = tmp_path / f"src{i}.db"
+        engine, db = _new_db(db_path)
+        try:
+            _seed(db, deals=deals)
+        finally:
+            db.close()
+            engine.dispose()
 
-    engine2, db2 = _new_db(tmp_path / "legacy.db")
-    try:
-        hydrate_db_from_snapshot(db2, out_dir)
-        assert db2.query(Transaction).count() == 1
-        saved = save_transactions(db2, "4146310200", _raw_items(deals=deals, areas=["84.9231"]))
-        assert saved == 0, f"2자리 면적 스냅샷에서 중복 INSERT됨: {saved}건"
-        assert db2.query(Transaction).count() == 1
-    finally:
-        db2.close()
-        engine2.dispose()
+        out_dir = tmp_path / f"data{i}"
+        out_dir.mkdir()
+        export_static(db_path, out_dir)
+
+        engine2, db2 = _new_db(tmp_path / f"legacy{i}.db")
+        try:
+            hydrate_db_from_snapshot(db2, out_dir)
+            assert db2.query(Transaction).count() == 1
+            saved = save_transactions(db2, "4146310200", _raw_items(deals=deals, areas=[api_area]))
+            assert saved == 0, f"2자리 면적({stored_area}) 스냅샷에서 중복 INSERT됨: {saved}건"
+            assert db2.query(Transaction).count() == 1
+        finally:
+            db2.close()
+            engine2.dispose()
 
 
 def test_canceled_report_converts_existing_row_across_area_precision(tmp_path):
@@ -217,6 +222,27 @@ def test_canceled_report_converts_existing_row_across_area_precision(tmp_path):
         assert len(rows) == 1, f"해제 신고가 별도 행으로 적재됨: {len(rows)}행"
         assert rows[0].is_canceled == 1
         assert rows[0].cancel_day == "26.11.25"
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_valid_and_canceled_in_same_response_prefers_canceled(tmp_path):
+    """해제된 거래를 API가 정상 행과 해제 행으로 함께 내려도 유효 거래로 살아나지 않는다."""
+    deals = [("2026-06-12", 90000, 41, 84.9231)]
+    engine, db = _new_db(tmp_path / "resurrect.db")
+    try:
+        _seed(db, deals=deals)
+        # 1차: 해제 신고만 도착 → 기존 유효 행이 해제로 전환(1행)
+        assert save_transactions(db, "4146310200", _raw_items(deals=deals, canceled=True)) == 0
+        assert db.query(Transaction).count() == 1
+
+        # 2차: 다음 재수집 응답에 정상·해제가 같은 키로 함께 도착 → 유효 행이 되살아나면 안 된다
+        batch = _raw_items(deals=deals) + _raw_items(deals=deals, canceled=True)
+        assert save_transactions(db, "4146310200", batch) == 0
+        rows = db.query(Transaction).all()
+        assert len(rows) == 1, f"해제 거래가 유효 행으로 되살아남: {len(rows)}행"
+        assert rows[0].is_canceled == 1
     finally:
         db.close()
         engine.dispose()

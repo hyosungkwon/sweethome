@@ -140,7 +140,7 @@
 - [x] `pytest backend/tests/` 통과 (18 passed)
 
 **완료 기록 (v1.13.1)**
-- 원인 수정: `save_transactions()`가 `area_key()`(소수 2자리) + 허용 오차 0.0051㎡로 면적을 비교. 해제 신고는 면적 정밀도가 달라도 기존 유효 행을 전환하며, 과거 중복 유효 행도 모두 전환.
+- 원인 수정: `save_transactions()`가 `area_key()`(= `round(x, 2)`, v1.13.0 스냅샷과 같은 반올림)로 면적을 판정하고, 비교 창은 API 원값 ±0.0055㎡(84.92↔84.9231, 133.29↔133.295 모두 매칭). 해제 신고는 면적 정밀도가 달라도 기존 유효 행을 전환하고, 같은 응답에 정상·해제가 함께 오면 해제 우선으로 유효 행을 저장하지 않는다.
 - `export_static.py`: 거래·전월세 면적 `round(x, 2)` → `round(x, 4)`, `meta.total_transactions_unique` 추가.
 - `backend/scripts/dedupe_transactions.py` 신규(1회성, `--dry-run` 지원): 가장 오래된 id 1건 유지 + 해제 OR 병합.
 - 스냅샷 정리 실측: 행 **128,064 → 68,392**(중복 59,672 제거) · 유효 **124,507 → 64,835** · 해제 **3,557** · `data` 용량 7.0MB → 4.4MB. `total_transactions == total_transactions_unique == 64,835`.

@@ -249,30 +249,39 @@ def _parse_item(item: dict, fallback_dong_code: str) -> dict:
     }
 
 
-# 전용면적 동일 거래 판정 허용 오차 — 소수 2자리 기준(84.9231 ≈ 84.92).
+# 전용면적 동일 거래 판정 허용 오차 — 소수 2자리(0.01㎡) 반올림 경계의 절반보다 조금 크게.
 # 스냅샷은 면적을 소수 4자리로 내보내지만, 과거 스냅샷(2자리)을 복원한 DB와
-# API 원값(4자리)을 비교해도 같은 거래로 판정되도록 넉넉히 잡는다.
-AREA_MATCH_TOLERANCE = 0.0051
+# API 원값(4자리)을 비교해도 같은 거래로 판정되도록 넉넉히 잡는다(133.29 ≈ 133.295).
+AREA_MATCH_TOLERANCE = 0.0055
 
 
 def area_key(area) -> float | None:
-    """중복 판정용 전용면적 키 — 소수 2자리 반올림(반올림 경계의 부동소수 오차 보정)."""
+    """중복 판정용 전용면적 키 — 소수 2자리 반올림.
+
+    v1.13.0까지 스냅샷을 `round(area, 2)`로 내보냈으므로, 같은 함수로 키를 만들어야
+    과거 행(133.29)과 API 원값(133.295)이 같은 키가 된다(1e-9 보정을 더하면 133.3으로
+    갈라져 매 재수집마다 중복이 다시 쌓인다).
+    """
     if area is None:
         return None
     try:
-        return round(float(area) + 1e-9, 2)
+        return round(float(area), 2)
     except (TypeError, ValueError):
         return None
 
 
-def _area_filter_conditions(base_q, area_key_value: float | None):
-    """면적이 같은(소수 2자리 기준) 행만 남기는 필터를 덧붙인다."""
-    if area_key_value is None:
+def _area_filter_conditions(base_q, exclusive_area: float | None):
+    """면적이 같은(소수 2자리 기준) 행만 남기는 필터를 덧붙인다.
+
+    기준값은 반올림한 키가 아니라 API 원값이다 — 반올림 키를 중심으로 창을 잡으면
+    133.295(키 133.3)와 과거 행 133.29(키 133.29)가 0.005 차이로 갈라진다.
+    """
+    if exclusive_area is None:
         return base_q.filter(Transaction.area.is_(None))
     return base_q.filter(
         Transaction.area.isnot(None),
-        Transaction.area >= area_key_value - AREA_MATCH_TOLERANCE,
-        Transaction.area <= area_key_value + AREA_MATCH_TOLERANCE,
+        Transaction.area >= exclusive_area - AREA_MATCH_TOLERANCE,
+        Transaction.area <= exclusive_area + AREA_MATCH_TOLERANCE,
     )
 
 
@@ -306,9 +315,18 @@ def save_transactions(db: Session, dong_code: str, raw_items: list[dict]) -> int
         fmt = "영문" if "aptNm" in raw_items[0] else "한글"
         print(f"[SAVE] 수신 {len(raw_items)}건, dong_code={dong_code}, 필드형식={fmt}")
 
-    # 사전 스캔: 동일 키에 정상 신고 건이 함께 존재하면 정상 건을 보존하고 해제 건은 별도 보관
+    # 사전 스캔: 같은 응답에 정상 신고와 해제 신고가 같은 키로 함께 오면 **해제를 우선**한다.
+    # (국토부 API는 해제된 거래를 원 신고 행과 해제 행 두 줄로 내려주는 경우가 있어,
+    #  정상 건을 그대로 저장하면 해제된 거래가 유효 거래로 살아나 통계를 오염시킨다.)
     parsed_items = [_parse_item(item, dong_code) for item in raw_items]
-    valid_keys = {_tx_dedup_key(f) for f in parsed_items if f["apt_name"] and f["is_canceled"] == 0}
+    canceled_keys = {
+        _tx_dedup_key(f) for f in parsed_items
+        if f["apt_name"] and f["is_canceled"] == 1
+    }
+    valid_keys = {
+        _tx_dedup_key(f) for f in parsed_items
+        if f["apt_name"] and f["is_canceled"] == 0
+    } - canceled_keys
 
     for f in parsed_items:
         if not f["apt_name"]:
@@ -319,6 +337,11 @@ def save_transactions(db: Session, dong_code: str, raw_items: list[dict]) -> int
             canceled_seen += 1
         if f["deal_type"] == "직거래":
             direct_seen += 1
+
+        # 같은 응답에 해제 신고가 있는 거래의 정상 행은 저장하지 않는다(해제 우선).
+        if not f["is_canceled"] and _tx_dedup_key(f) in canceled_keys:
+            skipped_dup += 1
+            continue
 
         actual_code = f["dong_code"]
         complex_obj = (
@@ -373,7 +396,7 @@ def save_transactions(db: Session, dong_code: str, raw_items: list[dict]) -> int
                 Transaction.price == price,
                 Transaction.floor == floor,
             ),
-            area_key(exclusive_area),
+            exclusive_area,
         )
 
         if is_canceled == 1:

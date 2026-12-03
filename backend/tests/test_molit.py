@@ -146,11 +146,12 @@ def test_parse_and_save_canceled_and_direct():
             },
         ]
         saved = save_transactions(db, "4146300000", raw_batch)
-        assert saved == 4
+        # 같은 응답에 정상·해제가 함께 온 97,000 건은 해제 우선으로 1행만 저장된다(v1.13.1 / A-1).
+        assert saved == 3
 
         valid_rows = db.query(Transaction).filter(Transaction.is_canceled == 0).all()
         canceled_rows = db.query(Transaction).filter(Transaction.is_canceled == 1).all()
-        assert len(valid_rows) == 3
+        assert len(valid_rows) == 2
         assert len(canceled_rows) == 1
 
         # 2) 다음 달 재조회 시 기존 105,000 거래가 해제된 경우 -> 기존 정상 행이 is_canceled=1로 전환
@@ -167,9 +168,9 @@ def test_parse_and_save_canceled_and_direct():
         )
         valid_after = db.query(Transaction).filter(Transaction.is_canceled == 0).all()
         canceled_after = db.query(Transaction).filter(Transaction.is_canceled == 1).all()
-        assert len(valid_after) == 2
+        assert len(valid_after) == 1
         assert len(canceled_after) == 2
-        # 해제 제외 평균(91,000) vs 전체 포함 평균(96,000) 변동 검증
+        # 해제 제외 평균(85,000) vs 전체 포함 평균 변동 검증
         avg_valid = sum(t.price for t in valid_after) / len(valid_after)
         avg_all = sum(t.price for t in valid_after + canceled_after) / len(valid_after + canceled_after)
         assert avg_valid != avg_all

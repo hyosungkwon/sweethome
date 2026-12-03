@@ -82,6 +82,13 @@ def dedupe_transactions(db, dry_run: bool = False) -> dict:
                 merged_meta += 1
         delete_ids.extend(tx.id for tx in rest)
 
+    rows_after = rows_before - len(delete_ids)
+    # 병합 후에는 그룹당 1행이며, 해제 신고가 있던 그룹은 해제 1행만 남는다.
+    # (삭제 후에는 ORM 객체를 읽을 수 없으므로 삭제 전에 계산한다.)
+    canceled_after = sum(
+        1 for group in groups.values() if any(tx.is_canceled for tx in group)
+    )
+
     if dry_run:
         db.rollback()
     else:
@@ -90,11 +97,6 @@ def dedupe_transactions(db, dry_run: bool = False) -> dict:
             db.query(Transaction).filter(Transaction.id.in_(chunk)).delete(synchronize_session=False)
         db.commit()
 
-    rows_after = rows_before - len(delete_ids)
-    # 병합 후에는 그룹당 1행이며, 해제 신고가 있던 그룹은 해제 1행만 남는다.
-    canceled_after = sum(
-        1 for group in groups.values() if any(tx.is_canceled for tx in group)
-    )
     summary = {
         "dry_run": dry_run,
         "rows_before": rows_before,
