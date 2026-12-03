@@ -77,3 +77,4 @@
 - **✅ Phase 12-4 / A-7 (`v1.13.0`, 완료)**: 경량 인덱스(`latest.json`, `search_index.json`), 라우트별 `ErrorBoundary`, `predictor.py` 플랫폼 가드, `test_scorer.py`·`test_export_static.py` 및 `.github/workflows/ci.yml` CI 파이프라인 구축
 - **✅ Phase 13-0 / A-1 · A-4 (`v1.13.1`~`v1.13.2`, 완료)**: 실거래 면적 정밀도 정규화(`area_key`) 및 1회성 중복 정리(`68,392`행, 중복 0건), UTC 날짜 밀림·`fetchJson` 실패 캐시·`filterTxs` 직거래 기본값·`molit_enabled`·`zero_tx_yms` 복원·당월 제외 진행률 등 코드 소결함 7건 수정 및 회귀 테스트 추가
 - **✅ Phase 13-1 / A-2 · A-3 (`v1.14.0`, 완료)**: AI 예측 100% 커버리지(`1,387/1,387`)·옛 예측 자동 정리·구별 `pred_<lawd>.json` 및 단지별 `complex_tx/<cid>.json` 분할·200건+ 차트 월별 중위 축약 및 20px 모바일 터치 타깃·5분 주기 `meta.exported_at` 캐시 무효화 구현
+- **✅ Phase 13-2 / B-1 (`v1.15.0`, 완료)**: 후보 단지 총부대비용 통합 비교 시뮬레이터(`/compare-cost`, `POST /api/simulator/compare-cost`) — 실제 지방세법 취득세 3구간·공인중개사법 중개보수+VAT·원리금/원금균등·10년 총비용·월세 대비 손익분기 민감도·URL 공유 및 Python/JS 패리티 검증 구현

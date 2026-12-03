@@ -12,7 +12,14 @@ if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
 from services.region_rules import REGION_RULES
-from services.simulator import calculate_budget, loan_cap, simulate
+from services.simulator import (
+    calc_acquisition_tax,
+    calc_brokerage_fee,
+    calc_total_cost_compare,
+    calculate_budget,
+    loan_cap,
+    simulate,
+)
 
 
 def test_giheung_970m_no_home():
@@ -131,6 +138,53 @@ def test_loan_cap_tiers():
     assert loan_cap(150001) == 40000
     assert loan_cap(250000) == 40000
     assert loan_cap(250001) == 20000
+
+
+def test_acquisition_tax_three_tiers():
+    """Phase 13-2(B-1): 지방세법 취득세 3구간(6억 이하 / 6~9억 / 9억 초과) 검증."""
+    # 1) 6억 이하 (84㎡): 1.0% + 0.1% = 1.1%
+    t1 = calc_acquisition_tax(60000, area=84.9, is_no_home=True, is_regulated=True)
+    assert t1["base_rate"] == 1.0
+    assert t1["total_rate"] == 1.1
+    assert t1["total_tax"] == 660.0
+
+    # 2) 6~9억 (7.5억, 84㎡): (7.5*2/3 - 3) = 2.0% + 교육 0.2% = 2.2%
+    t2 = calc_acquisition_tax(75000, area=84.9, is_no_home=True, is_regulated=True)
+    assert t2["base_rate"] == 2.0
+    assert t2["total_rate"] == 2.2
+    assert t2["total_tax"] == 1650.0
+
+    # 3) 9억 초과 (9.7억): 3.0% + 교육 0.3% + 농특 0.2% = 3.5% -> 3,395만원
+    t3 = calc_acquisition_tax(97000, area=84.92, is_no_home=True, is_regulated=True)
+    assert t3["total_rate"] == 3.5
+    assert t3["total_tax"] == 3395.0
+
+
+def test_giheung_970m_total_cost_compare():
+    """Phase 13-2(B-1): 기흥 1040 9.7억 무주택·4.5억·5.1%·30년 통합 비교 정밀 검증."""
+    b = calc_brokerage_fee(97000, include_vat=True)
+    assert b["rate"] == 0.5
+    assert b["total_fee"] == 533.5
+
+    res = calc_total_cost_compare(
+        candidates=[
+            {"complex_id": 1040, "unit_type_id": 2401, "name": "기흥역더퍼스트푸르지오", "area": 84.92, "price": 97000, "floor": 8, "region_code": "41463"},
+        ],
+        cash=45000,
+        annual_income=20000,
+        existing_monthly=0,
+        is_no_home=True,
+        interest_rate=5.1,
+        loan_period=30,
+        repayment_type="equal_payment",
+    )
+    it = res["items"][0]
+    assert it["sim"]["max_loan"] == 38800
+    assert it["sim"]["required_cash"] == 58200
+    assert it["acquisition_tax"]["total_tax"] == 3395.0
+    assert it["brokerage_fee"]["total_fee"] == 533.5
+    assert it["monthly_payment"] == 210.7
+    assert it["first_month_interest"] == 164.9
 
 
 if __name__ == "__main__":

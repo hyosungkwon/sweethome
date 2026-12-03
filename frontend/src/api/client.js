@@ -96,6 +96,7 @@ const httpApi = {
   simulate: (body) => request('/simulator/calculate', { method: 'POST', body: JSON.stringify(body) }),
   calculateBudget: (body) => request('/simulator/budget', { method: 'POST', body: JSON.stringify(body) }),
   holdVsBuy: (body) => request('/simulator/hold-vs-buy', { method: 'POST', body: JSON.stringify(body) }),
+  compareCost: (body) => request('/simulator/compare-cost', { method: 'POST', body: JSON.stringify(body) }),
   getSimulatorRegions: () => request('/simulator/regions'),
 
   // Prediction

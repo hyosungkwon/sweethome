@@ -9,6 +9,7 @@ import {
   PRED_CONF_HIGH_MONTHS,
   PRED_CONF_MID_MONTHS,
   calcHoldVsBuy,
+  calcTotalCostCompare,
   simulateLoan,
 } from '../constants/regionRules'
 import { computeFloorStats, computeRentMetrics, cutoffDateStr, filterTxs } from '../utils/marketAnalytics'
@@ -692,6 +693,9 @@ export const staticApi = {
   },
   async holdVsBuy(body) {
     return calcHoldVsBuy(body)
+  },
+  async compareCost(body) {
+    return calcTotalCostCompare(body)
   },
   async getSimulatorRegions() {
     return Object.entries(REGION_RULES).map(([code, info]) => ({

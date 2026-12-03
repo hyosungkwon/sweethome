@@ -49,10 +49,10 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      - name: JS parity check (LTV / Hold-vs-Buy / Rent / A-4)
+      - name: JS parity check (LTV / Hold-vs-Buy / Rent / A-4 / B-1)
         run: |
           node --input-type=module -e "
-            import { simulateLoan, calcHoldVsBuy } from './frontend/src/constants/regionRules.js';
+            import { simulateLoan, calcHoldVsBuy, calcAcquisitionTax, calcBrokerageFee, calcTotalCostCompare } from './frontend/src/constants/regionRules.js';
             import { computeRentMetrics, cutoffDateStr, filterTxs } from './frontend/src/utils/marketAnalytics.js';
             const sim = simulateLoan({ property_price: 97000, cash: 45000, annual_income: 20000, existing_monthly: 0, is_no_home: true, interest_rate: 5.1, loan_period: 30, region_code: '41463' });
             if (sim.ltv_pct !== 40 || sim.max_loan !== 38800 || sim.required_cash !== 58200) throw new Error('LTV parity fail');
@@ -64,6 +64,10 @@ jobs:
             if (cutoffDateStr('2026-03-31', 1) !== '2026-02-28') throw new Error('cutoffDateStr month-end clamp bug');
             const ftx = filterTxs([{ deal_date: '2026-11-20', deal_type: '직거래' }, { deal_date: '2026-11-19', deal_type: '중개거래' }]);
             if (ftx.length !== 1 || ftx[0].deal_type !== '중개거래') throw new Error('filterTxs default includeDirect should be false');
+            const acq = calcAcquisitionTax(97000, 84.92, true, true);
+            const brk = calcBrokerageFee(97000, true);
+            const cc = calcTotalCostCompare({ candidates: [{ complex_id: 1040, price: 97000, area: 84.92, region_code: '41463' }], cash: 45000, annual_income: 20000, is_no_home: true, interest_rate: 5.1, loan_period: 30 }).items[0];
+            if (acq.total_tax !== 3395 || brk.total_fee !== 533.5 || cc.monthly_payment !== 210.7 || cc.sim.required_cash !== 58200) throw new Error('B-1 CompareCost parity fail');
             console.log('ALL JS PARITY CHECKS PASSED');
           "
 

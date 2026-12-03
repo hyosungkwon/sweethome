@@ -364,3 +364,264 @@ def calc_hold_vs_buy(
         "primary": primary,
         "sensitivity": sensitivity,
     }
+
+
+def calc_acquisition_tax(
+    price: int,
+    area: float = 84.9,
+    is_no_home: bool = True,
+    is_regulated: bool = False,
+) -> dict:
+    """주택 매수 취득세·지방교육세·농어촌특별세 실효 요율표 계산 (만원 단위).
+
+    출처: 지방세법 제11조(유상거래 주택 세율), 제13조의2(다주택 중과), 지방교육세·농어촌특별세법 (2026 기준)
+    - 1주택(무주택자 취득 포함):
+      * 6억 이하: 취득세 1.0% + 지방교육세 0.1% (+ 85㎡ 초과 시 농특세 0.2%)
+      * 6억 초과 ~ 9억 이하: 취득세 (매매가[억]×2/3 - 3)% + 지방교육세(취득세×10%) (+ 85㎡ 초과 시 농특세 0.2%)
+      * 9억 초과: 취득세 3.0% + 지방교육세 0.3% + 농특세 0.2% = 3.5% (보수적 자금계획 기준; 85㎡ 이하 농특세 비과세 적용 시 3.3%)
+    - 유주택 추가 취득(2주택 기준):
+      * 조정대상지역: 취득세 8.0% + 지방교육세 0.4% + 농특세 0.6% = 9.0%
+      * 비규제지역: 1주택 일반세율 적용
+    """
+    p = max(0, int(price))
+    if p <= 0:
+        return {
+            "base_rate": 0.0,
+            "edu_rate": 0.0,
+            "rural_rate": 0.0,
+            "total_rate": 0.0,
+            "base_tax": 0.0,
+            "edu_tax": 0.0,
+            "rural_tax": 0.0,
+            "total_tax": 0.0,
+            "tier_label": "해당 없음",
+            "source": "지방세법 제11조·제13조의2 (2026 기준)",
+        }
+
+    if not is_no_home and is_regulated:
+        base_rate = 8.0
+        edu_rate = 0.4
+        rural_rate = 0.6
+        tier_label = "조정대상지역 2주택 중과 (9.0%)"
+    elif p <= 60000:
+        base_rate = 1.0
+        edu_rate = 0.1
+        rural_rate = 0.2 if (area or 0) > 85.0 else 0.0
+        tier_label = "6억 이하 (1% 구간)"
+    elif p <= 90000:
+        base_rate = round((p / 10000.0) * (2.0 / 3.0) - 3.0, 2)
+        edu_rate = round(base_rate * 0.1, 3)
+        rural_rate = 0.2 if (area or 0) > 85.0 else 0.0
+        tier_label = "6억~9억 (2/3 선형 구간)"
+    else:
+        base_rate = 3.0
+        edu_rate = 0.3
+        rural_rate = 0.2
+        tier_label = "9억 초과 (3% 구간 · 농특세 포함 3.5%)"
+
+    total_rate = round(base_rate + edu_rate + rural_rate, 3)
+    base_tax = round(p * base_rate / 100.0, 1)
+    edu_tax = round(p * edu_rate / 100.0, 1)
+    rural_tax = round(p * rural_rate / 100.0, 1)
+    total_tax = round(p * total_rate / 100.0, 1)
+
+    return {
+        "base_rate": base_rate,
+        "edu_rate": edu_rate,
+        "rural_rate": rural_rate,
+        "total_rate": total_rate,
+        "base_tax": base_tax,
+        "edu_tax": edu_tax,
+        "rural_tax": rural_tax,
+        "total_tax": total_tax,
+        "tier_label": tier_label,
+        "source": "지방세법 제11조·제13조의2 (2026 기준)",
+    }
+
+
+def calc_brokerage_fee(price: int, include_vat: bool = True) -> dict:
+    """주택 매매 법정 중개보수 상한요율 + 부가세 10% 계산 (만원 단위).
+
+    출처: 공인중개사법 시행규칙 별표1 (2021-10-19 개정 시행)
+    - 5천만 미만: 0.6% (한도 25만)
+    - 5천만~2억 미만: 0.5% (한도 80만)
+    - 2억~9억 미만: 0.4%
+    - 9억~12억 미만: 0.5%
+    - 12억~15억 미만: 0.6%
+    - 15억 이상: 0.7%
+    """
+    p = max(0, int(price))
+    if p <= 0:
+        return {
+            "rate": 0.0,
+            "fee_ex_vat": 0.0,
+            "vat": 0.0,
+            "total_fee": 0.0,
+            "tier_label": "해당 없음",
+            "source": "공인중개사법 시행규칙 별표1",
+        }
+
+    cap = None
+    if p < 5000:
+        rate, cap, label = 0.6, 25.0, "5천만 미만 (0.6%, 한도 25만)"
+    elif p < 20000:
+        rate, cap, label = 0.5, 80.0, "5천만~2억 (0.5%, 한도 80만)"
+    elif p < 90000:
+        rate, label = 0.4, "2억~9억 미만 (0.4%)"
+    elif p < 120000:
+        rate, label = 0.5, "9억~12억 미만 (0.5%)"
+    elif p < 150000:
+        rate, label = 0.6, "12억~15억 미만 (0.6%)"
+    else:
+        rate, label = 0.7, "15억 이상 (0.7%)"
+
+    raw_fee = p * (rate / 100.0)
+    if cap is not None:
+        raw_fee = min(raw_fee, cap)
+    fee_ex_vat = round(raw_fee, 1)
+    vat = round(fee_ex_vat * 0.1, 1) if include_vat else 0.0
+    total_fee = round(fee_ex_vat + vat, 1)
+
+    return {
+        "rate": rate,
+        "fee_ex_vat": fee_ex_vat,
+        "vat": vat,
+        "total_fee": total_fee,
+        "tier_label": label,
+        "source": "공인중개사법 시행규칙 별표1",
+    }
+
+
+def calc_total_cost_compare(
+    candidates: list[dict],
+    cash: int = 45000,
+    annual_income: int = 20000,
+    existing_monthly: int = 0,
+    is_no_home: bool = True,
+    interest_rate: float = 5.1,
+    loan_period: int = 30,
+    repayment_type: str = "equal_payment",
+    reg_cost: int = 120,
+    moving_cost: int = 100,
+    monthly_rent: int = 170,
+    rent_deposit: int = 10000,
+    deposit_rate: float = 3.5,
+    hold_years: int = 2,
+    expected_appreciation_pct: float = 0.0,
+) -> dict:
+    """후보 단지(최대 3개) 총부대비용·대출·10년 총비용·손익분기 통합 비교 (Phase 13-2 / B-1)."""
+    results = []
+    n_months_total = max(1, int(loan_period) * 12)
+    n_months_10y = min(120, n_months_total)
+    r_month = interest_rate / 100.0 / 12.0
+
+    # 월세 유지 10년 순비용 (세전)
+    idle_cash = max(0, int(cash) - int(rent_deposit))
+    hold_10y_pretax = round((monthly_rent * 12.0 - idle_cash * (deposit_rate / 100.0)) * 10.0)
+    hold_10y_aftertax = round((monthly_rent * 12.0 - idle_cash * (deposit_rate / 100.0) * (1.0 - 0.154)) * 10.0)
+
+    for cand in candidates[:3]:
+        price = max(0, int(cand.get("price") or 0))
+        area = float(cand.get("area") or 84.9)
+        region_code = str(cand.get("region_code") or "41463")[:5]
+
+        sim = simulate(
+            property_price=price,
+            cash=cash,
+            annual_income=annual_income,
+            existing_monthly=existing_monthly,
+            is_no_home=is_no_home,
+            interest_rate=interest_rate,
+            loan_period=loan_period,
+            region_code=region_code,
+        )
+        is_regulated = sim["region_type"] != "일반"
+        acq = calc_acquisition_tax(price, area=area, is_no_home=is_no_home, is_regulated=is_regulated)
+        broker = calc_brokerage_fee(price, include_vat=True)
+        extra_cost = max(0, int(reg_cost)) + max(0, int(moving_cost))
+        closing_total = round(acq["total_tax"] + broker["total_fee"] + extra_cost, 1)
+        total_cash_needed = round(sim["required_cash"] + closing_total, 1)
+        total_cash_shortfall = round(max(0.0, total_cash_needed - cash), 1)
+
+        loan = sim["max_loan"]
+        first_month_interest = round(loan * r_month, 1)
+        if repayment_type == "equal_principal" and loan > 0:
+            monthly_principal = loan / n_months_total
+            monthly_payment_first = round(monthly_principal + loan * r_month, 1)
+            cum_10y_payment = sum(
+                monthly_principal + (loan - k * monthly_principal) * r_month
+                for k in range(n_months_10y)
+            )
+            monthly_payment_avg_10y = round(cum_10y_payment / n_months_10y, 1)
+            monthly_payment = monthly_payment_first
+        else:
+            monthly_payment = round(calc_monthly_payment(loan, interest_rate, loan_period), 1)
+            cum_10y_payment = monthly_payment * n_months_10y
+            monthly_payment_avg_10y = monthly_payment
+
+        expected_gain_10y = price * (expected_appreciation_pct / 100.0) * 10.0
+        total_cost_10y = round(cum_10y_payment + closing_total - expected_gain_10y)
+
+        # 실제 취득세+중개보수 요율을 반영한 HoldVsBuy (민감도 표 포함)
+        eff_acq_rate = round((acq["total_tax"] + broker["total_fee"]) / price * 100.0, 2) if price > 0 else 3.8
+        hvb = calc_hold_vs_buy(
+            property_price=price,
+            cash=cash,
+            loan_rate=interest_rate,
+            deposit_rate=deposit_rate,
+            monthly_rent=monthly_rent,
+            rent_deposit=rent_deposit,
+            years=hold_years,
+            acq_tax_rate=eff_acq_rate,
+            expected_appreciation_pct=expected_appreciation_pct,
+        )
+
+        results.append({
+            "complex_id": cand.get("complex_id"),
+            "unit_type_id": cand.get("unit_type_id"),
+            "name": cand.get("name") or "후보 단지",
+            "unit_label": cand.get("unit_label") or "",
+            "floor": cand.get("floor"),
+            "area": area,
+            "price": price,
+            "region_code": region_code,
+            "pred_12m": cand.get("pred_12m"),
+            "sim": sim,
+            "acquisition_tax": acq,
+            "brokerage_fee": broker,
+            "reg_cost": max(0, int(reg_cost)),
+            "moving_cost": max(0, int(moving_cost)),
+            "closing_total": closing_total,
+            "total_cash_needed": total_cash_needed,
+            "total_cash_shortfall": total_cash_shortfall,
+            "repayment_type": repayment_type,
+            "monthly_payment": monthly_payment,
+            "monthly_payment_avg_10y": monthly_payment_avg_10y,
+            "first_month_interest": first_month_interest,
+            "cum_10y_payment": round(cum_10y_payment),
+            "total_cost_10y": total_cost_10y,
+            "diff_vs_hold_10y_pretax": total_cost_10y - hold_10y_pretax,
+            "hold_vs_buy": hvb,
+        })
+
+    return {
+        "common": {
+            "cash": int(cash),
+            "annual_income": int(annual_income),
+            "existing_monthly": int(existing_monthly),
+            "is_no_home": bool(is_no_home),
+            "interest_rate": float(interest_rate),
+            "loan_period": int(loan_period),
+            "repayment_type": repayment_type,
+            "reg_cost": max(0, int(reg_cost)),
+            "moving_cost": max(0, int(moving_cost)),
+            "monthly_rent": int(monthly_rent),
+            "rent_deposit": int(rent_deposit),
+            "deposit_rate": float(deposit_rate),
+            "hold_years": int(hold_years),
+            "expected_appreciation_pct": float(expected_appreciation_pct),
+            "hold_10y_pretax": hold_10y_pretax,
+            "hold_10y_aftertax": hold_10y_aftertax,
+        },
+        "items": results,
+    }
