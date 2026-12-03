@@ -703,6 +703,7 @@ def run_collect(
                 failures[str(cid)] = f"listings_manual.json 없음/형식 오류({path})"
 
     if source in ("naver", "hogangnono", "auto") and not records_by_complex:
+        deadline = time.monotonic() + float(policy.get("max_seconds_total") or 300)
         if source == "hogangnono":
             for cid in sources:
                 failures[str(cid)] = "hogangnono 수집은 A단계 미구현(1순위 3일 연속 실패 단지에만 도입)"
@@ -717,6 +718,10 @@ def run_collect(
                     continue
                 if requests_made >= int(policy.get("max_requests_total") or 60):
                     skipped[str(cid)] = "요청 상한(60회) 도달 — 다음 실행으로 미룸"
+                    continue
+                if time.monotonic() > deadline:
+                    # 07:00 파이프라인이 매물 수집에 매달리지 않도록 전체 시간 상한을 둔다.
+                    skipped[str(cid)] = "수집 시간 상한 도달 — 다음 실행으로 미룸"
                     continue
                 recs, err, used = fetch_naver_complex(
                     complex_no,

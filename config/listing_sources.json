@@ -17,7 +17,8 @@
     ],
     "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
     "referer": "https://new.land.naver.com/",
-    "stop_on_tos_violation": true
+    "stop_on_tos_violation": true,
+    "max_seconds_total": 300
   },
   "sources": {
     "1040": {
