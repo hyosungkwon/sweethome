@@ -20,7 +20,7 @@ import HoldVsBuy from './pages/HoldVsBuy'
 import CompareCost from './pages/CompareCost'
 import Deals from './pages/Deals'
 
-const APP_VERSION = 'v1.16.0'
+const APP_VERSION = 'v1.17.0'
 
 const NAV_ITEMS = [
   {

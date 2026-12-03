@@ -79,3 +79,4 @@
 - **✅ Phase 13-1 / A-2 · A-3 (`v1.14.0`, 완료)**: AI 예측 100% 커버리지(`1,387/1,387`)·옛 예측 자동 정리·구별 `pred_<lawd>.json` 및 단지별 `complex_tx/<cid>.json` 분할·200건+ 차트 월별 중위 축약 및 20px 모바일 터치 타깃·5분 주기 `meta.exported_at` 캐시 무효화 구현
 - **✅ Phase 13-2 / B-1 (`v1.15.0`, 완료)**: 후보 단지 총부대비용 통합 비교 시뮬레이터(`/compare-cost`, `POST /api/simulator/compare-cost`) — 실제 지방세법 취득세 3구간·공인중개사법 중개보수+VAT·원리금/원금균등·10년 총비용·월세 대비 손익분기 민감도·URL 공유 및 Python/JS 패리티 검증 구현
 - **✅ Phase 13-3 / B-2 · B-4 (`v1.16.0`, 완료)**: 매물 트래커 12항목 임장 체크리스트·세입자 만기 D-day 경고·같은 층 최근 5건/월원리금 자동 비교·사진(≤1MB)·`deals_v2` 백업 호환, 기흥역세권 6단지 통학/출퇴근 프로필 확장·2028-03 초등 입학 D-day·단지별 실거주 체크카드(`/complex/:id`, `/side-compare`) 및 개인 메모 백업 구현
+- **✅ Phase 13-4 / B-3 (`v1.17.0`, 완료)**: 매일 07:00 KST 스냅샷 갱신 연동 텔레그램 자동 알림 발송(`notify_alerts.py`, `alerts.json` `tx_id`/`floor`/`discount_pct`, Actions Cache 7일 중복 방지, `send_test_alert` 수동 테스트, 발송 실패 시 워크플로 성공 유지) 구현

@@ -1,0 +1,132 @@
+"""텔레그램 알림 발송기(notify_alerts.py) 단위 테스트 (Phase 13-4 / B-3).
+
+검증 항목:
+1. 문구 포맷 (단지명·평형·억 가격·날짜/층·목표가·3M 중위 대비 할인율·라이브 링크)
+2. tx_id 기반 중복 발송 방지 (동일 거래 2회차 발송 0건)
+3. 7일 보관 만료 정리
+4. 발송 실패·자격증명 미설정 시 예외 없이 안전 종료 & 실패 항목은 미발송 상태 유지
+"""
+from __future__ import annotations
+
+import json
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from scripts.notify_alerts import (
+    build_consolidated_message,
+    load_sent_state,
+    run_notify,
+    save_sent_state,
+)
+
+
+SAMPLE_ALERTS = {
+    "generated_at": "2026-12-04 07:05",
+    "items": [
+        {
+            "id": 1,
+            "tx_id": 88001,
+            "complex_id": 1040,
+            "complex_name": "기흥역더퍼스트푸르지오",
+            "unit_type_label": "84",
+            "alert_type": "BELOW_TARGET",
+            "price": 95000,
+            "floor": 23,
+            "target_price": 95000,
+            "discount_pct": 4.2,
+            "deal_date": "2026-11-20",
+            "message": "목표가(95,000만) 이하 거래 도달",
+        },
+        {
+            "id": 2,
+            "tx_id": 88002,
+            "complex_id": 36,
+            "complex_name": "힐스테이트기흥",
+            "unit_type_label": "84",
+            "alert_type": "DISCOUNT_5",
+            "price": 102100,
+            "floor": 12,
+            "target_price": 110000,
+            "discount_pct": 19.4,
+            "deal_date": "2026-12-01",
+            "message": "직전 3개월 중위가 대비 -19.4% 급매 포착",
+        },
+    ],
+}
+
+
+def test_message_formatting():
+    msg = build_consolidated_message(SAMPLE_ALERTS["items"], generated_at="2026-12-04 07:05")
+    assert "기흥역더퍼스트푸르지오 84㎡ 9.50억" in msg
+    assert "(11-20, 23층)" in msg
+    assert "목표 9.5억 도달" in msg
+    assert "직전 3개월 중위 대비 -4.2%" in msg
+    assert "https://hyosungkwon.github.io/sweethome/#/complex/1040" in msg
+    assert "힐스테이트기흥 84㎡ 10.21억" in msg
+
+
+def test_dedup_prevents_double_send_and_prunes_after_7_days(tmp_path, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "999999")
+
+    alerts_path = tmp_path / "alerts.json"
+    state_path = tmp_path / "state" / "alert_sent.json"
+    alerts_path.write_text(json.dumps(SAMPLE_ALERTS, ensure_ascii=False), encoding="utf-8")
+
+    sent_payloads: list[str] = []
+
+    def fake_sender(msg, token, chat_id):
+        sent_payloads.append(msg)
+        return True, "ok"
+
+    t0 = datetime(2026, 12, 4, 7, 0, tzinfo=timezone.utc)
+
+    # 1차 실행: 신규 2건 → 1통 발송
+    r1 = run_notify(alerts_path=alerts_path, state_path=state_path, sender=fake_sender, now=t0)
+    assert r1["status"] == "sent"
+    assert r1["sent"] == 2
+    assert len(sent_payloads) == 1
+
+    # 2차 실행(같은 날/다음 날): 같은 거래 → 발송 0건
+    r2 = run_notify(
+        alerts_path=alerts_path,
+        state_path=state_path,
+        sender=fake_sender,
+        now=t0 + timedelta(days=1),
+    )
+    assert r2["status"] == "no_new_alerts"
+    assert r2["sent"] == 0
+    assert len(sent_payloads) == 1
+
+    # 8일 경과 후: 7일 보관 만료되어 오래된 키 자동 정리
+    pruned = load_sent_state(state_path, now=t0 + timedelta(days=8))
+    assert pruned == {}
+
+
+def test_failure_does_not_mark_sent_and_missing_creds_skips(tmp_path, monkeypatch):
+    alerts_path = tmp_path / "alerts.json"
+    state_path = tmp_path / "state" / "alert_sent.json"
+    alerts_path.write_text(json.dumps(SAMPLE_ALERTS, ensure_ascii=False), encoding="utf-8")
+
+    # 1) 시크릿 미설정 시 안전 스킵
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+    r_skip = run_notify(alerts_path=alerts_path, state_path=state_path)
+    assert r_skip["status"] == "skipped_no_creds"
+    assert not state_path.exists()
+
+    # 2) API 오류 발생 시 예외 없이 error 반환 + 상태 파일 미기록(다음 실행 재시도 가능)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:BAD")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "999999")
+    r_err = run_notify(
+        alerts_path=alerts_path,
+        state_path=state_path,
+        sender=lambda msg, tok, cid: (False, "Unauthorized"),
+    )
+    assert r_err["status"] == "error"
+    assert not state_path.exists()

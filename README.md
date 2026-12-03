@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.16.0)
+## 주요 기능 (v1.17.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -135,6 +135,11 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.17.0** (Phase 13-4 / B-3 — 07:00 스냅샷 갱신 연동 텔레그램 자동 알림 발송):
+  - **텔레그램 급매·목표가 발송기 (`backend/scripts/notify_alerts.py`, `export_static.py`)**: `alerts.json`에 `tx_id`·`floor`·`discount_pct`를 추가하고, `BELOW_TARGET`·`DISCOUNT_5`·`NEW_LOW_52W` 신규 충족 건을 1통의 HTML 요약 메시지(단지·평형·가격·거래일/층·목표가/3M 중위 대비 할인율·라이브 링크)로 묶어 텔레그램 발송 (`--dry-run` / `--test` 지원)
+  - **7일 중복 방지 & 워크플로 무중단 연동 (`.github/workflows/update-snapshot.yml`)**: `state/alert_sent.json`을 Actions Cache(`actions/cache/restore`·`save`)로 7일간 유지해 동일 `(tx_id, alert_type)` 중복 발송 차단, `TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID` 미설정 또는 발송 실패 시에도 워크플로 성공 유지(`continue-on-error: true`), 수동 테스트 입력(`send_test_alert`) 추가
+  - **회귀 테스트 (`backend/tests/test_notify_alerts.py`)**: 메시지 포맷·2회차 중복 0건·7일 만료 정리·오류 시 상태 미기록 검증
 
 - **v1.16.0** (Phase 13-3 / B-2 · B-4 — 매물 임장 12항목 트래커 · 실거주 체크카드 & 생활권 메모):
   - **매물(호실) 임장 트래커 확장 (`Deals.jsx`, `ProfileContext.jsx`)**: 체크리스트 5 → **12항목** 확장(근저당·전입/확정일자·세입자 만기·관리비·주차·일조/소음·누수/하자·통학로·재건축·층간소음·공용부분·입주가능일), 세입자 만기/재확인일 **7일 이내 D-day 경고 배너**, 호실 상세 필드(근저당·관리비·주차·중개사 연락처·로컬 사진 ≤1MB), 4-스탯 자동 비교 카드(층구간 평균 대비 · **같은 층 최근 5건 중위가 대비** · 전세가율/갭 · 예상 월 원리금), `deals_v2` 스키마 백업 호환

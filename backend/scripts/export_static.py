@@ -692,13 +692,16 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                         rate = round(target_price / cur_price * 100, 1) if cur_price else None
                         serverless_alerts.append({
                             "id": alert_id,
+                            "tx_id": latest["id"],
                             "complex_id": cid,
                             "complex_name": c_info["name"],
                             "unit_type_label": label_filter or None,
                             "alert_type": "BELOW_TARGET",
                             "price": cur_price,
+                            "floor": latest.get("floor"),
                             "target_price": target_price,
                             "achievement_rate": rate,
+                            "discount_pct": c_info.get("discount_pct"),
                             "deal_date": latest["deal_date"],
                             "sent_at": now_str,
                             "message": f"목표가({target_price:,}만) 이하 거래 도달: {cur_price:,}만 ({latest['deal_date']})",
@@ -709,12 +712,15 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                         if len(txs_52w) >= 3 and cur_price <= min(txs_52w):
                             serverless_alerts.append({
                                 "id": alert_id,
+                                "tx_id": latest["id"],
                                 "complex_id": cid,
                                 "complex_name": c_info["name"],
                                 "unit_type_label": label_filter or None,
                                 "alert_type": "NEW_LOW_52W",
                                 "price": cur_price,
+                                "floor": latest.get("floor"),
                                 "target_price": target_price,
+                                "discount_pct": c_info.get("discount_pct"),
                                 "deal_date": latest["deal_date"],
                                 "sent_at": now_str,
                                 "message": f"52주 신저가 도달: {cur_price:,}만 ({latest['deal_date']})",
@@ -723,12 +729,15 @@ def export_static(db_path: Path, out_dir: Path) -> None:
                     if "DISCOUNT_5" in alerts_cfg and (c_info.get("discount_pct") or 0) >= 5.0:
                         serverless_alerts.append({
                             "id": alert_id,
+                            "tx_id": latest["id"],
                             "complex_id": cid,
                             "complex_name": c_info["name"],
                             "unit_type_label": label_filter or None,
                             "alert_type": "DISCOUNT_5",
                             "price": cur_price,
+                            "floor": latest.get("floor"),
                             "target_price": target_price,
+                            "discount_pct": c_info.get("discount_pct"),
                             "deal_date": latest["deal_date"],
                             "sent_at": now_str,
                             "message": f"직전 3개월 중위가 대비 -{c_info['discount_pct']}% 급매 포착",

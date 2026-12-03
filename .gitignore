@@ -11,6 +11,7 @@ backend/.env.txt
 *.sqlite
 *.sqlite3
 backend/database.db
+state/
 
 # Python
 __pycache__/

@@ -30,6 +30,10 @@ on:
         description: "RSS 뉴스 수집 건너뛰기 (true/false)"
         required: false
         default: "false"
+      send_test_alert:
+        description: "텔레그램 연동 테스트 메시지 1회 발송 (true/false)"
+        required: false
+        default: "false"
 
 permissions:
   contents: write
@@ -80,6 +84,34 @@ jobs:
           DATE_KST=$(TZ=Asia/Seoul date +"%Y-%m-%d %H:%M")
           git commit -m "chore(data): 자동 스냅샷 갱신 (${DATE_KST} KST)"
           git push origin main
+
+      - name: Restore Telegram alert sent state (7-day dedupe)
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: state/alert_sent.json
+          key: alert-sent-${{ github.run_id }}
+          restore-keys: |
+            alert-sent-
+
+      - name: Send Telegram alerts for new targets/bargains (B-3)
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ "${{ inputs.send_test_alert }}" = "true" ]; then
+            python backend/scripts/notify_alerts.py --test
+          fi
+          python backend/scripts/notify_alerts.py --alerts frontend/public/data/alerts.json --state state/alert_sent.json
+
+      - name: Save Telegram alert sent state
+        if: always() && hashFiles('state/alert_sent.json') != ''
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: state/alert_sent.json
+          key: alert-sent-${{ github.run_id }}
 
       - name: Write pipeline observability summary
         if: always()
