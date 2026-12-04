@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { api } from '../api/client'
+import { APP_VERSION } from '../constants/appVersion'
 
 export default function Manual() {
   return (
     <div className="max-w-3xl space-y-8">
       <div>
         <h1 className="text-lg sm:text-xl font-bold text-gray-100">사용 매뉴얼</h1>
-        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">SweetHome 부동산 AI 분석 플랫폼 · v1.17.0 (3년치 수집 · 실거주 의사결정 스위트)</p>
+        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">SweetHome 부동산 AI 분석 플랫폼 · {APP_VERSION} (3년치 수집 · 실거주 의사결정 스위트)</p>
       </div>
 
       {/* 빠른 시작 */}

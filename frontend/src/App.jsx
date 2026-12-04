@@ -19,8 +19,7 @@ import ComplexCompare from './pages/ComplexCompare'
 import HoldVsBuy from './pages/HoldVsBuy'
 import CompareCost from './pages/CompareCost'
 import Deals from './pages/Deals'
-
-const APP_VERSION = 'v1.17.0'
+import { APP_VERSION } from './constants/appVersion'
 
 const NAV_ITEMS = [
   {
