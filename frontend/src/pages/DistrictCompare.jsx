@@ -328,7 +328,7 @@ export default function DistrictCompare() {
               <div className="px-3 py-1.5 rounded-lg bg-blue-950/40 border border-blue-700/70 text-xs text-blue-200">
                 <strong>{selectedCell.district_name}</strong> · {selectedCell.ym} ·{' '}
                 <span className="text-blue-400 font-bold">{selectedCell.count.toLocaleString()}건</span>
-                {selectedCell.avg_price ? ` · 평균 ${fmtPrice(selectedCell.avg_price)}` : ''}
+                {selectedCell.avg_price ? ` · 평균 ${fmt만(selectedCell.avg_price)}` : ''}
               </div>
             )}
           </div>
@@ -366,7 +366,7 @@ export default function DistrictCompare() {
                           <td key={cell.ym} className="p-0">
                             <button
                               type="button"
-                              title={`${r.district_name} ${cell.ym}: ${cell.count}건${cell.avg_price ? ` / 평균 ${fmtPrice(cell.avg_price)}` : ''}`}
+                              title={`${r.district_name} ${cell.ym}: ${cell.count}건${cell.avg_price ? ` / 평균 ${fmt만(cell.avg_price)}` : ''}`}
                               onClick={() => setSelectedCell({ ...cell, district_code: r.district_code, district_name: r.district_name })}
                               className={`w-5 h-5 sm:w-6 sm:h-6 rounded ${bg} ${isSel ? 'ring-2 ring-white' : 'hover:ring-1 hover:ring-blue-300'} transition-all`}
                             />

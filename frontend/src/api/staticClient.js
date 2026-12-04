@@ -12,7 +12,7 @@ import {
   calcTotalCostCompare,
   simulateLoan,
 } from '../constants/regionRules'
-import { computeFloorStats, computeRentMetrics, cutoffDateStr, filterTxs } from '../utils/marketAnalytics'
+import { computeFloorStats, computeRentMetrics, cutoffDateStr, filterTxs, periodMonths } from '../utils/marketAnalytics'
 export { cutoffDateStr, filterTxs }
 
 const PYEONG = 3.3058

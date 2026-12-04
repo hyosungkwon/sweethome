@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.18.0)
+## 주요 기능 (v1.18.1)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -136,6 +136,11 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.18.1** (버그 수정 — 단지 상세 모달 `periodMonths is not defined` · 구별 비교 `fmtPrice is not defined`):
+  - **단지 상세 모달 오류 (`frontend/src/api/staticClient.js`)**: `getPriceSummary()`가 `periodMonths(period)`를 호출하는데 `utils/marketAnalytics.js`에서 **import하지 않아** 정적 배포 모드에서 단지를 열면 `ReferenceError: periodMonths is not defined`가 나고 화면이 빨간 오류 모달로 덮였습니다. import 목록에 `periodMonths`를 추가해 기간 필터(`3m/6m/1y/2y/3y`)가 백엔드·`filterTxs()`와 동일하게 동작하도록 고쳤습니다
+  - **구별 비교 히트맵 오류 (`frontend/src/pages/DistrictCompare.jsx`)**: 36개월 거래량 히트맵이 평균가를 `fmtPrice()`로 표시하려 했으나 이 파일에는 `fmt만()`(억/만 변환)만 정의되어 있어 `ReferenceError: fmtPrice is not defined`가 났습니다. 같은 파일의 `fmt만()`으로 정정(평균가 표기 의도 유지)
+  - **점검**: 프론트 `src/` 전체를 esbuild로 파싱·AST 검사해 **미정의 식별자 0건 · 로컬 모듈 간 import/export 불일치 0건** 확인
 
 - **v1.18.0** (작업 5 — 등록 매물(호가) 수집·실거래 대비 분석):
   - **매물 수집 파이프라인 (`backend/scripts/collect_listings.py`, `import_listings.py`, `backend/services/listing_analysis.py`, `config/listing_sources.json`)**: 기흥역세권 6단지 84㎡ 매매 매물을 네이버 부동산(비공식) → 수동 파일(`listings_manual.json`) 순으로 수집·정규화, 어제 스냅샷과 비교해 `신규/하락/상승/유지/삭제`·`prev_asking_price`·`days_on_market` 계산, `listings_index.json`·`list_<lawd>.json` 생성. 수집이 막히면 `available:false`(이전 데이터는 `stale:true` 유지)로 내보내 **빌드·배포는 실패시키지 않는다**
