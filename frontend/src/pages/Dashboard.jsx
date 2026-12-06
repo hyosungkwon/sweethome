@@ -5,7 +5,7 @@ import { useProfile } from '../context/ProfileContext'
 import ComplexDetailModal from '../components/ComplexDetailModal'
 import { formatPrice, getProfileMaxBudget, getRegionRule, NEWS_HIGHLIGHT_MIN_IMPACT, REGION_RULE_LIST } from '../constants/regionRules'
 import { SAVED_FILTER_KEY } from './Explorer'
-import { getListingsIndex } from '../api/listings'
+import { getListingsIndex, LISTING_SOURCE_LABEL } from '../api/listings'
 
 // ─── 원형 점수 게이지 ──────────────────────────────────────────────────────────
 function ScoreGauge({ score, size = 68 }) {
@@ -665,6 +665,83 @@ export default function Dashboard() {
             </div>
           )}
         </section>
+
+        {/* 섹션 1.2: 기흥역세권 6단지 현재 호가(84㎡) 요약 — listings_index.json 단일 소스 */}
+        {listingsIndex?.available && Object.keys(listingsIndex.complexes || {}).length > 0 && (
+          <section>
+            <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+              <div>
+                <h2 className="text-sm font-semibold text-gray-200">🏠 기흥역세권 6단지 현재 호가 (84㎡)</h2>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  최저 호가 vs 실거래 3개월 중위가 · {LISTING_SOURCE_LABEL[listingsIndex.source] || '네이버 부동산 매물'}
+                  {listingsIndex.collected_at ? ` · 수집 ${listingsIndex.collected_at}` : ''}
+                </p>
+              </div>
+              <span className="text-[11px] text-gray-500">카드 클릭 시 호가표·분석 의견 보기</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {Object.entries(listingsIndex.complexes)
+                .sort(([, a], [, b]) => (a.ask_gap_pct ?? 999) - (b.ask_gap_pct ?? 999))
+                .map(([cidStr, info]) => {
+                  const gap = info.ask_gap_pct
+                  const isBuyerEdge = gap != null && gap <= 0
+                  return (
+                    <button
+                      key={cidStr}
+                      type="button"
+                      onClick={() => setSelectedComplexId(Number(cidStr))}
+                      className="card text-left hover:border-blue-600/70 active:bg-gray-800/70 transition-colors space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {info.bargain_count > 0 && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded border bg-red-900/40 border-red-700 text-red-300 font-semibold">
+                                🔥 급매 {info.bargain_count}
+                              </span>
+                            )}
+                            {gap != null && (
+                              <span className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold ${
+                                isBuyerEdge
+                                  ? 'bg-emerald-900/30 border-emerald-700 text-emerald-300'
+                                  : 'bg-gray-800 border-gray-700 text-gray-300'
+                              }`}>
+                                중위 대비 {gap > 0 ? '+' : ''}{gap}%
+                              </span>
+                            )}
+                            {info.stale && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded border bg-yellow-900/30 border-yellow-700 text-yellow-300">
+                                오래됨
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-sm font-semibold text-gray-100 line-clamp-1 mt-1">
+                            {info.complex_name}
+                          </p>
+                          <p className="text-[11px] text-gray-500">
+                            매물 {info.count}건 · 중위 {formatPrice(info.median_asking)}
+                            {(info.new_count > 0 || info.cut_count > 0) && (
+                              <span className="text-blue-400">
+                                {info.new_count > 0 ? ` · 신규 ${info.new_count}` : ''}
+                                {info.cut_count > 0 ? ` · 인하 ${info.cut_count}` : ''}
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                        <div className="text-right flex-shrink-0">
+                          <p className="text-[10px] text-gray-500">최저 호가</p>
+                          <p className="text-sm font-bold text-blue-400">{formatPrice(info.min_asking)}</p>
+                          <p className="text-[10px] text-gray-500">
+                            실거래 {info.tx_median_3m ? formatPrice(info.tx_median_3m) : '표본 부족'}
+                          </p>
+                        </div>
+                      </div>
+                    </button>
+                  )
+                })}
+            </div>
+          </section>
+        )}
 
         {/* 섹션 1.5: 오늘의 급매 TOP 5 (B-2) */}
         <section>

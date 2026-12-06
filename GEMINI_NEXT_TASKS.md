@@ -2,8 +2,8 @@
 
 > **읽는 사람**: PC에서 Antigravity(`agy`) / Gemini CLI로 이 저장소를 구현하는 작업자.
 > **먼저 읽을 것**: `AGENTS.md`(버전·검증·보안 규칙, 충돌 시 이 문서보다 우선) → `README.md` → `PHASE13_NEXT_PLAN.md`(Phase 13 실행 계획, **A-1~B-4 전부 완료**) → 이 문서.
-> **작성 기준**: 2026-12-07 00:55 KST · `main` = `v1.20.1` · 라이브 <https://hyosungkwon.github.io/sweethome/>
-> **갱신(2026-12-07 00:55)**: **작업 6-1(스케줄러 보강·2회차 변동 검증)·6-2(실패 경로 리허설)·6-3(선택지 ① 지연 0분 연동·5건 상한 및 호실 중복 제거 검증) 완료 (`v1.20.1`)**. 이제 남은 것은 **달력 3일(12/07·12/08·12/09 07:05) 실제 자동 실행 누적 확인**과 **사용자 선행 3건**(`TELEGRAM_*` 등록, `1040` 목표가 확정, 전월세 활용신청)이다.
+> **작성 기준**: 2026-12-07 01:02 KST · `main` = `v1.21.0` · 라이브 <https://hyosungkwon.github.io/sweethome/>
+> **갱신(2026-12-07 01:02)**: **작업 6-3 텔레그램 실발송 1통 + 2회차 중복 0건 검증 완료** (`v1.21.0`: PC `backend/.env` 실발송 성공 + 대시보드 기흥 6단지 현재 호가 보드 + 단지 상세 동일 호실 묶기/`stale` 경고 UI 반영). 전월세 API 실측 프로브는 여전히 `403 Forbidden`(활용신청 대기). 남은 것은 **달력 3일(12/07~12/09 07:05) 자동 실행 누적**과 **사용자 선행 3건**(`1040` 목표가 확정, 공공데이터포털 전월세 활용신청, GitHub Secrets `TELEGRAM_*` + NAS n8n v2 임포트)이다.
 > **그래서 이제 최우선은 새 기능이 아니라 `작업 6`(운영 검증)** 이다: **3일 연속 07:05 자동 실행 · 전일 대비 변동(`prev_*`/`cut_count`) · 텔레그램 `LISTING_*` 실발송**을 증명하고, 그 결과를 보고 B단계(기흥구 30단지) 확장 여부를 사용자에게 묻는다.
 > **작업 순서**: **작업 6 → 사용자 선행 4건(아래 §0-1)**. 작업 1~5는 전부 완료됐다(다시 만들지 않는다). 작업마다 `git pull --rebase` → `pytest` → `npm run build` → 커밋 → `git push origin main`.
 > **주의**: `.github/workflows/*.yml` 은 **PC에서만** 푸시할 수 있다(Pickle 쪽 GitHub App에 `workflows` 권한 없음). 이 문서의 워크플로 관련 항목은 PC 작업자 몫이다.
@@ -63,7 +63,7 @@
 - [x] `stale: true` + `stale_reason`이 그 단지에만 붙고, 웹은 "오래된 데이터"로 표시 — `36`만 `stale=True`, `stale_reason="매물 0건(응답 스키마/면적 필터 확인 필요) — 이전 데이터 유지"`, 기존 10건 보존 확인
 - [x] 429/캡차에서 우회(프록시·쿠키 재사용·UA 회전)를 시도하지 않는다(`docs/listings-source.md` §3, `_is_blocked_url`·HTTP 403/429 즉시 중단)
 
-### 6-3. 텔레그램 `LISTING_*` 실제 발송 1통 확인 — **선택지 ①(지연 0분) 코드 반영 완료** (P0 · 사용자 시크릿 등록 대기)
+### 6-3. 텔레그램 `LISTING_*` 실제 발송 1통 확인 — **✅ 완료 (`v1.21.0`, 선택지 ① 지연 0분 · 실발송 1통 & 중복 0건 확인)**
 
 **문제(코드 확인)** — 텔레그램 알림은 07:00 Actions(`update-snapshot.yml` → `notify_alerts.py`)가 만들고, 호가 실수집은 07:05 PC에서 일어난다. 게다가 PC 러너(`run_listings_pc.ps1`)는 **데이터를 push만 하고 워크플로를 깨우지 않는다**(`gh workflow run` 호출 없음). 따라서 **오늘 07:05에 수집한 급매는 내일 07:00 알림에 실린다**(최대 24시간 지연).
 
@@ -77,12 +77,12 @@
 2. `TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID`가 GitHub Secret에 있는지 확인하고(값은 읽지 않는다 · `Actions → 실행 요약`에 "발송 생략 사유"가 없는지로 판정), 없으면 사용자에게 등록을 요청한다.
 3. 위 선택지 중 하나를 사용자가 고르면 그 경로로 **실발송 1통**을 확인한다. 같은 매물이 다음 날 다시 오지 않는지(`listing_id` 중복키) 확인한다.
 
-**수용 기준 (2026-12-07 현황)**
-- [x] `--dry-run` 1통에 `[웹·07:00]` 태그 · 단지/동/층/호가/급매 배지/실거래 중위 대비가 모두 들어 있다 — `alerts.json` 동기화(신규 급매 15건) + 동일 호실 중복 묶기 후 고유 급매 4건(`1040 102동 8층 9.70억`, `1040 102동 37층 9.70억`, `96 106동 46층 11.00억`, `37 레이A동 38층 9.80억`) 정상 출력 확인
+**수용 기준 (2026-12-07 00:57 실발송 통과)**
+- [x] **실발송 1통 성공**: PC `backend/.env` 연동 후 `notify_alerts.py` 실행 → `[웹·07:00]` 태그·단지/동/층/호가/급매 배지/실거래 중위 대비가 담긴 1통 발송 완료(신규 조건 15건 기록 · 동일 호실 중복 묶기 후 고유 급매 4건 표시)
 - [x] 5건 상한 · 6건째부터는 요약 1줄 (`test_sync_listing_alerts_preserves_tx_and_caps_notify_at_five`, `test_listing_message_capped_at_five` 검증)
-- [x] 같은 `listing_id` 알림이 재발송되지 않는다 (`state/alert_sent.json` 7일 보관 + 24시간 시드)
-- [x] 지연 정책 결정·기록 — **선택지 ①(지연 0분)** 채택: `run_listings_pc.ps1`이 `git push` 직후 `notify_alerts.py`를 호출하고 `backend/.env`(gitignore) 또는 Windows 사용자 환경변수에서 `TELEGRAM_*`를 읽는다.
-- [ ] **사용자 선행 대기**: 현재 GitHub Secrets(`gh secret list`)에는 `MOLIT_API_KEY`만 등록되어 있으며 `TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID` 미등록 상태. PC `backend/.env`(또는 Windows 환경변수) 및 GitHub Secrets에 등록하면 다음 07:05부터 실발송 1통이 즉시 도착한다.
+- [x] **같은 `listing_id` 재발송 0건**: 즉시 2회차 실행 결과 `신규 미발송 알림 0건 (전체 17건 중 기존 발송 완료 또는 대상 외)` 확인(`state/alert_sent.json` 7일 보관)
+- [x] 지연 정책 결정·기록 — **선택지 ①(지연 0분)** 채택: `run_listings_pc.ps1`이 `git push` 직후 `notify_alerts.py`를 호출해 매일 07:05 즉시 발송한다.
+- [ ] (선택) GitHub Actions 07:00 실거래 알림도 함께 발송하려면 저장소 Secrets(`gh secret list` 현재 `MOLIT_API_KEY`만 등록)에 `TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID`를 추가한다.
 
 ### 6-4. 3일 뒤 사용자에게 묻고 멈춘다 — B단계 확장 여부 (P1 · 임의 확장 금지)
 

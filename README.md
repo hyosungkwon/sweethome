@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.20.1)
+## 주요 기능 (v1.21.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -137,6 +137,11 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.21.0** (작업 6-3 텔레그램 실발송 완료 · 대시보드 기흥 6단지 호가 보드 · 단지 상세 동일 호실 묶기 & `stale` 경고):
+  - **작업 6-3 실발송 1통 검증 완료 (2026-12-07 00:57 KST)**: 로컬 PC `backend/.env` 연동 후 `notify_alerts.py`로 `[웹·07:00]` 매물 급매 1통 실발송 성공(15건 기록 · 동일 호실 중복 묶기 후 고유 급매 4건 표시) 및 2회차 실행 중복 발송 0건(`state/alert_sent.json` 7일 보관) 확인
+  - **대시보드 기흥역세권 6단지 현재 호가(84㎡) 보드 (`Dashboard.jsx`)**: 대시보드에서 추가 네트워크 요청 없이 `listings_index.json`만으로 6개 단지의 최저 호가·실거래 3개월 중위 대비 갭·급매 수·신규/인하 변동을 갭 오름차순으로 한눈에 비교하고 탭 즉시 상세 모달 열기
+  - **단지 상세 호가표 UX 고도화 (`ComplexDetail.jsx`, `api/listings.js`)**: 다중 중개사가 중복 등록한 동일 `(동·층·전용·호가)` 매물을 1행으로 합치고 중개사 수를 표시하는 **동일 호실 묶기 토글(기본 ON)** 추가, `stale: true` 시 **"⚠️ 오래된 데이터"** 경고 배지 및 사유 표시, `naver_land_browser` 출처 라벨(`네이버 부동산 매물 (PC 브라우저)`) 보강
 
 - **v1.20.1** (작업 6 운영 리허설 완료 · 매물 알림 지연 0분 연동 · 스케줄러 `WakeToRun` 보강):
   - **작업 6-3 — 매물 알림 지연 0분(선택지 ①) & 호실 중복 묶기 (`collect_listings.py`, `collect_listings_playwright.py`, `export_static.py`, `notify_alerts.py`, `run_listings_pc.ps1`)**: `build_listing_alerts`·`sync_listing_alerts` 단일 정본을 분리해 PC Playwright 수집 직후 `alerts.json`에 `LISTING_BARGAIN`/`LISTING_PRICE_CUT`을 즉시 반영하고, `run_listings_pc.ps1` 푸시 직후 `notify_alerts.py`를 호출해 **24시간 지연 → 지연 0분**으로 단축(`backend/.env` 자동 로드, 미설정 시 안전 생략). 텔레그램 본문에서 동일 `(단지, 동, 층, 호가)` 다중 중개사 중복 매물을 1줄로 묶어 5건 상한 슬롯에 고유 급매 호실만 표시하도록 개선

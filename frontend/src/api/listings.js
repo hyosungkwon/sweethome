@@ -66,6 +66,7 @@ export async function getComplexListings(complexId, lawdCd) {
 
 export const LISTING_SOURCE_LABEL = {
   naver_land: '네이버 부동산 매물',
+  naver_land_browser: '네이버 부동산 매물 (PC 브라우저)',
   manual_file: '수동 정리 매물',
   hogangnono: '호갱노노 매물',
   previous: '이전 수집분',

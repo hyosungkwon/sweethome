@@ -982,6 +982,7 @@ function ListingBadges({ item }) {
 function ListingBoard({ complex }) {
   const [state, setState] = useState({ loading: true, available: false, block: null, reason: null })
   const [bargainOnly, setBargainOnly] = useState(false)
+  const [groupSameUnit, setGroupSameUnit] = useState(true)
 
   useEffect(() => {
     let alive = true
@@ -1021,7 +1022,28 @@ function ListingBoard({ complex }) {
 
   const all = block.listings || []
   const active = all.filter(l => l.status !== '삭제')
-  const visible = bargainOnly ? all.filter(l => l.is_bargain) : all
+  const groupedAll = (() => {
+    if (!groupSameUnit) return all
+    const map = new Map()
+    for (const item of all) {
+      const unitKey = item.dong || item.floor != null
+        ? `${item.status === '삭제' ? 'del' : 'act'}:${item.dong || ''}:${item.floor ?? ''}:${Number(item.area || 0).toFixed(0)}:${item.asking_price || 0}`
+        : `id:${item.listing_id}`
+      const existing = map.get(unitKey)
+      if (!existing) {
+        map.set(unitKey, { ...item, _grouped_count: 1 })
+      } else {
+        existing._grouped_count += 1
+        existing.realtor_count = Math.max(existing.realtor_count || 0, item.realtor_count || 0, existing._grouped_count)
+        if ((item.confirmed_date || '') > (existing.confirmed_date || '')) {
+          existing.confirmed_date = item.confirmed_date
+        }
+        if (item.is_bargain) existing.is_bargain = true
+      }
+    }
+    return [...map.values()]
+  })()
+  const visible = bargainOnly ? groupedAll.filter(l => l.is_bargain) : groupedAll
   const sorted = [...visible].sort(
     (a, b) =>
       (a.status === '삭제' ? 1 : 0) - (b.status === '삭제' ? 1 : 0) ||
@@ -1039,23 +1061,52 @@ function ListingBoard({ complex }) {
     <div className="card space-y-4">
       <div className="flex items-start justify-between gap-2 flex-wrap">
         <div>
-          <h2 className="text-sm font-semibold text-gray-300">현재 등록 매물 · 호가 변동</h2>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-sm font-semibold text-gray-300">현재 등록 매물 · 호가 변동</h2>
+            {block.stale && (
+              <span
+                className="px-1.5 py-0.5 text-[10px] rounded border bg-yellow-900/30 border-yellow-700/70 text-yellow-300"
+                title={block.stale_reason || '최신 수집 실패로 이전 데이터를 유지 중입니다.'}
+              >
+                ⚠️ 오래된 데이터 ({block.as_of || '-'})
+              </span>
+            )}
+          </div>
           <p className="text-[11px] text-gray-500 mt-0.5">
             전용 {block.unit_area ?? 84}㎡ 매매 매물 · 중개사 등록 호가 기준
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setBargainOnly(v => !v)}
-          className={`px-2 py-1 text-[11px] rounded-lg border transition-colors ${
-            bargainOnly
-              ? 'bg-red-900/30 border-red-700 text-red-300'
-              : 'bg-gray-900 border-gray-800 text-gray-400 hover:text-gray-200'
-          }`}
-        >
-          🔥 급매만
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setGroupSameUnit(v => !v)}
+            className={`px-2 py-1 text-[11px] rounded-lg border transition-colors ${
+              groupSameUnit
+                ? 'bg-blue-900/30 border-blue-700 text-blue-300'
+                : 'bg-gray-900 border-gray-800 text-gray-400 hover:text-gray-200'
+            }`}
+          >
+            동일 호실 묶기
+          </button>
+          <button
+            type="button"
+            onClick={() => setBargainOnly(v => !v)}
+            className={`px-2 py-1 text-[11px] rounded-lg border transition-colors ${
+              bargainOnly
+                ? 'bg-red-900/30 border-red-700 text-red-300'
+                : 'bg-gray-900 border-gray-800 text-gray-400 hover:text-gray-200'
+            }`}
+          >
+            🔥 급매만
+          </button>
+        </div>
       </div>
+
+      {block.stale && block.stale_reason && (
+        <p className="text-[11px] text-yellow-400/90 bg-yellow-950/20 border border-yellow-800/40 rounded-lg px-3 py-1.5">
+          ⚠️ 오래된 데이터 표시 중 — {block.stale_reason}
+        </p>
+      )}
 
       {/* 4스탯 */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
@@ -1150,7 +1201,14 @@ function ListingBoard({ complex }) {
                       )}
                     </td>
                     <td className="py-2 text-right text-gray-500">{item.confirmed_date || '-'}</td>
-                    <td className="py-2 pl-2"><ListingBadges item={item} /></td>
+                    <td className="py-2 pl-2">
+                      <span className="inline-flex items-center gap-1 flex-wrap">
+                        <ListingBadges item={item} />
+                        {(item.realtor_count || 0) > 1 && (
+                          <span className="text-[10px] text-gray-500">중개사 {item.realtor_count}</span>
+                        )}
+                      </span>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1165,6 +1223,9 @@ function ListingBoard({ complex }) {
                   <span className={`text-xs font-medium ${item.status === '삭제' ? 'text-gray-600' : 'text-gray-300'}`}>
                     {item.dong ? `${item.dong}동 ` : ''}{item.floor != null ? `${item.floor}층` : '-'}
                     <span className="text-gray-500"> · {item.area != null ? `${Number(item.area).toFixed(0)}㎡` : '-'}</span>
+                    {(item.realtor_count || 0) > 1 && (
+                      <span className="text-[10px] text-gray-500"> · 중개사 {item.realtor_count}</span>
+                    )}
                   </span>
                   <ListingBadges item={item} />
                 </div>
