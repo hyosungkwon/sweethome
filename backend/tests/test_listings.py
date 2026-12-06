@@ -440,3 +440,45 @@ def test_sync_listings_meta_and_same_day_non_stale(tmp_path, monkeypatch):
     idx = json.loads((out / "listings_index.json").read_text(encoding="utf-8"))
     assert idx["complexes"]["1040"]["stale"] is False
 
+
+def test_sync_listing_alerts_preserves_tx_and_caps_notify_at_five(tmp_path):
+    """작업 6-3: PC 수집 직후 alerts.json에 LISTING_* 동기화(실거래 알림 유지) 및 5건 상한 검증."""
+    from scripts.collect_listings import sync_listing_alerts
+
+    out = _make_out(tmp_path)
+    # 기존 실거래 알림 1건 미리 배치
+    (out / "alerts.json").write_text(json.dumps({
+        "generated_at": "2026-12-04 07:00",
+        "items": [{
+            "id": 1, "tx_id": 99001, "complex_id": 36, "complex_name": "힐스테이트기흥",
+            "unit_type_label": "84", "alert_type": "BELOW_TARGET", "price": 102100,
+            "target_price": 110000, "deal_date": "2026-12-01", "sent_at": "2026-12-04 07:00",
+            "message": "목표가 이하",
+        }],
+    }, ensure_ascii=False), encoding="utf-8")
+
+    # 급매 7건 생성(99,750 중위 이하)
+    bargains = [
+        {"listing_id": f"B{i}", "dong": "102", "floor": 5 + i, "total_floor": 37,
+         "area": 84.92, "asking_price": 94000 + i * 500, "confirmed_date": "2026-12-04", "realtor_count": 3}
+        for i in range(7)
+    ]
+    manual = _manual(tmp_path, bargains)
+    res = run_collect(out_dir=out, source="manual", manual_path=manual, now=TODAY)
+    assert res["available"] is True
+
+    added = sync_listing_alerts(out, now_str="2026-12-04 07:05")
+    assert added == 7
+
+    alerts_data = json.loads((out / "alerts.json").read_text(encoding="utf-8"))
+    tx_alerts = [it for it in alerts_data["items"] if it["alert_type"] == "BELOW_TARGET"]
+    lst_alerts = [it for it in alerts_data["items"] if it["alert_type"] == "LISTING_BARGAIN"]
+    assert len(tx_alerts) == 1
+    assert len(lst_alerts) == 7
+
+    msg = build_consolidated_message(lst_alerts, generated_at="2026-12-04 07:05")
+    assert "[웹·07:00]" in msg
+    assert msg.count("• ") == 5
+    assert "외 <b>2건</b>" in msg
+
+

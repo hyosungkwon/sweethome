@@ -771,79 +771,19 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             except Exception as e:
                 print(f"[Alerts] watch_targets.json 평가 경고: {e}")
 
-        # 6-2. 등록 매물(호가) 알림 (작업 5) — LISTING_BARGAIN / LISTING_PRICE_CUT
-        # 매물 삭제는 계약을 뜻하지 않으므로 LISTING_SOLD 는 만들지 않는다.
+        # 6-2. 등록 매물(호가) 알림 (작업 5) — LISTING_BARGAIN / LISTING_PRICE_CUT (단일 정본 함수 재사용)
         if isinstance(listings_index_data, dict) and listings_index_data.get("available"):
             try:
-                _wt_path = BACKEND_DIR.parent / "watch_targets.json"
-                _wt_targets = json.loads(_wt_path.read_text(encoding="utf-8")) if _wt_path.exists() else []
-                targets_by_cid = {
-                    int(t.get("complex_id", 0)): t.get("target_price")
-                    for t in _wt_targets or []
-                    if str(t.get("unit_type_label") or "84").startswith("84")
-                }
-                listing_now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
-                next_alert_id = len(serverless_alerts) + 1
-                _list_cache: dict[str, dict] = {}
-                for _cid_str, _idx_block in (listings_index_data.get("complexes") or {}).items():
-                    try:
-                        _cid_int = int(_cid_str)
-                    except (TypeError, ValueError):
-                        continue
-                    _lawd = complex_lawd.get(_cid_int)
-                    if not _lawd:
-                        continue
-                    if _lawd not in _list_cache:
-                        _list_path = out_dir / f"list_{_lawd}.json"
-                        _list_cache[_lawd] = (
-                            json.loads(_list_path.read_text(encoding="utf-8")) if _list_path.exists() else {}
-                        )
-                    _block = ((_list_cache[_lawd].get("complexes") or {}).get(_cid_str)) or {}
-                    _target_price = targets_by_cid.get(_cid_int)
-                    _as_of = _block.get("as_of") or (_idx_block or {}).get("as_of")
-                    for _lst in _block.get("listings") or []:
-                        if _lst.get("status") == "삭제":
-                            continue
-                        _asking = _lst.get("asking_price")
-                        if not _asking:
-                            continue
-                        _common = {
-                            "listing_id": _lst.get("listing_id"),
-                            "tx_id": None,
-                            "complex_id": _cid_int,
-                            "complex_name": (_idx_block or {}).get("complex_name") or _block.get("complex_name"),
-                            "unit_type_label": str(_lst.get("area_label") or (_idx_block or {}).get("unit_area") or "84"),
-                            "dong": _lst.get("dong"),
-                            "floor": _lst.get("floor"),
-                            "price": _asking,
-                            "prev_price": _lst.get("prev_asking_price"),
-                            "change_amount": _lst.get("change_amount"),
-                            "change_pct": _lst.get("change_pct"),
-                            "gap_pct": _lst.get("gap_pct"),
-                            "status": _lst.get("status"),
-                            "is_bargain": _lst.get("is_bargain"),
-                            "opinion": _lst.get("summary_opinion"),
-                            "target_price": _target_price,
-                            "as_of": _as_of,
-                            "sent_at": listing_now_str,
-                        }
-                        _below_target = bool(_target_price) and _asking <= int(_target_price)
-                        if _lst.get("status") in ("신규", "하락") and (_lst.get("is_bargain") or _below_target):
-                            serverless_alerts.append({
-                                **_common,
-                                "id": next_alert_id,
-                                "alert_type": "LISTING_BARGAIN",
-                                "message": f"목표가 이하·급매 매물: {_asking:,}만 ({_lst.get('status')})",
-                            })
-                            next_alert_id += 1
-                        if (_lst.get("change_amount") or 0) <= -1000:
-                            serverless_alerts.append({
-                                **_common,
-                                "id": next_alert_id,
-                                "alert_type": "LISTING_PRICE_CUT",
-                                "message": f"호가 인하 {(_lst.get('change_amount') or 0):+,}만",
-                            })
-                            next_alert_id += 1
+                from scripts.collect_listings import build_listing_alerts
+
+                serverless_alerts.extend(
+                    build_listing_alerts(
+                        out_dir,
+                        watch_targets_path=BACKEND_DIR.parent / "watch_targets.json",
+                        complex_lawd_map=complex_lawd,
+                        start_id=len(serverless_alerts) + 1,
+                    )
+                )
             except Exception as e:
                 print(f"[Alerts] 매물 알림 생성 경고: {e}")
 

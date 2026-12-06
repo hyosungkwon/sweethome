@@ -34,7 +34,7 @@ Write-Log "=== SweetHome PC Playwright 호가 수집 시작 (DryRun=$DryRun, NoP
 
 # 1. 작업 트리 오염 방지: 매물 스냅샷 3개 파일 외 수정 사항이 있으면 pull/push 충돌을 피하기 위해 중단
 $dirty = git status --porcelain | Where-Object {
-    $_ -notmatch 'frontend/public/data/(list_41463|listings_index|meta)\.json$'
+    $_ -notmatch 'frontend/public/data/(list_41463|listings_index|meta|alerts)\.json$'
 }
 if ($dirty -and -not $DryRun -and -not $NoPush) {
     Write-Log "경고: 매물 스냅샷 외 미커밋 변경 사항이 있어 자동 git pull/push를 중단합니다."
@@ -79,43 +79,50 @@ if ($DryRun -or $NoPush) {
     exit 0
 }
 
-# 4. 매물 스냅샷 3개 파일만 선택 스테이징 (민감정보·로컬 파일 커밋 원천 차단)
+# 4. 매물 스냅샷 4개 파일만 선택 스테이징 (민감정보·로컬 파일 커밋 원천 차단)
 $targetFiles = @(
     "frontend/public/data/list_41463.json",
     "frontend/public/data/listings_index.json",
-    "frontend/public/data/meta.json"
+    "frontend/public/data/meta.json",
+    "frontend/public/data/alerts.json"
 )
 git add -- @targetFiles
 git diff --cached --quiet
 if ($LASTEXITCODE -eq 0) {
     Write-Log "변경된 호가 스냅샷 없음 — 커밋·푸시 생략"
-    exit 0
+} else {
+    $nowKst = Get-Date -Format "yyyy-MM-dd HH:mm"
+    $commitMsg = "chore(data): PC Playwright 네이버 호가 갱신 ($nowKst KST)"
+    Write-Log "git commit: $commitMsg"
+    $commitOut = git commit -m $commitMsg 2>&1
+    Write-Log ($commitOut -join " | ")
+    if ($LASTEXITCODE -ne 0) {
+        Write-Log "오류: git commit 실패(exit=$LASTEXITCODE)"
+        exit $LASTEXITCODE
+    }
+
+    # 푸시 직전 원격 변경 재확인 (Actions와 경합 시 충돌 방지)
+    $pull2Out = git pull --rebase origin main 2>&1
+    Write-Log ($pull2Out -join " | ")
+    if ($LASTEXITCODE -ne 0) {
+        Write-Log "오류: 푸시 전 git pull --rebase 실패(exit=$LASTEXITCODE)"
+        exit $LASTEXITCODE
+    }
+
+    $pushOut = git push origin main 2>&1
+    Write-Log ($pushOut -join " | ")
+    if ($LASTEXITCODE -ne 0) {
+        Write-Log "오류: git push 실패(exit=$LASTEXITCODE)"
+        exit $LASTEXITCODE
+    }
+    Write-Log "=== 완료: origin/main 푸시 성공 ==="
 }
 
-$nowKst = Get-Date -Format "yyyy-MM-dd HH:mm"
-$commitMsg = "chore(data): PC Playwright 네이버 호가 갱신 ($nowKst KST)"
-Write-Log "git commit: $commitMsg"
-$commitOut = git commit -m $commitMsg 2>&1
-Write-Log ($commitOut -join " | ")
-if ($LASTEXITCODE -ne 0) {
-    Write-Log "오류: git commit 실패(exit=$LASTEXITCODE)"
-    exit $LASTEXITCODE
+# 5. 작업 6-3 선택지 ①(지연 0분): push 직후 PC에서 매물 급매·호가인하 텔레그램 알림 발송
+#    TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID 미설정 시 안전 생략(exit 0), 토큰 값은 로그에 남기지 않는다.
+Write-Log "텔레그램 알림 발송 체크(notify_alerts.py) 실행"
+$notifyOut = & python backend/scripts/notify_alerts.py --alerts frontend/public/data/alerts.json --state state/alert_sent.json 2>&1
+foreach ($nl in $notifyOut) {
+    Write-Log ([string]$nl)
 }
-
-# 푸시 직전 원격 변경 재확인 (Actions와 경합 시 충돌 방지)
-$pull2Out = git pull --rebase origin main 2>&1
-Write-Log ($pull2Out -join " | ")
-if ($LASTEXITCODE -ne 0) {
-    Write-Log "오류: 푸시 전 git pull --rebase 실패(exit=$LASTEXITCODE)"
-    exit $LASTEXITCODE
-}
-
-$pushOut = git push origin main 2>&1
-Write-Log ($pushOut -join " | ")
-if ($LASTEXITCODE -ne 0) {
-    Write-Log "오류: git push 실패(exit=$LASTEXITCODE)"
-    exit $LASTEXITCODE
-}
-
-Write-Log "=== 완료: origin/main 푸시 성공 ==="
 exit 0

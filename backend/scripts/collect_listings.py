@@ -903,6 +903,142 @@ def run_collect(
     return result
 
 
+def build_listing_alerts(
+    out_dir: Path,
+    *,
+    watch_targets_path: Path | None = None,
+    complex_lawd_map: dict[int, str] | None = None,
+    start_id: int = 1,
+    now_str: str | None = None,
+    existing_sent_at: dict[tuple, str] | None = None,
+) -> list[dict]:
+    """listings_index.json + list_<lawd>.json -> LISTING_BARGAIN / LISTING_PRICE_CUT 알림 생성 정본.
+
+    export_static.py 와 collect_listings_playwright.py 양쪽이 이 단일 함수를 사용한다.
+    매물 삭제는 계약을 뜻하지 않으므로 LISTING_SOLD 는 만들지 않는다.
+    """
+    out_dir = Path(out_dir)
+    li = _load_json(out_dir / "listings_index.json")
+    if not isinstance(li, dict) or not li.get("available"):
+        return []
+
+    wt_path = watch_targets_path or (REPO_ROOT / "watch_targets.json")
+    wt_targets = _load_json(wt_path) or []
+    targets_by_cid = {
+        int(t.get("complex_id", 0)): t.get("target_price")
+        for t in wt_targets
+        if isinstance(t, dict) and str(t.get("unit_type_label") or "84").startswith("84")
+    }
+
+    if complex_lawd_map is None:
+        cfg = _load_json(DEFAULT_CONFIG) or {}
+        complex_lawd_map = {
+            int(cid): str(meta.get("lawd_cd") or "41463")
+            for cid, meta in (cfg.get("sources") or {}).items()
+            if str(cid).isdigit()
+        }
+
+    listing_now_str = now_str or datetime.now().strftime("%Y-%m-%d %H:%M")
+    next_alert_id = start_id
+    out: list[dict] = []
+    list_cache: dict[str, dict] = {}
+    prev_ts = existing_sent_at or {}
+
+    for cid_str, idx_block in (li.get("complexes") or {}).items():
+        try:
+            cid_int = int(cid_str)
+        except (TypeError, ValueError):
+            continue
+        lawd = complex_lawd_map.get(cid_int) or "41463"
+        if lawd not in list_cache:
+            list_cache[lawd] = _load_json(out_dir / f"list_{lawd}.json") or {}
+        block = ((list_cache[lawd].get("complexes") or {}).get(cid_str)) or {}
+        target_price = targets_by_cid.get(cid_int)
+        as_of = block.get("as_of") or (idx_block or {}).get("as_of")
+
+        for lst in block.get("listings") or []:
+            if lst.get("status") == STATUS_REMOVED:
+                continue
+            asking = lst.get("asking_price")
+            if not asking:
+                continue
+            lid = lst.get("listing_id")
+            common = {
+                "listing_id": lid,
+                "tx_id": None,
+                "complex_id": cid_int,
+                "complex_name": (idx_block or {}).get("complex_name") or block.get("complex_name"),
+                "unit_type_label": str(lst.get("area_label") or (idx_block or {}).get("unit_area") or "84"),
+                "dong": lst.get("dong"),
+                "floor": lst.get("floor"),
+                "price": asking,
+                "prev_price": lst.get("prev_asking_price"),
+                "change_amount": lst.get("change_amount"),
+                "change_pct": lst.get("change_pct"),
+                "gap_pct": lst.get("gap_pct"),
+                "status": lst.get("status"),
+                "is_bargain": lst.get("is_bargain"),
+                "opinion": lst.get("summary_opinion"),
+                "target_price": target_price,
+                "as_of": as_of,
+            }
+            below_target = bool(target_price) and asking <= int(target_price)
+            if lst.get("status") in (STATUS_NEW, STATUS_DOWN) and (lst.get("is_bargain") or below_target):
+                sent_at = prev_ts.get(("LISTING_BARGAIN", lid, asking)) or listing_now_str
+                out.append({
+                    **common,
+                    "id": next_alert_id,
+                    "alert_type": "LISTING_BARGAIN",
+                    "sent_at": sent_at,
+                    "message": f"목표가 이하·급매 매물: {asking:,}만 ({lst.get('status')})",
+                })
+                next_alert_id += 1
+            if (lst.get("change_amount") or 0) <= -1000:
+                sent_at = prev_ts.get(("LISTING_PRICE_CUT", lid, asking)) or listing_now_str
+                out.append({
+                    **common,
+                    "id": next_alert_id,
+                    "alert_type": "LISTING_PRICE_CUT",
+                    "sent_at": sent_at,
+                    "message": f"호가 인하 {(lst.get('change_amount') or 0):+,}만",
+                })
+                next_alert_id += 1
+    return out
+
+
+def sync_listing_alerts(out_dir: Path, *, watch_targets_path: Path | None = None, now_str: str | None = None) -> int:
+    """기존 alerts.json의 실거래 알림을 유지하면서 LISTING_* 알림을 최신 매물 기준으로 동기화한다."""
+    out_dir = Path(out_dir)
+    alerts_path = out_dir / "alerts.json"
+    existing = _load_json(alerts_path) if alerts_path.exists() else None
+    existing_items = (existing.get("items") or []) if isinstance(existing, dict) else []
+
+    tx_items = [
+        it for it in existing_items
+        if (it.get("alert_type") or "") not in ("LISTING_BARGAIN", "LISTING_PRICE_CUT")
+    ]
+    prev_listing_ts = {
+        (it.get("alert_type"), it.get("listing_id"), it.get("price")): it.get("sent_at")
+        for it in existing_items
+        if (it.get("alert_type") or "") in ("LISTING_BARGAIN", "LISTING_PRICE_CUT") and it.get("sent_at")
+    }
+
+    ts_now = now_str or datetime.now().strftime("%Y-%m-%d %H:%M")
+    listing_items = build_listing_alerts(
+        out_dir,
+        watch_targets_path=watch_targets_path,
+        start_id=len(tx_items) + 1,
+        now_str=ts_now,
+        existing_sent_at=prev_listing_ts,
+    )
+    payload = {
+        "generated_at": ts_now,
+        "items": tx_items + listing_items,
+    }
+    _write_json(alerts_path, payload)
+    return len(listing_items)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="SweetHome 등록 매물(호가) 수집기 — 작업 5")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="frontend/public/data 경로")

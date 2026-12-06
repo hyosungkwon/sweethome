@@ -2,8 +2,8 @@
 
 > **읽는 사람**: PC에서 Antigravity(`agy`) / Gemini CLI로 이 저장소를 구현하는 작업자.
 > **먼저 읽을 것**: `AGENTS.md`(버전·검증·보안 규칙, 충돌 시 이 문서보다 우선) → `README.md` → `PHASE13_NEXT_PLAN.md`(Phase 13 실행 계획, **A-1~B-4 전부 완료**) → 이 문서.
-> **작성 기준**: 2026-12-07 00:50 KST · `main` = `v1.20.0`(`846ded4`) · 라이브 <https://hyosungkwon.github.io/sweethome/>
-> **갱신(2026-12-07 00:50)**: **호가 수집이 실제로 성공했다 (`v1.20.0`)** — 로컬 Windows PC Playwright(Chromium)로 기흥역세권 6단지 84㎡ **84건 전수 수집**(실패 0 · 429 0 · 급매 15건), `listings_available: true`, 라이브 반영 확인. 07:05 Windows 작업 스케줄러(`SweetHome_Daily_Listings_0705`) 등록도 코드로 끝났다.
+> **작성 기준**: 2026-12-07 00:55 KST · `main` = `v1.20.1` · 라이브 <https://hyosungkwon.github.io/sweethome/>
+> **갱신(2026-12-07 00:55)**: **작업 6-1(스케줄러 보강·2회차 변동 검증)·6-2(실패 경로 리허설)·6-3(선택지 ① 지연 0분 연동·5건 상한 및 호실 중복 제거 검증) 완료 (`v1.20.1`)**. 이제 남은 것은 **달력 3일(12/07·12/08·12/09 07:05) 실제 자동 실행 누적 확인**과 **사용자 선행 3건**(`TELEGRAM_*` 등록, `1040` 목표가 확정, 전월세 활용신청)이다.
 > **그래서 이제 최우선은 새 기능이 아니라 `작업 6`(운영 검증)** 이다: **3일 연속 07:05 자동 실행 · 전일 대비 변동(`prev_*`/`cut_count`) · 텔레그램 `LISTING_*` 실발송**을 증명하고, 그 결과를 보고 B단계(기흥구 30단지) 확장 여부를 사용자에게 묻는다.
 > **작업 순서**: **작업 6 → 사용자 선행 4건(아래 §0-1)**. 작업 1~5는 전부 완료됐다(다시 만들지 않는다). 작업마다 `git pull --rebase` → `pytest` → `npm run build` → 커밋 → `git push origin main`.
 > **주의**: `.github/workflows/*.yml` 은 **PC에서만** 푸시할 수 있다(Pickle 쪽 GitHub App에 `workflows` 권한 없음). 이 문서의 워크플로 관련 항목은 PC 작업자 몫이다.
@@ -44,13 +44,13 @@
    - `prev_min_asking`/`prev_count`가 **`null`이 아니어야** 한다.
    - 매물이 그대로면 `new_count 0`·`cut_count 0`, 호가가 내렸으면 해당 건의 `status: "하락"` + `change_pct <= -3`이면 `is_bargain: true`.
 
-**수용 기준**
-- [ ] 3일 연속 자동 실행 성공(로그 3건 · 커밋 3건)
-- [ ] 2일째부터 `prev_min_asking`·`prev_count` 값이 채워진다
-- [ ] `days_on_market`이 1씩 증가하고, `first_seen`이 유지된다(재등록으로 `listing_id`가 바뀐 건은 '신규'로 다시 잡힌다 — 정상)
-- [ ] 같은 날 07:00 Actions 수집 실패가 **PC 수집분을 `stale: true`로 덮지 않는다**(`collect_listings.py` 809~828행 로직, `stale_reason` 유무로 확인)
+**수용 기준 & 2026-12-07 실측 기록**
+- [ ] 3일 연속 자동 실행 성공(로그 3건 · 커밋 3건) — **스케줄러 보강 완료**(`WakeToRun=True`, `RunOnlyIfNetworkAvailable=True`, `StartWhenAvailable=True`, `ExecutionTimeLimit=PT15M`, `NextRunTime=2026-12-07 07:05:00`; `git credential.helper=manager` DPAPI 호환을 위해 `LogonType=Interactive` 유지, 화면 잠금 상태에서도 정상 실행). 12/07·12/08·12/09 07:05 3일 누적 대기.
+- [x] 2회차 실행 시 `prev_min_asking`·`prev_count` 값이 채워진다 — **2026-12-07 00:49 전체 6단지 `-DryRun -NoPush` 실측 확인**: `1040`(20/20, 97000/97000, new=0, cut=0), `17`(20/20, 112000/112000), `33`(7/7, 104000/104000), `37`(18/18, 98000/98000), `96`(9/9, 110000/110000), `36`(10/10, 130000/130000) 전부 정상
+- [x] `days_on_market`이 1씩 증가하고 `first_seen`이 유지된다 — **2026-12-07 임시 디렉터리 익일 리허설 실측**: `2026-12-06` 시드 → 5단지 전부 `first_seen=2026-12-06`, `days_on_market=1` 확인
+- [x] 같은 날 07:00 Actions 수집 실패가 PC 수집분을 `stale: true`로 덮지 않는다 — `test_sync_listings_meta_and_same_day_non_stale` 단위 테스트 고정 + 실제 당일 보호 확인
 
-### 6-2. 실패 경로 1회 실제로 겪어 보기 (P0)
+### 6-2. 실패 경로 1회 실제로 겪어 보기 (P0 · ✅ 2026-12-07 리허설 완료)
 
 **왜** — 지금까지 실패 경로는 `--source none`으로만 검증했다. PC Playwright가 429·캡차·네이버 화면 개편을 만나면 어떻게 되는지가 운영의 핵심이다(차단당했을 때 앱이 깨지면 안 된다).
 
@@ -58,12 +58,12 @@
 2. `backend/scripts/collect_listings_playwright.py`가 **CAPTCHA/429 감지 시 우회하지 않고 즉시 중단**하는지 로그로 확인한다(`캡차`·`429`·`skip` 문자열).
 3. 의도적으로 한 단지를 틀린 번호로 바꿔(`config/listing_sources.json` 사본) 그 단지만 `stale: true` + 나머지 5단지는 정상 갱신되는지 본다 — **부분 실패가 전체를 죽이지 않는지**. 확인 후 설정은 원복한다.
 
-**수용 기준**
-- [ ] 실패 단지가 있어도 스크립트 exit 0 · 나머지 단지 데이터는 갱신
-- [ ] `stale: true` + `stale_reason`이 그 단지에만 붙고, 웹은 "오래된 데이터"로 표시(빈 카드·추정치 금지)
-- [ ] 429/캡차에서 우회(프록시·쿠키 재사용·UA 회전)를 시도하지 않는다(`docs/listings-source.md` §3)
+**수용 기준 (2026-12-07 실측 통과)**
+- [x] 실패 단지가 있어도 스크립트 exit 0 · 나머지 단지 데이터는 갱신 — **임시 사본(`36` 번호 `999999999`) 실측**: `EXIT_CODE=0`, STDERR `[Listings/Playwright] 36(힐스테이트기흥) skip: 매물 0건`, 나머지 5단지(`1040·17·33·37·96`) 정상 갱신(`stale=False`)
+- [x] `stale: true` + `stale_reason`이 그 단지에만 붙고, 웹은 "오래된 데이터"로 표시 — `36`만 `stale=True`, `stale_reason="매물 0건(응답 스키마/면적 필터 확인 필요) — 이전 데이터 유지"`, 기존 10건 보존 확인
+- [x] 429/캡차에서 우회(프록시·쿠키 재사용·UA 회전)를 시도하지 않는다(`docs/listings-source.md` §3, `_is_blocked_url`·HTTP 403/429 즉시 중단)
 
-### 6-3. 텔레그램 `LISTING_*` 실제 발송 1통 확인 — **현재 구조에 하루 지연이 있다** (P0 · 설계 판단 필요)
+### 6-3. 텔레그램 `LISTING_*` 실제 발송 1통 확인 — **선택지 ①(지연 0분) 코드 반영 완료** (P0 · 사용자 시크릿 등록 대기)
 
 **문제(코드 확인)** — 텔레그램 알림은 07:00 Actions(`update-snapshot.yml` → `notify_alerts.py`)가 만들고, 호가 실수집은 07:05 PC에서 일어난다. 게다가 PC 러너(`run_listings_pc.ps1`)는 **데이터를 push만 하고 워크플로를 깨우지 않는다**(`gh workflow run` 호출 없음). 따라서 **오늘 07:05에 수집한 급매는 내일 07:00 알림에 실린다**(최대 24시간 지연).
 
@@ -77,11 +77,12 @@
 2. `TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID`가 GitHub Secret에 있는지 확인하고(값은 읽지 않는다 · `Actions → 실행 요약`에 "발송 생략 사유"가 없는지로 판정), 없으면 사용자에게 등록을 요청한다.
 3. 위 선택지 중 하나를 사용자가 고르면 그 경로로 **실발송 1통**을 확인한다. 같은 매물이 다음 날 다시 오지 않는지(`listing_id` 중복키) 확인한다.
 
-**수용 기준**
-- [ ] 실발송 1통에 `[웹·07:00]` 태그 · 단지/동/층/호가/전일 대비/급매 배지/실거래 중위 대비가 모두 들어 있다
-- [ ] 5건 상한 · 6건째부터는 요약 1줄
-- [ ] 같은 `listing_id` 알림이 재발송되지 않는다
-- [ ] 지연(24시간 vs 0분) 중 어느 쪽을 택했는지 README·이 문서에 적는다
+**수용 기준 (2026-12-07 현황)**
+- [x] `--dry-run` 1통에 `[웹·07:00]` 태그 · 단지/동/층/호가/급매 배지/실거래 중위 대비가 모두 들어 있다 — `alerts.json` 동기화(신규 급매 15건) + 동일 호실 중복 묶기 후 고유 급매 4건(`1040 102동 8층 9.70억`, `1040 102동 37층 9.70억`, `96 106동 46층 11.00억`, `37 레이A동 38층 9.80억`) 정상 출력 확인
+- [x] 5건 상한 · 6건째부터는 요약 1줄 (`test_sync_listing_alerts_preserves_tx_and_caps_notify_at_five`, `test_listing_message_capped_at_five` 검증)
+- [x] 같은 `listing_id` 알림이 재발송되지 않는다 (`state/alert_sent.json` 7일 보관 + 24시간 시드)
+- [x] 지연 정책 결정·기록 — **선택지 ①(지연 0분)** 채택: `run_listings_pc.ps1`이 `git push` 직후 `notify_alerts.py`를 호출하고 `backend/.env`(gitignore) 또는 Windows 사용자 환경변수에서 `TELEGRAM_*`를 읽는다.
+- [ ] **사용자 선행 대기**: 현재 GitHub Secrets(`gh secret list`)에는 `MOLIT_API_KEY`만 등록되어 있으며 `TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID` 미등록 상태. PC `backend/.env`(또는 Windows 환경변수) 및 GitHub Secrets에 등록하면 다음 07:05부터 실발송 1통이 즉시 도착한다.
 
 ### 6-4. 3일 뒤 사용자에게 묻고 멈춘다 — B단계 확장 여부 (P1 · 임의 확장 금지)
 

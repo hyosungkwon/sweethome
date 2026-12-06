@@ -24,6 +24,12 @@ from pathlib import Path
 import httpx
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+try:
+    from dotenv import load_dotenv
+    # 로컬 PC(선택지 ①)에서 backend/.env 의 TELEGRAM_* 를 읽되, 이미 설정된 환경변수/CI 시크릿은 덮어쓰지 않는다.
+    load_dotenv(REPO_ROOT / "backend" / ".env", override=False)
+except Exception:
+    pass
 DEFAULT_ALERTS_PATH = REPO_ROOT / "frontend" / "public" / "data" / "alerts.json"
 DEFAULT_STATE_PATH = REPO_ROOT / "state" / "alert_sent.json"
 DEFAULT_LIVE_URL = "https://hyosungkwon.github.io/sweethome"
@@ -363,21 +369,26 @@ def build_consolidated_message(
     alerts_url = f"{live_url.rstrip('/')}/#/alerts"
 
     if listing_items:
-        # 같은 매물이 급매+인하 두 조건에 걸리면 1줄로 합친다.
+        # 같은 매물(동일 listing_id 또는 여러 중개사가 중복 등록한 동일 단지·동·층·호가)은 1줄로 묶어
+        # 5건 상한 슬롯이 같은 호실 중복으로 채워지지 않도록 한다.
         by_listing: dict[str, dict] = {}
         for it in listing_items:
-            key = str(it.get("listing_id") or f"{it.get('complex_id')}:{it.get('dong')}:{it.get('floor')}:{it.get('price')}")
+            if it.get("dong") or it.get("floor") is not None:
+                key = f"{it.get('complex_id')}:{it.get('dong') or ''}:{it.get('floor')}:{it.get('price')}"
+            else:
+                key = str(it.get("listing_id") or f"{it.get('complex_id')}:{it.get('price')}")
             cur = by_listing.get(key)
             if cur is None:
-                by_listing[key] = {**it, "_types": [it.get("alert_type")]}
+                by_listing[key] = {**it, "_types": [it.get("alert_type")], "_dup_count": 1}
             else:
                 cur["_types"].append(it.get("alert_type"))
+                cur["_dup_count"] = cur.get("_dup_count", 1) + 1
                 if it.get("change_amount") is not None and cur.get("change_amount") is None:
                     cur["change_amount"] = it["change_amount"]
                 cur["is_bargain"] = bool(cur.get("is_bargain") or it.get("is_bargain"))
         ordered = sorted(
             by_listing.values(),
-            key=lambda x: (0 if x.get("is_bargain") else 1, x.get("change_amount") or 0),
+            key=lambda x: (0 if x.get("is_bargain") else 1, x.get("change_amount") or 0, x.get("gap_pct") if x.get("gap_pct") is not None else 999),
         )
         shown = ordered[:MAX_LISTING_ITEMS]
         day = (generated_at or "")[:10]

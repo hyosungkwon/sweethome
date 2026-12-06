@@ -43,6 +43,7 @@ from scripts.collect_listings import (  # noqa: E402
     _write_json,
     parse_naver_articles,
     run_collect,
+    sync_listing_alerts,
 )
 
 NAVER_COMPLEX_PAGE_URL = "https://new.land.naver.com/complexes/{no}?a=APT&b=A1&e=RETAIL"
@@ -344,8 +345,10 @@ def fetch_naver_complexes_playwright(
                 requests_made += used
                 if err:
                     failures[cid_str] = err
+                    print(f"[Listings/Playwright] {cid_str}({meta.get('complex_name')}) skip/중단(우회 금지): {err}", file=sys.stderr)
                 elif not recs:
                     skipped[cid_str] = "매물 0건(응답 스키마/면적 필터 확인 필요) — 이전 데이터 유지"
+                    print(f"[Listings/Playwright] {cid_str}({meta.get('complex_name')}) skip: 매물 0건", file=sys.stderr)
                 else:
                     records_by_complex[cid_str] = recs
 
@@ -414,6 +417,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if args.sync_meta and not args.dry_run:
         result["meta_synced"] = sync_listings_meta(args.out)
+        result["listing_alerts_synced"] = sync_listing_alerts(args.out)
 
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if not result["available"]:

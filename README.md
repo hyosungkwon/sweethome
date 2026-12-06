@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.20.0)
+## 주요 기능 (v1.20.1)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -137,6 +137,10 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.20.1** (작업 6 운영 리허설 완료 · 매물 알림 지연 0분 연동 · 스케줄러 `WakeToRun` 보강):
+  - **작업 6-3 — 매물 알림 지연 0분(선택지 ①) & 호실 중복 묶기 (`collect_listings.py`, `collect_listings_playwright.py`, `export_static.py`, `notify_alerts.py`, `run_listings_pc.ps1`)**: `build_listing_alerts`·`sync_listing_alerts` 단일 정본을 분리해 PC Playwright 수집 직후 `alerts.json`에 `LISTING_BARGAIN`/`LISTING_PRICE_CUT`을 즉시 반영하고, `run_listings_pc.ps1` 푸시 직후 `notify_alerts.py`를 호출해 **24시간 지연 → 지연 0분**으로 단축(`backend/.env` 자동 로드, 미설정 시 안전 생략). 텔레그램 본문에서 동일 `(단지, 동, 층, 호가)` 다중 중개사 중복 매물을 1줄로 묶어 5건 상한 슬롯에 고유 급매 호실만 표시하도록 개선
+  - **작업 6-1 · 6-2 — 스케줄러 `WakeToRun` 보강 및 부분 실패 리허설 (`register_listings_task.ps1`)**: `SweetHome_Daily_Listings_0705`에 `WakeToRun=True` · `RunOnlyIfNetworkAvailable=True` · `StartWhenAvailable=True` 적용(Git Credential Manager 호환을 위해 상시 로그인 PC 기본값 `Interactive` 유지, 필요 시 `-LogonType S4U` 지원). 전체 6단지 2회차 `-DryRun -NoPush`(`prev_*` 채워짐·`new_count=0`) 및 1단지 오매핑 부분 실패 리허설(exit 0 · 실패 1단지만 `stale:true` + `stale_reason` · 나머지 5단지 정상 갱신 · `days_on_market=1`) 실측 통과
 
 - **v1.20.0** (로컬 PC Playwright 네이버 호가 자동 수집 파이프라인 · Windows 07:05 스케줄러 연동):
   - **Playwright(Chromium) 호가 수집기 (`backend/scripts/collect_listings_playwright.py`, `collect_listings.py`)**: 24시간 운영 Windows PC에서 실제 Chromium 브라우저 세션(로그인 쿠키 미사용, CAPTCHA/429 감지 시 우회 없이 즉시 중단)으로 기흥역세권 6단지 84㎡ 네이버 호가를 수집·정규화해 `list_41463.json`·`listings_index.json`·`meta.json`을 갱신(`buildingName` 동 파싱·8자리 `articleConfirmYmd` 파싱 보강, 당일 수집분 `stale=False` 보호)
