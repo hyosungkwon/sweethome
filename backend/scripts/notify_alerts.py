@@ -87,7 +87,7 @@ def make_dedup_key(item: dict) -> str:
             return f"{alert_type}:listing:{listing_id}"
         cid = item.get("complex_id") or 0
         dong = item.get("dong") or ""
-        floor = item.get("floor") if item.get("floor") is not None else ""
+        floor = item.get("floor") if item.get("floor") is not None else (item.get("floor_label") or "")
         price = item.get("price") or 0
         return f"{alert_type}:listing:{cid}:{dong}:{floor}:{price}"
     tx_id = item.get("tx_id")
@@ -251,7 +251,9 @@ def format_listing_line(item: dict, live_url: str = DEFAULT_LIVE_URL) -> str:
     where = []
     if item.get("dong"):
         where.append(f"{html.escape(str(item['dong']))}동")
-    if item.get("floor") is not None:
+    if item.get("floor_label"):
+        where.append(html.escape(str(item["floor_label"])))
+    elif item.get("floor") is not None:
         where.append(f"{item['floor']}층")
     where_str = f" {' '.join(where)}" if where else ""
 
@@ -373,8 +375,9 @@ def build_consolidated_message(
         # 5건 상한 슬롯이 같은 호실 중복으로 채워지지 않도록 한다.
         by_listing: dict[str, dict] = {}
         for it in listing_items:
-            if it.get("dong") or it.get("floor") is not None:
-                key = f"{it.get('complex_id')}:{it.get('dong') or ''}:{it.get('floor')}:{it.get('price')}"
+            if it.get("dong") or it.get("floor") is not None or it.get("floor_label"):
+                floor_key = it.get("floor") if it.get("floor") is not None else (it.get("floor_label") or "")
+                key = f"{it.get('complex_id')}:{it.get('dong') or ''}:{floor_key}:{it.get('price')}"
             else:
                 key = str(it.get("listing_id") or f"{it.get('complex_id')}:{it.get('price')}")
             cur = by_listing.get(key)

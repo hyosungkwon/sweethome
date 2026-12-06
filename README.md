@@ -138,6 +138,12 @@ sweethome/
 
 ## 변경 이력
 
+- **v1.21.2** (버그 수정 — 매물 층 구간 표기(`저/37층`·`중/38층`·`고/46층`)를 총층으로 오인):
+  - **층수 파서 (`backend/scripts/collect_listings.py`)**: 네이버 `해당층/총층`이 `저/37층`·`중(13~24층) / 37층`·`고/38층`처럼 층 구간으로 올 때 뒤 숫자(총층)를 `floor`로 저장해 단지 상세·텔레그램에 `102동 37층`이 뜨던 오류를 수정했습니다. 구간 표기는 `floor: null` + `floor_label: "저층"/"중층"/"고층"`로 저장하고, `8/37층`·`37/37층` 같은 실제 층 표기는 기존처럼 `floor` 숫자로 구분합니다. 괄호 안 구간 안내 숫자(`저(1~12층)`)도 층으로 오인하지 않습니다.
+  - **표시·알림 (`backend/services/listing_analysis.py`, `backend/scripts/notify_alerts.py`, `frontend/src/pages/ComplexDetail.jsx`)**: 매물 문장·텔레그램 본문·단지 상세 표/모바일에 `102동 저층`처럼 구간명을 표시하고 `null층`/총층 오표기가 나오지 않게 했습니다. 동일 호실 묶기·중복 방지 키도 `floor_label`을 포함해 저층·중층 매물이 한 줄로 합쳐지지 않습니다.
+  - **오늘 데이터 정정 (`backend/scripts/repair_listing_floor_labels.py`, `docs/floor-label-repairs-2026-12-07.json`)**: 이미 저장된 2026-12-07 스냅샷에서 구간 표기였던 매물 40건(기흥역더퍼스트푸르지오 14·파크푸르지오 3·롯데캐슬 레이시티 18·더샵 5)의 `floor`를 각 매물 네이버 페이지에서 확인한 구간으로 정정하고 문장·알림 10건을 다시 생성했습니다.
+  - **검증**: `pytest backend/tests/test_listings.py` 34건 통과 · `npm run build` 성공
+
 - **v1.21.1** (버그 수정 — 대시보드 `listingsIndex is not defined` 로 화면 표시 불가):
   - **대시보드 기흥 6단지 호가 보드 오류 (`frontend/src/pages/Dashboard.jsx`)**: v1.21.0에서 추가한 호가 보드가 상태 변수 `listingIndex`(`useState`)를 `listingsIndex`로 잘못 참조해, 대시보드 진입 즉시 `ReferenceError: listingsIndex is not defined`로 "화면을 표시할 수 없습니다" 오류 화면이 떴습니다. 참조 6곳을 실제 상태명 `listingIndex`로 정정(보드·기존 `ComplexDetailModal` `listing` prop 모두 동일 상태 사용)
   - **점검**: 프론트 `src/` 전체를 ESLint `no-undef`(espree·JSX)로 검사해 **미정의 식별자 0건**, `npm run build` 통과 확인

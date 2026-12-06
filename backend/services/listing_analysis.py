@@ -208,12 +208,19 @@ def build_summary_opinion(
     last_seen: str | None,
     tx_median: int | None,
     next_floor_tx: dict | None,
+    floor_label: str | None = None,
 ) -> str:
-    """개별 매물 1건 문장 — 급매·신규·하락 매물에만 쓰고 나머지는 호출부에서 None 처리."""
+    """개별 매물 1건 문장 — 급매·신규·하락 매물에만 쓰고 나머지는 호출부에서 None 처리.
+
+    ``floor``가 없고 ``floor_label``("저층"/"중층"/"고층")만 있는 매물은 총층을 층으로
+    표기하지 않고 구간 이름을 그대로 보여준다(예: "102동 저층").
+    """
     where = []
     if dong:
         where.append(f"{dong}동")
-    if floor is not None:
+    if floor_label:
+        where.append(floor_label)
+    elif floor is not None:
         where.append(f"{floor}층")
     head = " ".join(where) + " " if where else ""
     parts = [f"{head}{format_eok(asking_price)} —"]
@@ -287,7 +294,9 @@ def build_complex_opinion(
             bits = []
             if lowest.get("dong"):
                 bits.append(f"{lowest['dong']}동")
-            if lowest.get("floor") is not None:
+            if lowest.get("floor_label"):
+                bits.append(str(lowest["floor_label"]))
+            elif lowest.get("floor") is not None:
                 bits.append(f"{lowest['floor']}층")
             if bits:
                 where = "(" + " ".join(bits) + ", "

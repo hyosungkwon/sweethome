@@ -87,6 +87,14 @@ function formatPrice(manwon) {
   return `${manwon.toLocaleString()}만`
 }
 
+/** 매물 층 표기 — 실제 층이 없고 구간('저층'/'중층'/'고층')만 있으면 구간명을 쓴다. */
+function listingFloorText(item, empty = '-') {
+  if (!item) return empty
+  if (item.floor_label) return item.floor_label
+  if (item.floor != null) return `${item.floor}층`
+  return empty
+}
+
 const PERIODS = [
   { key: '3m', label: '3개월' },
   { key: '6m', label: '6개월' },
@@ -1026,8 +1034,8 @@ function ListingBoard({ complex }) {
     if (!groupSameUnit) return all
     const map = new Map()
     for (const item of all) {
-      const unitKey = item.dong || item.floor != null
-        ? `${item.status === '삭제' ? 'del' : 'act'}:${item.dong || ''}:${item.floor ?? ''}:${Number(item.area || 0).toFixed(0)}:${item.asking_price || 0}`
+      const unitKey = item.dong || item.floor != null || item.floor_label
+        ? `${item.status === '삭제' ? 'del' : 'act'}:${item.dong || ''}:${item.floor ?? item.floor_label ?? ''}:${Number(item.area || 0).toFixed(0)}:${item.asking_price || 0}`
         : `id:${item.listing_id}`
       const existing = map.get(unitKey)
       if (!existing) {
@@ -1174,7 +1182,7 @@ function ListingBoard({ complex }) {
                   >
                     <td className="py-2">{item.dong ? `${item.dong}동` : '-'}</td>
                     <td className="py-2 text-right">
-                      {item.floor != null ? `${item.floor}층` : '-'}
+                      {listingFloorText(item)}
                       {item.total_floor ? <span className="text-gray-600">/{item.total_floor}</span> : null}
                     </td>
                     <td className="py-2 text-right text-gray-400">
@@ -1221,7 +1229,7 @@ function ListingBoard({ complex }) {
               <li key={item.listing_id} className="py-2.5 space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className={`text-xs font-medium ${item.status === '삭제' ? 'text-gray-600' : 'text-gray-300'}`}>
-                    {item.dong ? `${item.dong}동 ` : ''}{item.floor != null ? `${item.floor}층` : '-'}
+                    {item.dong ? `${item.dong}동 ` : ''}{listingFloorText(item)}
                     <span className="text-gray-500"> · {item.area != null ? `${Number(item.area).toFixed(0)}㎡` : '-'}</span>
                     {(item.realtor_count || 0) > 1 && (
                       <span className="text-[10px] text-gray-500"> · 중개사 {item.realtor_count}</span>

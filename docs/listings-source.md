@@ -134,12 +134,28 @@ python backend/scripts/update_snapshot.py --skip-listings   # 끄기
 
 - `LISTING_BARGAIN`(목표가 이하·급매 신규/하락 매물), `LISTING_PRICE_CUT`(호가 1,000만 원 이상 인하).
 - `LISTING_SOLD` 는 만들지 않는다 — 매물 삭제는 계약을 뜻하지 않는다.
-- 중복 방지 키: `LISTING_*:listing:{listing_id}` (ID 없으면 `단지:동:층:호가`).
+- 중복 방지 키: `LISTING_*:listing:{listing_id}` (ID 없으면 `단지:동:층:호가`; 층이 없고 구간만 있으면 `저층`/`중층`/`고층`).
 - 한 통에 최대 5건, 나머지는 "외 N건" 1줄 + 라이브 링크. 하루 1회(07:00).
 - 상태 파일(`state/alert_sent.json`)이 사라져도 `alerts.json` 의 `sent_at` 이 24시간 이내이고
   30분 넘게 지난 항목은 발송 완료로 시드해 재발송하지 않는다(방금 만든 알림은 정상 발송).
 
-## 9. 남은 일 및 실측 이력
+## 9. 층수 해석 규칙 (`해당층/총층`)
+
+`floorInfo` 문자열은 아래처럼 해석한다(`parse_floor_info`).
+
+| 네이버 표기 | floor | total_floor | floor_label |
+|---|---|---|---|
+| `8/37` · `8층/37층` | 8 | 37 | `8층` |
+| `37/37층` | 37 | 37 | `37층` |
+| `저/37층` · `저(1~12층) / 37층` | null | 37 | `저층` |
+| `중/38층` · `고/46층` | null | 38/46 | `중층` / `고층` |
+
+- 2026-12-07 (`v1.21.2`) 이전에는 구간 표기의 뒤 숫자(총층)를 `floor`로 읽어 `102동 37층`처럼 표시했다.
+  각 매물 페이지의 `해당층/총층`을 직접 확인해 이미 저장된 40건을 정정했고 근거는
+  `docs/floor-label-repairs-2026-12-07.json` 에 남긴다(`backend/scripts/repair_listing_floor_labels.py`).
+- 구간 표기에는 정확한 층이 없으므로 "같은 층 실거래" 비교는 생략한다(추정 금지).
+
+## 10. 남은 일 및 실측 이력
 
 1. **2026-12-07 로컬 PC Playwright 실수집 성공 (`v1.20.0`)**: 단순 `urllib`/Actions IP에서는 `429`/`TimeoutError`가 발생했으나, 로컬 Windows PC에서 실제 Chromium 브라우저 세션(`backend/scripts/collect_listings_playwright.py`)으로 기흥역세권 6단지 84㎡ 전수 수집 성공(실패 0건 · 12요청 · `1040` 20건 / `17` 20건 / `33` 7건 / `37` 18건 / `96` 9건 / `36` 10건 · `listings_available: true`).
 2. **매일 07:05 Windows 작업 스케줄러 연동**: `scripts/register_listings_task.ps1` → `SweetHome_Daily_Listings_0705` 등록 완료. 매일 `scripts/run_listings_pc.ps1`이 `git pull --rebase` → Playwright 수집 → `list_41463.json`·`listings_index.json`·`meta.json` 커밋·푸시 수행.

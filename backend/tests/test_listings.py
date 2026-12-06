@@ -97,11 +97,44 @@ def test_parse_price_manwon(raw, expected):
 
 
 def test_parse_floor_info():
-    assert parse_floor_info("8/37") == (8, 37)
-    assert parse_floor_info("15층/25층") == (15, 25)
-    assert parse_floor_info(12) == (12, None)
-    assert parse_floor_info("고/37") == (37, None)
-    assert parse_floor_info(None) == (None, None)
+    assert parse_floor_info("8/37") == (8, 37, None)
+    assert parse_floor_info("15층/25층") == (15, 25, None)
+    assert parse_floor_info(12) == (12, None, None)
+    assert parse_floor_info(None) == (None, None, None)
+    # 네이버가 실제 층 대신 층 구간을 표기한 경우 — 총층(37/38)을 층으로 쓰지 않는다.
+    assert parse_floor_info("저/37층") == (None, 37, "저층")
+    assert parse_floor_info("중/37층") == (None, 37, "중층")
+    assert parse_floor_info("고/38층") == (None, 38, "고층")
+    assert parse_floor_info("중(13~24층) / 37층") == (None, 37, "중층")
+    assert parse_floor_info("저(1~12층) / 38층") == (None, 38, "저층")
+    assert parse_floor_info("저층") == (None, None, "저층")
+    # 실제 최상층(37/37)은 구간 표기와 구분되어야 한다.
+    assert parse_floor_info("37/37층") == (37, 37, None)
+
+
+def test_naver_floor_range_label_is_not_floor():
+    """'저/37층'을 floor=37로 읽던 오류 회귀 테스트."""
+    from scripts.collect_listings import parse_naver_articles
+
+    payload = {
+        "articleList": [
+            {"articleNo": "2666078630", "buildingName": "102동", "floorInfo": "저/37층",
+             "area2": 84.92, "dealOrWarrantPrc": "9억 7,000"},
+            {"articleNo": "2665973733", "buildingName": "101동", "floorInfo": "고/37층",
+             "area2": 84.97, "dealOrWarrantPrc": "11억 5,000"},
+            {"articleNo": "2666162458", "buildingName": "102동", "floorInfo": "8/37층",
+             "area2": 84.92, "dealOrWarrantPrc": "9억 7,000"},
+        ]
+    }
+    recs = parse_naver_articles(payload, complex_id=1040, complex_name="기흥역더퍼스트푸르지오", lo=82.0, hi=87.0)
+    by_id = {r["listing_id"]: r for r in recs}
+    assert by_id["2666078630"]["floor"] is None
+    assert by_id["2666078630"]["total_floor"] == 37
+    assert by_id["2666078630"]["floor_label"] == "저층"
+    assert by_id["2665973733"]["floor_label"] == "고층"
+    assert by_id["2666162458"]["floor"] == 8
+    assert by_id["2666162458"]["floor_label"] == "8층"
+    assert by_id["2666162458"]["total_floor"] == 37
 
 
 def test_shift_months_month_end():
@@ -196,6 +229,22 @@ def test_id_less_listing_shape_match_recovers_prev_price(tmp_path):
     assert items[0]["status"] == "하락"
     assert items[0]["prev_asking_price"] == 102000
     assert items[0]["first_seen"] == "2026-12-04"
+
+
+def test_collect_with_floor_range_label_keeps_floor_null(tmp_path):
+    """구간 표기('저/37층')가 수집·저장·문장까지 `null층` 없이 저층으로 이어지는지."""
+    out = _make_out(tmp_path)
+    listings = [{"listing_id": "R1", "dong": "102", "floor_info": "저/37층", "area": 84.92,
+                 "asking_price": 97000, "confirmed_date": "2026-12-07"}]
+    run_collect(out_dir=out, source="manual", manual_path=_manual(tmp_path, listings), now=TODAY)
+
+    listed = json.loads((out / "list_41463.json").read_text(encoding="utf-8"))
+    item = listed["complexes"]["1040"]["listings"][0]
+    assert item["floor"] is None
+    assert item["floor_label"] == "저층"
+    assert item["total_floor"] == 37
+    assert item["summary_opinion"].startswith("102동 저층 9.70억")
+    assert "37층" not in item["summary_opinion"]
 
 
 # ── 4. 표본 부족 / 실패 경로 ────────────────────────────────────────────────
@@ -302,6 +351,16 @@ def test_summary_opinion_null_safe():
     assert "표본 부족" in text
 
 
+def test_summary_opinion_uses_floor_label_when_floor_unknown():
+    text = build_summary_opinion(
+        dong="102", floor=None, floor_label="저층", asking_price=97000, prev_asking_price=None,
+        status="신규", last_seen="2026-12-07", tx_median=102700, next_floor_tx=None,
+    )
+    assert text.startswith("102동 저층 9.70억 —")
+    assert "37층" not in text
+    assert "None층" not in text
+
+
 def test_gap_and_bargain_helpers():
     assert gap_pct(97000, 99000) == -2.0
     assert gap_pct(97000, None) is None
@@ -386,6 +445,30 @@ def test_listing_message_contains_price_change_and_opinion():
     assert "최근 3개월 중위 9.30억 대비 +4.3%" in msg
     assert "목표 10.0억 이하" in msg
     assert "https://hyosungkwon.github.io/sweethome/#/complex/1040" in msg
+
+
+def test_listing_message_floor_label_not_total_floor():
+    """층 구간 매물은 텔레그램 본문에 '저층'으로 표기되고, 저층·중층은 서로 다른 호실로 묶인다."""
+    low = _listing_alert("L1", 97000, floor=None, floor_label="저층", prev_price=None)
+    mid = _listing_alert("L2", 97000, floor=None, floor_label="중층", prev_price=None)
+    msg = build_consolidated_message([low, mid], generated_at="2026-12-07 07:05")
+    assert "102동 저층" in msg
+    assert "102동 중층" in msg
+    assert "37층" not in msg
+    assert "None층" not in msg
+    # 서로 다른 구간은 1줄로 합쳐지지 않는다(중복 묶기 키 분리).
+    assert msg.count("• ") == 2
+    # 불릿 접미사 없는 상한 문구와 구분하기 위해 '상한 문구' 자체는 없어야 한다.
+    assert "외 <b>" not in msg
+
+
+def test_listing_dedup_key_uses_floor_label():
+    a = make_dedup_key({"alert_type": "LISTING_BARGAIN", "complex_id": 1040, "dong": "102",
+                        "floor": None, "floor_label": "저층", "price": 97000})
+    b = make_dedup_key({"alert_type": "LISTING_BARGAIN", "complex_id": 1040, "dong": "102",
+                        "floor": None, "floor_label": "중층", "price": 97000})
+    assert a != b
+    assert a == "LISTING_BARGAIN:listing:1040:102:저층:97000"
 
 
 # ── 7. Playwright 수집기 보조 유틸·파서·동일일 stale 보호 ─────────────────────

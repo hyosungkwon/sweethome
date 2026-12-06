@@ -148,29 +148,60 @@ def parse_price_manwon(text) -> int | None:
     return int(round(val)) if val is not None else None
 
 
-def parse_floor_info(text) -> tuple[int | None, int | None]:
-    """'8/37' / '8층/37층' / '8/37층' → (8, 37). 숫자가 없으면 (None, None)."""
+FLOOR_LABEL_MAP = {"저": "저층", "중": "중층", "고": "고층"}
+
+
+def parse_floor_info(text) -> tuple[int | None, int | None, str | None]:
+    """네이버 '해당층/총층' 표기 → (floor, total_floor, floor_label).
+
+    - ``8/37`` · ``8층/37층`` → ``(8, 37, None)``  (실제 층이 숫자로 올 때)
+    - ``저/37층`` · ``중(13~24층) / 37층`` → ``(None, 37, '저층'/'중층')``  (층 구간 표기)
+    - ``37/37층`` → ``(37, 37, None)``  (실제 최상층과 구간 표기를 혼동하지 않는다)
+    - 숫자가 없으면 ``(None, None, '저층'/'중층'/'고층' 또는 None)``
+    """
     if text is None:
-        return None, None
+        return None, None, None
     if isinstance(text, (int, float)):
-        return int(text), None
-    nums = [int(n) for n in re.findall(r"\d+", str(text))]
+        return int(text), None, None
+    raw = str(text).strip()
+    if not raw:
+        return None, None, None
+
+    # '저(1~12층) / 37층'처럼 괄호 안 구간 안내 숫자를 층으로 오인하지 않도록 괄호를 먼저 제거한다.
+    s = re.sub(r"\([^)]*\)", " ", raw)
+    m = re.search(r"(저|중|고)", s)
+    label = FLOOR_LABEL_MAP[m.group(1)] if m else None
+
+    parts = [p for p in re.split(r"/", s) if p.strip()]
+    part_nums = [[int(n) for n in re.findall(r"\d+", p)] for p in parts]
+
+    if label:
+        # 층 구간 표기 — 숫자는 모두 총층이며 해당 층은 알 수 없다.
+        nums = [n for group in part_nums for n in group]
+        return None, (nums[0] if nums else None), label
+
+    if len(parts) >= 2 and part_nums[0] and part_nums[1]:
+        return part_nums[0][0], part_nums[1][0], None
+
+    nums = [int(n) for n in re.findall(r"\d+", s)]
     if not nums:
-        return None, None
-    return nums[0], (nums[1] if len(nums) > 1 else None)
+        return None, None, None
+    return nums[0], (nums[1] if len(nums) > 1 else None), None
 
 
 def parse_area(text) -> float | None:
     return _num(text)
 
 
-def fallback_listing_id(complex_id: int, dong: str | None, floor, area, asking_price: int) -> str:
+def fallback_listing_id(complex_id: int, dong: str | None, floor, area, asking_price: int,
+                        floor_label: str | None = None) -> str:
     """수집원이 매물 고유 ID를 주지 않을 때만 쓰는 대체 키.
 
     주의: 가격이 키에 포함되므로 호가가 바뀌면 키가 바뀐다(같은 매물이 '신규'로 중복 집계될 수 있음).
     그래서 merge 단계에서 (동, 층, 전용면적) 2차 매칭으로 prev_asking_price·status를 복원한다.
     """
-    basis = f"{complex_id}:{dong or ''}:{floor if floor is not None else ''}:{float(area or 0):.1f}:{asking_price}"
+    floor_key = floor if floor is not None else (floor_label or "")
+    basis = f"{complex_id}:{dong or ''}:{floor_key}:{float(area or 0):.1f}:{asking_price}"
     return hashlib.sha1(basis.encode("utf-8")).hexdigest()[:12]
 
 
@@ -192,13 +223,17 @@ def normalize_record(
     dong = str(dong_raw).strip() if dong_raw else None
     if dong and dong.endswith("동") and len(dong) > 1:
         dong = dong[:-1].strip()
-    floor, total_floor = parse_floor_info(
+    floor, total_floor, floor_kind = parse_floor_info(
         raw.get("floor_info") if raw.get("floor_info") is not None else (
             raw.get("floorInfo") if raw.get("floorInfo") is not None else raw.get("floor")
         )
     )
     if raw.get("total_floor") is not None:
-        total_floor = parse_floor_info(raw.get("total_floor"))[0] or total_floor
+        _tf_floor, _tf_total, _ = parse_floor_info(raw.get("total_floor"))
+        total_floor = _tf_total or _tf_floor or total_floor
+    floor_label = str(raw.get("floor_label") or "").strip() or floor_kind
+    if not floor_label and floor is not None:
+        floor_label = f"{floor}층"
 
     area = parse_area(raw.get("area") if raw.get("area") is not None else raw.get("exclusive_area"))
     if area is None:
@@ -218,7 +253,7 @@ def normalize_record(
 
     listing_id = str(raw.get("listing_id") or raw.get("articleNo") or raw.get("id") or "").strip()
     if not listing_id:
-        listing_id = fallback_listing_id(complex_id, dong, floor, area, asking)
+        listing_id = fallback_listing_id(complex_id, dong, floor, area, asking, floor_label)
 
     confirmed_raw = raw.get("confirmed_date") or raw.get("confirmed_date_ymd") or raw.get("articleConfirmYmd")
     confirmed_str = str(confirmed_raw).strip() if confirmed_raw else ""
@@ -242,6 +277,7 @@ def normalize_record(
         "complex_name": complex_name,
         "dong": str(dong).strip() if dong else None,
         "floor": floor,
+        "floor_label": floor_label,
         "total_floor": total_floor,
         "area": round(float(area), 2),
         "area_label": str(raw.get("area_label") or area_label(area, lo, hi)),
@@ -426,7 +462,12 @@ def merge_complex(cid: str, records: list[dict], prev_listings: dict[str, dict],
     for it in prev_for_complex.values():
         if it.get("status") == STATUS_REMOVED:
             continue
-        shape = (str(it.get("dong") or ""), it.get("floor"), round(float(it.get("area") or 0), 1))
+        shape = (
+            str(it.get("dong") or ""),
+            it.get("floor"),
+            it.get("floor_label") if it.get("floor") is None else "",
+            round(float(it.get("area") or 0), 1),
+        )
         prev_by_shape.setdefault(shape, it)
 
     merged: list[dict] = []
@@ -437,7 +478,12 @@ def merge_complex(cid: str, records: list[dict], prev_listings: dict[str, dict],
         if prev is not None and prev.get("status") == STATUS_REMOVED:
             prev = None  # 어제 삭제된 매물이 다시 보이면 새 매물로 본다.
         if prev is None:
-            shape = (str(rec.get("dong") or ""), rec.get("floor"), round(float(rec.get("area") or 0), 1))
+            shape = (
+                str(rec.get("dong") or ""),
+                rec.get("floor"),
+                rec.get("floor_label") if rec.get("floor") is None else "",
+                round(float(rec.get("area") or 0), 1),
+            )
             candidate = prev_by_shape.get(shape)
             if candidate is not None and str(candidate.get("listing_id")) not in matched_ids:
                 prev = candidate
@@ -483,6 +529,7 @@ def merge_complex(cid: str, records: list[dict], prev_listings: dict[str, dict],
             "complex_name": prev.get("complex_name"),
             "dong": prev.get("dong"),
             "floor": prev.get("floor"),
+            "floor_label": prev.get("floor_label"),
             "total_floor": prev.get("total_floor"),
             "area": prev.get("area"),
             "area_label": prev.get("area_label"),
@@ -580,6 +627,7 @@ def build_complex_block(
             item["summary_opinion"] = build_summary_opinion(
                 dong=item.get("dong"),
                 floor=item.get("floor"),
+                floor_label=item.get("floor_label"),
                 asking_price=int(item["asking_price"]),
                 prev_asking_price=item.get("prev_asking_price"),
                 status=item.get("status") or STATUS_FLAT,
@@ -971,6 +1019,7 @@ def build_listing_alerts(
                 "unit_type_label": str(lst.get("area_label") or (idx_block or {}).get("unit_area") or "84"),
                 "dong": lst.get("dong"),
                 "floor": lst.get("floor"),
+                "floor_label": lst.get("floor_label"),
                 "price": asking,
                 "prev_price": lst.get("prev_asking_price"),
                 "change_amount": lst.get("change_amount"),
