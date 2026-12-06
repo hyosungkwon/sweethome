@@ -2,10 +2,100 @@
 
 > **읽는 사람**: PC에서 Antigravity(`agy`) / Gemini CLI로 이 저장소를 구현하는 작업자.
 > **먼저 읽을 것**: `AGENTS.md`(버전·검증·보안 규칙, 충돌 시 이 문서보다 우선) → `README.md` → `PHASE13_NEXT_PLAN.md`(Phase 13 실행 계획, **A-1~B-4 전부 완료**) → 이 문서.
-> **작성 기준**: 2026-12-06 23:50 KST · `main` = `v1.19.0` · 라이브 <https://hyosungkwon.github.io/sweethome/>
-> **갱신(2026-12-06 23:50)**: **작업 1 · 작업 2(코드 정합성) · 작업 3(스케줄 확인) · 작업 4-3 · 작업 5(워크플로 스텝) 모두 완료 (`v1.19.0`)**. 남은 것은 사용자 선행/결정 사항 4건뿐이다: ⑴ `watch_targets.json` `1040` 목표가 최종 확정, ⑵ 공공데이터포털 전월세 API 활용신청 후 `rent_months` 12 전환, ⑶ NAS n8n에 `n8n/sweethome-alert-v2.json` 임포트 및 GitHub Secret(`TELEGRAM_*`) 등록, ⑷ 네이버 429 차단 대응(수동/NAS `listings_manual.json` 공급 여부).
-> **작업 순서**: **작업 5 A단계 ✅ 완료(실수집 확인만 남음) → 1 → 2 → 3 → 4-3**. 작업마다 `git pull --rebase` → `pytest` → `npm run build` → 커밋 → `git push origin main`.
-> **추가(2026-12-04)**: 사용자 요청으로 **작업 5(등록 매물·호가 분석)**를 신설했다. 번호는 마지막이지만 **다른 작업보다 먼저 착수한다**(5-8 구현 순서 참고).
+> **작성 기준**: 2026-12-07 00:50 KST · `main` = `v1.20.0`(`846ded4`) · 라이브 <https://hyosungkwon.github.io/sweethome/>
+> **갱신(2026-12-07 00:50)**: **호가 수집이 실제로 성공했다 (`v1.20.0`)** — 로컬 Windows PC Playwright(Chromium)로 기흥역세권 6단지 84㎡ **84건 전수 수집**(실패 0 · 429 0 · 급매 15건), `listings_available: true`, 라이브 반영 확인. 07:05 Windows 작업 스케줄러(`SweetHome_Daily_Listings_0705`) 등록도 코드로 끝났다.
+> **그래서 이제 최우선은 새 기능이 아니라 `작업 6`(운영 검증)** 이다: **3일 연속 07:05 자동 실행 · 전일 대비 변동(`prev_*`/`cut_count`) · 텔레그램 `LISTING_*` 실발송**을 증명하고, 그 결과를 보고 B단계(기흥구 30단지) 확장 여부를 사용자에게 묻는다.
+> **작업 순서**: **작업 6 → 사용자 선행 4건(아래 §0-1)**. 작업 1~5는 전부 완료됐다(다시 만들지 않는다). 작업마다 `git pull --rebase` → `pytest` → `npm run build` → 커밋 → `git push origin main`.
+> **주의**: `.github/workflows/*.yml` 은 **PC에서만** 푸시할 수 있다(Pickle 쪽 GitHub App에 `workflows` 권한 없음). 이 문서의 워크플로 관련 항목은 PC 작업자 몫이다.
+> **추가(2026-12-04)**: 사용자 요청으로 **작업 5(등록 매물·호가 분석)**를 신설했다. **A단계는 `v1.18.0`~`v1.20.0`에서 완료**(실수집 성공)됐고, 남은 것은 작업 6(운영 검증)이다.
+
+---
+
+## 작업 6. 호가 수집 운영 마감 — 07:05 자동화 3일 검증 · 텔레그램 실발송 (P0 · 최우선)
+
+**현재 상태(실측: 2026-12-07 00:17 KST 수집분, 라이브 확인)** — 코드는 끝났고, 남은 것은 "사람 손 없이 매일 도는가"의 증명이다.
+
+| 단지 | 매물 | 최저 호가 | 실거래 3개월 중위 | 호가 갭 | 급매 |
+|---|---|---|---|---|---|
+| `1040` 기흥역더퍼스트푸르지오 | 20 | 9.70억 | 10.27억(3건) | **−5.6%** | 7 |
+| `17` 기흥역센트럴푸르지오 | 20 | 11.20억 | 11.00억 | +1.8% | 0 |
+| `33` 기흥역파크푸르지오 | 7 | 10.40억 | 10.20억 | +2.0% | 0 |
+| `37` 기흥역롯데캐슬레이시티 | 18 | 9.80억 | 9.88억 | −0.8% | 0 |
+| `96` 기흥역더샵 | 9 | 11.00억 | 11.30억 | −2.7% | 0 |
+| `36` 힐스테이트기흥 | 10 | 13.00억 | 12.45억 | +4.4% | 0 |
+
+`meta.json` → `listings_available: true` · `listings_as_of: 2026-12-07` · `listings_complex_count: 6` · `listings_bargain_count: 15` · 출처 `naver_land_browser`.
+
+> **이 실행은 "첫 회"라서 `prev_min_asking`·`prev_count`가 전부 `null`이고 `new_count`가 20(=전부 신규)이다.** 즉 **전일 대비 변동 계산(신규/하락/유지/삭제·`days_on_market`)은 아직 한 번도 실제로 돌지 않았다.** 다음 실행부터 검증된다.
+
+### 6-1. 07:05 자동 실행 3일 연속 확인 (P0)
+
+**왜** — `SweetHome_Daily_Listings_0705` 작업이 등록돼 있어도, PC가 절전·로그오프·네트워크 끊김 상태면 배치가 안 돈다. Windows 작업 스케줄러 기본값은 **"사용자가 로그온했을 때만"** 도는 경우가 많다.
+
+1. 작업 스케줄러 설정을 확인한다: `schtasks /query /tn SweetHome_Daily_Listings_0705 /v /fo list` → `Run As User`, `Logon Mode`, `Last Run Time`, `Last Result`.
+   - `Logon Mode`가 `Interactive only`면 **"사용자가 로그온하지 않아도 실행"** + **"절전 모드 해제하여 실행"** 으로 바꾼다(전원 연결 시에만).
+2. **3일 연속** `logs/listings_pc.log`에 `=== 완료: origin/main 푸시 성공 ===`가 남는지 확인한다. 실패면 로그의 마지막 3줄(`git pull` 실패·dirty tree 중단·수집 exit≠0)이 원인이다.
+3. 커밋이 매일 1건씩 생기는지 확인: `git log --oneline -- frontend/public/data/listings_index.json | head -5`.
+4. 2일째부터는 **변동 필드가 채워졌는지** 확인한다(이게 이 작업의 본 목적):
+   ```bash
+   python -c "import json;d=json.load(open('frontend/public/data/listings_index.json',encoding='utf-8'));print({k:(v['count'],v['prev_count'],v['min_asking'],v['prev_min_asking'],v['new_count'],v['cut_count'],v['removed_count']) for k,v in d['complexes'].items()})"
+   ```
+   - `prev_min_asking`/`prev_count`가 **`null`이 아니어야** 한다.
+   - 매물이 그대로면 `new_count 0`·`cut_count 0`, 호가가 내렸으면 해당 건의 `status: "하락"` + `change_pct <= -3`이면 `is_bargain: true`.
+
+**수용 기준**
+- [ ] 3일 연속 자동 실행 성공(로그 3건 · 커밋 3건)
+- [ ] 2일째부터 `prev_min_asking`·`prev_count` 값이 채워진다
+- [ ] `days_on_market`이 1씩 증가하고, `first_seen`이 유지된다(재등록으로 `listing_id`가 바뀐 건은 '신규'로 다시 잡힌다 — 정상)
+- [ ] 같은 날 07:00 Actions 수집 실패가 **PC 수집분을 `stale: true`로 덮지 않는다**(`collect_listings.py` 809~828행 로직, `stale_reason` 유무로 확인)
+
+### 6-2. 실패 경로 1회 실제로 겪어 보기 (P0)
+
+**왜** — 지금까지 실패 경로는 `--source none`으로만 검증했다. PC Playwright가 429·캡차·네이버 화면 개편을 만나면 어떻게 되는지가 운영의 핵심이다(차단당했을 때 앱이 깨지면 안 된다).
+
+1. `powershell -ExecutionPolicy Bypass -File scripts\run_listings_pc.ps1 -DryRun -NoPush` 로 먼저 리허설한다(커밋·푸시 없음).
+2. `backend/scripts/collect_listings_playwright.py`가 **CAPTCHA/429 감지 시 우회하지 않고 즉시 중단**하는지 로그로 확인한다(`캡차`·`429`·`skip` 문자열).
+3. 의도적으로 한 단지를 틀린 번호로 바꿔(`config/listing_sources.json` 사본) 그 단지만 `stale: true` + 나머지 5단지는 정상 갱신되는지 본다 — **부분 실패가 전체를 죽이지 않는지**. 확인 후 설정은 원복한다.
+
+**수용 기준**
+- [ ] 실패 단지가 있어도 스크립트 exit 0 · 나머지 단지 데이터는 갱신
+- [ ] `stale: true` + `stale_reason`이 그 단지에만 붙고, 웹은 "오래된 데이터"로 표시(빈 카드·추정치 금지)
+- [ ] 429/캡차에서 우회(프록시·쿠키 재사용·UA 회전)를 시도하지 않는다(`docs/listings-source.md` §3)
+
+### 6-3. 텔레그램 `LISTING_*` 실제 발송 1통 확인 — **현재 구조에 하루 지연이 있다** (P0 · 설계 판단 필요)
+
+**문제(코드 확인)** — 텔레그램 알림은 07:00 Actions(`update-snapshot.yml` → `notify_alerts.py`)가 만들고, 호가 실수집은 07:05 PC에서 일어난다. 게다가 PC 러너(`run_listings_pc.ps1`)는 **데이터를 push만 하고 워크플로를 깨우지 않는다**(`gh workflow run` 호출 없음). 따라서 **오늘 07:05에 수집한 급매는 내일 07:00 알림에 실린다**(최대 24시간 지연).
+
+**선택지(권장: ①)**
+1. **PC 러너가 push 직후 알림만 실행** — `notify_alerts.py --dry-run`으로 만든 문구를 그대로 텔레그램에 보내는 경로를 PC에서 돌린다. 토큰이 PC `logs/`·환경변수에 남지 않도록 `.env`(gitignore 확인) 또는 Windows 사용자 환경변수로만 둔다. 워크플로를 건드리지 않아 Pickle 권한 문제가 없다. **가장 단순하고 지연 0분.**
+2. 07:05 push 직후 `gh workflow run update-snapshot.yml -f skip_molit=true -f skip_listings=true`로 Actions를 한 번 더 깨운다 — 알림은 제때 오지만 스냅샷·배포가 2번 돌고, PC에 `gh` 로그인·workflow 권한이 필요하다(워크플로 파일 수정은 PC만).
+3. 지연을 수용하고 "매물 알림은 하루 늦게"를 문서·화면에 명시한다(NAS n8n에 매물 알림을 붙이는 것은 작업 1의 중복 방지 원칙과 충돌하므로 하지 않는다).
+
+**할 일**
+1. `python backend/scripts/notify_alerts.py --dry-run` 출력에 `LISTING_BARGAIN`/`LISTING_PRICE_CUT`이 **최대 5건 + 요약 1줄**로 나오는지 확인한다(급매 15건 → 5건 상한 검증).
+2. `TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID`가 GitHub Secret에 있는지 확인하고(값은 읽지 않는다 · `Actions → 실행 요약`에 "발송 생략 사유"가 없는지로 판정), 없으면 사용자에게 등록을 요청한다.
+3. 위 선택지 중 하나를 사용자가 고르면 그 경로로 **실발송 1통**을 확인한다. 같은 매물이 다음 날 다시 오지 않는지(`listing_id` 중복키) 확인한다.
+
+**수용 기준**
+- [ ] 실발송 1통에 `[웹·07:00]` 태그 · 단지/동/층/호가/전일 대비/급매 배지/실거래 중위 대비가 모두 들어 있다
+- [ ] 5건 상한 · 6건째부터는 요약 1줄
+- [ ] 같은 `listing_id` 알림이 재발송되지 않는다
+- [ ] 지연(24시간 vs 0분) 중 어느 쪽을 택했는지 README·이 문서에 적는다
+
+### 6-4. 3일 뒤 사용자에게 묻고 멈춘다 — B단계 확장 여부 (P1 · 임의 확장 금지)
+
+3일 운영 결과(성공률 · 일평균 변동 건수 · 급매 발생 빈도)를 표로 만들어 **사용자에게 B단계(기흥구 `41463` 84㎡ 거래량 상위 30단지) 확장 여부를 묻는다.**
+- 판단 근거로 함께 제시할 것: 단지 수 6 → 30이면 요청량이 약 5배(단지당 최대 3페이지 · 전체 60요청 상한 → 상한 재산정 필요), 수집 시간(현재 6단지 약 2분), 429 발생률.
+- **C단계(6개 구 전체)는 이번에도 하지 않는다.**
+
+### 6-5. 사용자 선행 4건 (이 문서 밖 · 확인만)
+
+| # | 항목 | 상태 |
+|---|---|---|
+| 1 | `watch_targets.json` `1040` 목표가 확정(9.5억 vs 9.7억 vs 9.3억) | **대기** (`TODO(owner)` 주석 유지) |
+| 2 | 공공데이터포털 전월세 API 활용신청 → `rent_months` 12 전환 | **대기** (`total_rents: 0`) |
+| 3 | NAS n8n `n8n/sweethome-alert-v2.json` 임포트 + `TELEGRAM_*` Secret | **대기** |
+| 4 | 네이버 429 대응 | **해결됨** (`v1.20.0` PC Playwright · `listings_manual.json` 폴백은 예비 경로로 유지) |
 
 ---
 
@@ -24,21 +114,23 @@
 | **작업 1** 텔레그램 중복 정리 · n8n v2 | `v1.19.0` | `watch_targets.json` 5단지(`1040·17·7·96·36`) 단일 소스 통합(`1040` `TODO(owner)` 유지), `n8n/sweethome-alert-v2.json` + `n8n/README.md` 버전 관리, `[웹·07:00]`/`[NAS·07:15]` 출처 태그 적용 |
 | **작업 2 (코드 정합)** 전월세 B-1 정본 · 6개월 가드 | `v1.19.0` | `갭 = 매매 3개월 중위가 − 전세 3개월 중위가` 통일, B-1 정본(`calc_acquisition_tax`+`calc_brokerage_fee`, 9.7억 3,929만 Python/JS 패리티) 위임, 6개월 미만 미표시 가드, 403 안전 중단 테스트·요약 완료 (사용자 활용신청 후 `rent_months` 0→12 전환만 남음) |
 | **작업 3** 07:00 스케줄 실행 확인 | `v1.19.0` | `--event schedule` 4회 연속 성공 확인(`47205376598`, `47320268837`, `47472501504`, `47600758799` → `deploy.yml` `47601295861`), `README.md`·`PHASE13_NEXT_PLAN.md` 기록 완료 |
+| **작업 6 착수분 = 호가 실수집 성공** (PC Playwright · 07:05 스케줄러) | `v1.20.0` · `846ded4` | `collect_listings_playwright.py`(Chromium 실세션·캡차/429 즉시 중단) · `run_listings_pc.ps1`(dirty tree 가드 → 수집 → 3파일만 커밋 → rebase 재확인 → push) · `register_listings_task.ps1`(`SweetHome_Daily_Listings_0705`). **2026-12-07 00:17 6단지 전수 성공(84건·급매 15건·429 0)** · `listings_available: true` · 라이브 `data/listings_index.json` 반영 확인 |
 
-**라이브 실측(2026-12-04 02:50, `data/meta.json`)**
+**라이브 실측(2026-12-07 00:40, `data/meta.json` · `data/listings_index.json`)**
 ```text
-total_transactions 64,835 / total_transactions_unique 64,835 / canceled 3,557 / direct 2,149
-total_rents 0 (활용신청 전) / total_predictions 1,387 (eligible 1,387)
+total_transactions 64,975 / total_transactions_unique 64,975 / canceled 3,558 / direct 2,152
+total_rents 0 (활용신청 전) / total_predictions 1,388 (eligible 1,388, 100%)
 backfill_status: 6개 구 전부 35/35개월 = 100.0% · 당월 신고 대기 표기 정상
-exported_at 2026-12-03 23:49
+exported_at 2026-12-06 03:03 (07:00 스케줄 자동 갱신)
+listings_available true · complex 6 · 매물 84건 · 급매 15건 · as_of 2026-12-07 · source naver_land_browser
 ```
-- `data/alerts.json`에는 실제 알림 2건이 이미 있다(힐스테이트기흥 84㎡ 2026-12-01 10.21억 = 목표 11억 이하 / 3개월 중위 대비 −5%).
-- `backend/main.py`의 FastAPI `version="1.17.0"`과 `/` 안내 문구가 서로 다르다(아래 작업 4).
-- **등록 매물(호가) 파일은 생성됐지만 `available: false`** — 6단지 네이버 단지번호는 입력했으나(2026-12-04), 이 환경에서 `new.land.naver.com` 이 타임아웃/`TOO_MANY_REQUESTS` 로 막혀 실제 수집이 아직 성공하지 못했다. 웹은 "매물 정보 없음"을 띄우고 빌드·배포는 정상이다. 07:00 Actions 또는 PC에서 `--source naver --dry-run` 으로 첫 성공을 확인한다.
+- `data/alerts.json`에는 실제 알림이 있다(힐스테이트기흥 84㎡ 2026-12-01 10.21억 = 목표 11억 이하 / 3개월 중위 대비 −5%).
+- `backend/main.py`의 FastAPI `version="1.20.0"`은 `frontend/src/constants/appVersion.js`와 같은 값으로 관리된다(작업 4-1 완료 · 하드코딩 문구 제거).
+- **등록 매물(호가)은 이제 실제 데이터가 들어 있다** — `1040` 최저 9.70억(실거래 3개월 중위 10.27억 대비 −5.6%), 급매 7건. 단 **첫 실행이라 전일 대비 변동은 아직 `null`** 이다(작업 6-1).
 
 ---
 
-## 작업 5. 등록 매물(호가·급매·변동) 수집 및 실거래 대비 분석 의견 — 웹 + 텔레그램 (**P0 · 최우선 착수**)
+## 작업 5. 등록 매물(호가·급매·변동) 수집 및 실거래 대비 분석 의견 — 웹 + 텔레그램 (**P0 · ✅ A단계 완료 · 운영 검증은 작업 6**)
 
 
 **구현 현황 (2026-12-04 04:00 KST · `v1.18.0`)** — 코드·문서·테스트·배포까지 끝났고, 남은 것은 **실제 수집 성공 1회 확인**과 **PC 전용 워크플로 수정**이다.
@@ -46,11 +138,11 @@ exported_at 2026-12-03 23:49
 | 단계 | 상태 | 실제 위치 / 남은 일 |
 |---|---|---|
 | 5-1 스키마(`listings_index.json` / `list_<lawd>.json`) | ✅ | `backend/scripts/collect_listings.py` · 두 파일 모두 저장소에 커밋됨(현재 `available:false`) |
-| 5-2 수집 전략(네이버 → 수동 → none) | ✅ 코드 / ⏳ 실수집 | `--source naver\|manual\|none`, `--from-file`, `--complex`, `--dry-run` · `import_listings.py` · `config/listing_sources.json` 6단지 네이버 번호 입력(2026-12-04) · **이 환경에서 네이버 접속 차단으로 실수집 미확인** |
+| 5-2 수집 전략(네이버 → 수동 → none) | ✅ **실수집 성공(`v1.20.0`)** | `--source naver\|manual\|none`, `--from-file`, `--complex`, `--dry-run` · `import_listings.py` · `config/listing_sources.json` 6단지 네이버 번호 · **PC Playwright 경로로 6단지 전수 성공(2026-12-07)** · Actions(urllib) 경로는 여전히 429 → PC가 정본 |
 | 5-3 의견 템플릿(6규칙)·`next_floor_tx` | ✅ | `backend/services/listing_analysis.py` (`build_complex_opinion`·`build_summary_opinion`), 표본 3건 미만이면 `null` |
 | 5-4 웹 UI | ✅ | `frontend/src/pages/ComplexDetail.jsx`(`ListingBoard`), `Dashboard.jsx`(`WatchlistMiniCard` 배지), `frontend/src/api/listings.js` · 새 라우트 없음 |
 | 5-5 텔레그램 | ✅ | `notify_alerts.py`(`LISTING_BARGAIN`·`LISTING_PRICE_CUT`, `listing_id` 중복키, 5건 상한) · `export_static.py` 알림 생성 |
-| 5-6 수용 기준 | 대부분 ✅ | 실패 경로·표본부족·재발송 차단·5건 상한 모두 테스트로 고정(`backend/tests/test_listings.py` 27건). **남음: 실제 매물 데이터 1건 이상** |
+| 5-6 수용 기준 | ✅ | 실패 경로·표본부족·재발송 차단·5건 상한 테스트(`backend/tests/test_listings.py` 27건) + **실제 매물 84건 확보**. 남은 것은 운영 검증(작업 6) |
 | 워크플로 스텝(`skip_listings` 입력·요약 명시) | ✅ (`v1.19.0`) | `.github/workflows/update-snapshot.yml`에 `skip_listings` 입력 및 실행 요약 매물 상태 행 추가 완료 |
 
 **왜** — 지금 SweetHome은 **국토부에 신고가 끝난 실거래만** 보여준다. 실거래 신고는 계약 후 30~60일 늦게 들어오므로 "지금 시장"이 아니다. 사용자는 매일 아침 브리핑에서 **현재 등록 매물의 호가·층수·급매 변동**을 실거래 중위가와 직접 비교해 판단해 왔고(예: 2026-11-30 `기흥역더퍼스트푸르지오 102동 803호 8층`, 7~9일 전 10억 2,000만 원 → 하루 만에 5,000만 원 인하한 **9억 7,000만 원 급매**, 실거래 3개월 중위 9억 3,000만 원 대비 +4.3%), 이 비교를 **사람이 매일 손으로** 하고 있다. 같은 판단을 웹과 텔레그램(`SweethomeK`)이 자동으로 해 주는 것이 이 작업의 목표다.
@@ -325,4 +417,4 @@ python backend/scripts/notify_alerts.py --dry-run
 gh run list -R hyosungkwon/sweethome --limit 5
 ```
 
-*기준 커밋 `v1.18.0`(`9db48ab`, 2026-12-04 04:00) · 다음 갱신: 07:00 스케줄 실행 확인 + 실제 매물 수집 성공 후*
+*기준 커밋 `v1.20.0`(`846ded4`, 2026-12-07 00:19 KST) · 다음 갱신: 작업 6-1(3일 연속 07:05 자동 실행) + 6-3(텔레그램 실발송) 결과 확인 후 — 그때 B단계 확장 여부를 사용자에게 묻는다*
