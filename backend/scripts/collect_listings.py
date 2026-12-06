@@ -76,6 +76,7 @@ MANUAL_FILE_CANDIDATES = (
 NAVER_ARTICLE_URL = "https://new.land.naver.com/api/articles/complex/{no}"
 SOURCE_LABEL = {
     "naver": "naver_land",
+    "playwright": "naver_land_browser",
     "manual": "manual_file",
     "hogangnono": "hogangnono",
 }
@@ -187,7 +188,10 @@ def normalize_record(
     """수집원·수동 파일의 서로 다른 키 이름을 하나의 레코드로 정규화한다. 실패는 None."""
     if not isinstance(raw, dict):
         return None
-    dong = raw.get("dong") or raw.get("aptDong") or raw.get("building_name")
+    dong_raw = raw.get("dong") or raw.get("aptDong") or raw.get("building_name") or raw.get("buildingName")
+    dong = str(dong_raw).strip() if dong_raw else None
+    if dong and dong.endswith("동") and len(dong) > 1:
+        dong = dong[:-1].strip()
     floor, total_floor = parse_floor_info(
         raw.get("floor_info") if raw.get("floor_info") is not None else (
             raw.get("floorInfo") if raw.get("floorInfo") is not None else raw.get("floor")
@@ -216,9 +220,13 @@ def normalize_record(
     if not listing_id:
         listing_id = fallback_listing_id(complex_id, dong, floor, area, asking)
 
-    confirmed = raw.get("confirmed_date") or raw.get("confirmed_date_ymd") or raw.get("articleConfirmYmd")
-    confirmed = str(confirmed)[:10] if confirmed else None
-    if not (confirmed and re.match(r"^\d{4}-\d{2}-\d{2}", confirmed)):
+    confirmed_raw = raw.get("confirmed_date") or raw.get("confirmed_date_ymd") or raw.get("articleConfirmYmd")
+    confirmed_str = str(confirmed_raw).strip() if confirmed_raw else ""
+    if re.match(r"^\d{8}$", confirmed_str):
+        confirmed = f"{confirmed_str[:4]}-{confirmed_str[4:6]}-{confirmed_str[6:8]}"
+    elif re.match(r"^\d{4}-\d{2}-\d{2}", confirmed_str):
+        confirmed = confirmed_str[:10]
+    else:
         confirmed = None
 
     realtor_count = raw.get("realtor_count")
@@ -651,6 +659,7 @@ def run_collect(
     dry_run: bool = False,
     now: datetime | None = None,
     sleep=time.sleep,
+    playwright_headless: bool = True,
 ) -> dict:
     """매물 수집 파이프라인 본체. 어떤 경우에도 예외를 밖으로 던지지 않고 결과 dict를 돌려준다."""
     now = now or datetime.now()
@@ -701,6 +710,25 @@ def run_collect(
         elif source == "manual":
             for cid in sources:
                 failures[str(cid)] = f"listings_manual.json 없음/형식 오류({path})"
+
+    if source == "playwright" and not records_by_complex:
+        from scripts.collect_listings_playwright import fetch_naver_complexes_playwright
+
+        pw_recs, pw_fail, pw_skip, pw_used = fetch_naver_complexes_playwright(
+            sources,
+            policy=policy,
+            lo=lo,
+            hi=hi,
+            headless=playwright_headless,
+            sleep=sleep,
+        )
+        requests_made += pw_used
+        failures.update(pw_fail)
+        skipped.update(pw_skip)
+        if pw_recs:
+            records_by_complex.update(pw_recs)
+            collected_at = generated_at
+            source_label = SOURCE_LABEL["playwright"]
 
     if source in ("naver", "hogangnono", "auto") and not records_by_complex:
         deadline = time.monotonic() + float(policy.get("max_seconds_total") or 300)
@@ -778,19 +806,26 @@ def run_collect(
         records = records_by_complex.get(cid)
         if records is None:
             # 이 단지만 실패·스킵 → 어제 데이터 유지 + stale:true
+            # 단, 같은 날 이미 PC Playwright 등으로 수집된 최신 데이터(as_of == today)가 있으면 stale로 덮지 않는다.
             if prev_list_block:
                 reason = failures.get(cid) or skipped.get(cid) or "수집 실패"
+                already_today = str(prev_list_block.get("as_of") or "")[:10] == today
+                keep_stale = False if already_today else True
                 bucket = list_files.setdefault(lawd, {
                     "available": True, "generated_at": generated_at,
                     "source": prev_list_block.get("source") or "previous",
                     "collected_at": prev_list_block.get("collected_at"),
                     "complexes": {},
                 })
-                bucket["complexes"][cid] = {**prev_list_block, "stale": True, "stale_reason": reason}
+                bucket["complexes"][cid] = (
+                    {**prev_list_block, "stale": False}
+                    if already_today
+                    else {**prev_list_block, "stale": True, "stale_reason": reason}
+                )
                 index_complexes[cid] = {
                     **(prev_index.get(cid) or {}),
-                    "stale": True,
-                    "stale_reason": reason,
+                    "stale": keep_stale,
+                    **({} if already_today else {"stale_reason": reason}),
                     "as_of": prev_list_block.get("as_of"),
                     "generated_at": generated_at,
                 }
@@ -872,8 +907,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="SweetHome 등록 매물(호가) 수집기 — 작업 5")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="frontend/public/data 경로")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="단지 매핑 설정 JSON")
-    parser.add_argument("--source", choices=["auto", "naver", "hogangnono", "manual", "none"], default="auto",
-                        help="수집원 (none=수집 실패 경로 강제 재현)")
+    parser.add_argument("--source", choices=["auto", "naver", "playwright", "hogangnono", "manual", "none"], default="auto",
+                        help="수집원 (playwright=로컬 Chromium 세션, none=수집 실패 경로 강제 재현)")
     parser.add_argument("--from-file", type=Path, default=None, help="수동 매물 JSON 경로 (--source manual)")
     parser.add_argument("--complex", type=str, default=None, help="단지 1개만 (예: 1040)")
     parser.add_argument("--db", type=Path, default=None,

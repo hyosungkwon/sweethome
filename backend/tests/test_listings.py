@@ -386,3 +386,57 @@ def test_listing_message_contains_price_change_and_opinion():
     assert "최근 3개월 중위 9.30억 대비 +4.3%" in msg
     assert "목표 10.0억 이하" in msg
     assert "https://hyosungkwon.github.io/sweethome/#/complex/1040" in msg
+
+
+# ── 7. Playwright 수집기 보조 유틸·파서·동일일 stale 보호 ─────────────────────
+def test_naver_building_name_and_8digit_confirmed_date():
+    from scripts.collect_listings import parse_naver_articles
+
+    payload = {
+        "articleList": [
+            {
+                "articleNo": "2666162458",
+                "buildingName": "102동",
+                "floorInfo": "8/37",
+                "area2": 84.92,
+                "dealOrWarrantPrc": "9억 7,000",
+                "articleConfirmYmd": "20261205",
+                "sameAddrCnt": 9,
+            }
+        ]
+    }
+    recs = parse_naver_articles(payload, complex_id=1040, complex_name="기흥역더퍼스트푸르지오", lo=82.0, hi=87.0)
+    assert len(recs) == 1
+    assert recs[0]["dong"] == "102"
+    assert recs[0]["floor"] == 8
+    assert recs[0]["total_floor"] == 37
+    assert recs[0]["asking_price"] == 97000
+    assert recs[0]["confirmed_date"] == "2026-12-05"
+    assert recs[0]["realtor_count"] == 9
+
+
+def test_sync_listings_meta_and_same_day_non_stale(tmp_path, monkeypatch):
+    from scripts.collect_listings_playwright import _is_blocked_url, sync_listings_meta
+    import scripts.collect_listings as cl
+
+    assert _is_blocked_url("https://nid.naver.com/nidlogin.login") is True
+    assert _is_blocked_url("https://new.land.naver.com/complexes/109893") is False
+
+    out = _make_out(tmp_path)
+    manual = _manual(tmp_path, LISTINGS_DAY1)
+    res1 = run_collect(out_dir=out, source="manual", manual_path=manual, now=TODAY)
+    assert res1["available"] is True
+    assert sync_listings_meta(out) is True
+
+    meta = json.loads((out / "meta.json").read_text(encoding="utf-8"))
+    assert meta["listings_available"] is True
+    assert meta["listings_as_of"] == "2026-12-04"
+    assert meta["listings_complex_count"] == 1
+
+    # 같은 날(TODAY) 뒤늦게 실행된 Actions 수집이 실패해도 오늘 수집분은 stale=False 유지
+    monkeypatch.setattr(cl, "fetch_naver_complex", lambda *a, **k: ([], "TimeoutError", 1))
+    res2 = run_collect(out_dir=out, source="naver", now=TODAY + timedelta(hours=3))
+    assert res2["available"] is True
+    idx = json.loads((out / "listings_index.json").read_text(encoding="utf-8"))
+    assert idx["complexes"]["1040"]["stale"] is False
+

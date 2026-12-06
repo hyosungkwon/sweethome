@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.19.0)
+## 주요 기능 (v1.20.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -137,6 +137,11 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.20.0** (로컬 PC Playwright 네이버 호가 자동 수집 파이프라인 · Windows 07:05 스케줄러 연동):
+  - **Playwright(Chromium) 호가 수집기 (`backend/scripts/collect_listings_playwright.py`, `collect_listings.py`)**: 24시간 운영 Windows PC에서 실제 Chromium 브라우저 세션(로그인 쿠키 미사용, CAPTCHA/429 감지 시 우회 없이 즉시 중단)으로 기흥역세권 6단지 84㎡ 네이버 호가를 수집·정규화해 `list_41463.json`·`listings_index.json`·`meta.json`을 갱신(`buildingName` 동 파싱·8자리 `articleConfirmYmd` 파싱 보강, 당일 수집분 `stale=False` 보호)
+  - **자동 실행·푸시 & Windows 작업 스케줄러 (`scripts/run_listings_pc.ps1`, `scripts/register_listings_task.ps1`)**: 매일 아침 **07:05 KST**(`SweetHome_Daily_Listings_0705`) 자동 `git pull --rebase` → Playwright 6단지 수집 → 매물 스냅샷 3개 파일만 선택 커밋·푸시
+  - **실수집 확인(2026-12-07)**: 기흥역세권 6단지 전부 성공(실패 0건 · 429 0건 · `1040`: 20건 최저 9.70억 / `17`: 20건 최저 11.20억 / `33`: 7건 최저 10.40억 / `37`: 18건 최저 9.80억 / `96`: 9건 최저 11.00억 / `36`: 10건 최저 13.00억 · 급매 15건)
 
 - **v1.19.0** (작업 1~4 + 작업 5 워크플로 완료 — 텔레그램 중복 정리 · n8n v2 · 전월세 B-1 정본 통합 · 스케줄 검증 · 워크플로 관측성):
   - **작업 1 — 텔레그램 알림 중복 정리 (`watch_targets.json`, `n8n/sweethome-alert-v2.json`, `n8n/README.md`, `notify_alerts.py`)**: NAS 기존 감시 단지(`7` 기흥역롯데캐슬스카이 · `96` 기흥역더샵)를 `watch_targets.json` 단일 소스로 통합(`1040` 목표가 9.5억은 소유자 확정 전 `TODO(owner)` 메모 유지), NAS n8n v2 워크플로(목표가 판정 제거 · 신규 실거래 신고만 `[NAS·07:15]` 태그로 발송 · `watch_targets.json` HTTP 동적 로드 · 환경변수 참조로 시크릿 미포함) 버전 관리, 웹 발송 메시지 `[웹·07:00]` 출처 태그 추가

@@ -1,0 +1,50 @@
+﻿<#
+.SYNOPSIS
+    매일 아침 07:05 Windows 작업 스케줄러에 SweetHome Playwright 네이버 호가 수집 작업을 등록한다.
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File scripts\register_listings_task.ps1
+#>
+param(
+    [string]$TaskName = "SweetHome_Daily_Listings_0705",
+    [string]$Time = "07:05"
+)
+
+$ErrorActionPreference = "Stop"
+
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$RunnerScript = Join-Path $RepoRoot "scripts\run_listings_pc.ps1"
+if (-not (Test-Path $RunnerScript)) {
+    throw "실행 스크립트를 찾을 수 없습니다: $RunnerScript"
+}
+
+$action = New-ScheduledTaskAction `
+    -Execute "powershell.exe" `
+    -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$RunnerScript`"" `
+    -WorkingDirectory $RepoRoot
+
+$trigger = New-ScheduledTaskTrigger -Daily -At $Time
+
+$settings = New-ScheduledTaskSettingsSet `
+    -AllowStartIfOnBatteries `
+    -DontStopIfGoingOnBatteries `
+    -StartWhenAvailable `
+    -MultipleInstances IgnoreNew `
+    -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
+
+$principal = New-ScheduledTaskPrincipal `
+    -UserId ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name) `
+    -LogonType Interactive `
+    -RunLevel Limited
+
+Register-ScheduledTask `
+    -TaskName $TaskName `
+    -Action $action `
+    -Trigger $trigger `
+    -Settings $settings `
+    -Principal $principal `
+    -Description "SweetHome: 매일 07:05 Playwright(Chromium)로 기흥역세권 6단지 84㎡ 네이버 호가를 수집해 list_41463.json 갱신 후 git push" `
+    -Force | Out-Null
+
+Write-Output "작업 스케줄러 등록 완료: $TaskName (매일 $Time)"
+Get-ScheduledTask -TaskName $TaskName | Select-Object TaskName, State, @{N="NextRunTime";E={(Get-ScheduledTaskInfo -TaskName $_.TaskName).NextRunTime}}

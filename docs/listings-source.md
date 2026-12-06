@@ -141,6 +141,6 @@ python backend/scripts/update_snapshot.py --skip-listings   # 끄기
 
 ## 9. 남은 일 및 실측 이력
 
-1. **2026-12-06 PC·Actions 실측**: GitHub Actions(`run 47600758799`, `TimeoutError`) 및 로컬 PC(`--source naver --complex 1040 --dry-run`, `HTTP 429`) 모두 네이버 비공식 API가 차단 응답을 반환함을 확인. 수집기는 `available:false`로 안전 폴백하며 빌드·배포는 정상 유지된다. 실데이터 공급이 필요하면 3순위(`listings_manual.json` + `import_listings.py`)를 사용한다.
-2. `.github/workflows/update-snapshot.yml`에 `skip_listings` 입력 및 실행 요약의 매물 상태·실패 사유 표기 추가 완료(`v1.19.0`).
+1. **2026-12-07 로컬 PC Playwright 실수집 성공 (`v1.20.0`)**: 단순 `urllib`/Actions IP에서는 `429`/`TimeoutError`가 발생했으나, 로컬 Windows PC에서 실제 Chromium 브라우저 세션(`backend/scripts/collect_listings_playwright.py`)으로 기흥역세권 6단지 84㎡ 전수 수집 성공(실패 0건 · 12요청 · `1040` 20건 / `17` 20건 / `33` 7건 / `37` 18건 / `96` 9건 / `36` 10건 · `listings_available: true`).
+2. **매일 07:05 Windows 작업 스케줄러 연동**: `scripts/register_listings_task.ps1` → `SweetHome_Daily_Listings_0705` 등록 완료. 매일 `scripts/run_listings_pc.ps1`이 `git pull --rebase` → Playwright 수집 → `list_41463.json`·`listings_index.json`·`meta.json` 커밋·푸시 수행.
 3. 3일간 실제 수집 성공률을 보고 B단계(기흥구 84㎡ 거래량 상위 30단지) 확장 여부를 **사용자에게 묻는다**(임의 확장 금지).

@@ -1,0 +1,121 @@
+﻿<#
+.SYNOPSIS
+    매일 07:05 Windows PC에서 Playwright(Chromium)로 기흥역세권 6단지 84㎡ 네이버 호가를 수집하고
+    frontend/public/data/list_41463.json · listings_index.json · meta.json 을 갱신 후 git push 한다.
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File scripts\run_listings_pc.ps1
+    powershell -ExecutionPolicy Bypass -File scripts\run_listings_pc.ps1 -DryRun -NoPush
+#>
+param(
+    [switch]$DryRun,
+    [switch]$NoPush,
+    [switch]$Headed,
+    [string]$Complex = ""
+)
+
+$ErrorActionPreference = "Stop"
+
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$LogDir = Join-Path $RepoRoot "logs"
+$LogFile = Join-Path $LogDir "listings_pc.log"
+New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+
+function Write-Log {
+    param([string]$Message)
+    $ts = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    $line = "[$ts] $Message"
+    Write-Output $line
+    Add-Content -Path $LogFile -Value $line -Encoding UTF8
+}
+
+Set-Location $RepoRoot
+Write-Log "=== SweetHome PC Playwright 호가 수집 시작 (DryRun=$DryRun, NoPush=$NoPush) ==="
+
+# 1. 작업 트리 오염 방지: 매물 스냅샷 3개 파일 외 수정 사항이 있으면 pull/push 충돌을 피하기 위해 중단
+$dirty = git status --porcelain | Where-Object {
+    $_ -notmatch 'frontend/public/data/(list_41463|listings_index|meta)\.json$'
+}
+if ($dirty -and -not $DryRun -and -not $NoPush) {
+    Write-Log "경고: 매물 스냅샷 외 미커밋 변경 사항이 있어 자동 git pull/push를 중단합니다."
+    Write-Log ($dirty -join "; ")
+    exit 0
+}
+
+# 2. 최신 main 동기화 (07:00 Actions 스냅샷 반영)
+if (-not $DryRun) {
+    Write-Log "git pull --rebase origin main 실행"
+    $pullOut = git pull --rebase origin main 2>&1
+    Write-Log ($pullOut -join " | ")
+    if ($LASTEXITCODE -ne 0) {
+        Write-Log "오류: git pull --rebase 실패(exit=$LASTEXITCODE)"
+        exit $LASTEXITCODE
+    }
+}
+
+# 3. Playwright(Chromium)로 기흥역세권 6단지 84㎡ 네이버 호가 수집
+$pyArgs = @(
+    "backend/scripts/collect_listings_playwright.py",
+    "--out", "frontend/public/data",
+    "--sync-meta"
+)
+if ($DryRun) { $pyArgs += "--dry-run" }
+if ($Headed) { $pyArgs += "--headed" }
+if ($Complex) { $pyArgs += @("--complex", $Complex) }
+
+Write-Log ("수집 실행: python " + ($pyArgs -join " "))
+$collectOut = & python @pyArgs 2>&1
+$collectExit = $LASTEXITCODE
+foreach ($l in $collectOut) {
+    Write-Log ([string]$l)
+}
+if ($collectExit -ne 0) {
+    Write-Log "오류: Playwright 수집 스크립트 실패(exit=$collectExit)"
+    exit $collectExit
+}
+
+if ($DryRun -or $NoPush) {
+    Write-Log "DryRun/NoPush 모드 — git commit/push 생략 후 종료"
+    exit 0
+}
+
+# 4. 매물 스냅샷 3개 파일만 선택 스테이징 (민감정보·로컬 파일 커밋 원천 차단)
+$targetFiles = @(
+    "frontend/public/data/list_41463.json",
+    "frontend/public/data/listings_index.json",
+    "frontend/public/data/meta.json"
+)
+git add -- @targetFiles
+git diff --cached --quiet
+if ($LASTEXITCODE -eq 0) {
+    Write-Log "변경된 호가 스냅샷 없음 — 커밋·푸시 생략"
+    exit 0
+}
+
+$nowKst = Get-Date -Format "yyyy-MM-dd HH:mm"
+$commitMsg = "chore(data): PC Playwright 네이버 호가 갱신 ($nowKst KST)"
+Write-Log "git commit: $commitMsg"
+$commitOut = git commit -m $commitMsg 2>&1
+Write-Log ($commitOut -join " | ")
+if ($LASTEXITCODE -ne 0) {
+    Write-Log "오류: git commit 실패(exit=$LASTEXITCODE)"
+    exit $LASTEXITCODE
+}
+
+# 푸시 직전 원격 변경 재확인 (Actions와 경합 시 충돌 방지)
+$pull2Out = git pull --rebase origin main 2>&1
+Write-Log ($pull2Out -join " | ")
+if ($LASTEXITCODE -ne 0) {
+    Write-Log "오류: 푸시 전 git pull --rebase 실패(exit=$LASTEXITCODE)"
+    exit $LASTEXITCODE
+}
+
+$pushOut = git push origin main 2>&1
+Write-Log ($pushOut -join " | ")
+if ($LASTEXITCODE -ne 0) {
+    Write-Log "오류: git push 실패(exit=$LASTEXITCODE)"
+    exit $LASTEXITCODE
+}
+
+Write-Log "=== 완료: origin/main 푸시 성공 ==="
+exit 0
