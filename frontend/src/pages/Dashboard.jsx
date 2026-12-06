@@ -667,20 +667,20 @@ export default function Dashboard() {
         </section>
 
         {/* 섹션 1.2: 기흥역세권 6단지 현재 호가(84㎡) 요약 — listings_index.json 단일 소스 */}
-        {listingsIndex?.available && Object.keys(listingsIndex.complexes || {}).length > 0 && (
+        {listingIndex?.available && Object.keys(listingIndex.complexes || {}).length > 0 && (
           <section>
             <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
               <div>
                 <h2 className="text-sm font-semibold text-gray-200">🏠 기흥역세권 6단지 현재 호가 (84㎡)</h2>
                 <p className="text-[11px] text-gray-500 mt-0.5">
-                  최저 호가 vs 실거래 3개월 중위가 · {LISTING_SOURCE_LABEL[listingsIndex.source] || '네이버 부동산 매물'}
-                  {listingsIndex.collected_at ? ` · 수집 ${listingsIndex.collected_at}` : ''}
+                  최저 호가 vs 실거래 3개월 중위가 · {LISTING_SOURCE_LABEL[listingIndex.source] || '네이버 부동산 매물'}
+                  {listingIndex.collected_at ? ` · 수집 ${listingIndex.collected_at}` : ''}
                 </p>
               </div>
               <span className="text-[11px] text-gray-500">카드 클릭 시 호가표·분석 의견 보기</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {Object.entries(listingsIndex.complexes)
+              {Object.entries(listingIndex.complexes)
                 .sort(([, a], [, b]) => (a.ask_gap_pct ?? 999) - (b.ask_gap_pct ?? 999))
                 .map(([cidStr, info]) => {
                   const gap = info.ask_gap_pct

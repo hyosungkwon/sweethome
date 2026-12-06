@@ -138,6 +138,10 @@ sweethome/
 
 ## 변경 이력
 
+- **v1.21.1** (버그 수정 — 대시보드 `listingsIndex is not defined` 로 화면 표시 불가):
+  - **대시보드 기흥 6단지 호가 보드 오류 (`frontend/src/pages/Dashboard.jsx`)**: v1.21.0에서 추가한 호가 보드가 상태 변수 `listingIndex`(`useState`)를 `listingsIndex`로 잘못 참조해, 대시보드 진입 즉시 `ReferenceError: listingsIndex is not defined`로 "화면을 표시할 수 없습니다" 오류 화면이 떴습니다. 참조 6곳을 실제 상태명 `listingIndex`로 정정(보드·기존 `ComplexDetailModal` `listing` prop 모두 동일 상태 사용)
+  - **점검**: 프론트 `src/` 전체를 ESLint `no-undef`(espree·JSX)로 검사해 **미정의 식별자 0건**, `npm run build` 통과 확인
+
 - **v1.21.0** (작업 6-3 텔레그램 실발송 완료 · 대시보드 기흥 6단지 호가 보드 · 단지 상세 동일 호실 묶기 & `stale` 경고):
   - **작업 6-3 실발송 1통 검증 완료 (2026-12-07 00:57 KST)**: 로컬 PC `backend/.env` 연동 후 `notify_alerts.py`로 `[웹·07:00]` 매물 급매 1통 실발송 성공(15건 기록 · 동일 호실 중복 묶기 후 고유 급매 4건 표시) 및 2회차 실행 중복 발송 0건(`state/alert_sent.json` 7일 보관) 확인
   - **대시보드 기흥역세권 6단지 현재 호가(84㎡) 보드 (`Dashboard.jsx`)**: 대시보드에서 추가 네트워크 요청 없이 `listings_index.json`만으로 6개 단지의 최저 호가·실거래 3개월 중위 대비 갭·급매 수·신규/인하 변동을 갭 오름차순으로 한눈에 비교하고 탭 즉시 상세 모달 열기
