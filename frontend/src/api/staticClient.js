@@ -617,12 +617,54 @@ export const staticApi = {
     return computeFloorStats(scoped)
   },
   async getRentMetrics(complexId, { unitTypeId, salePrice = null } = {}) {
-    const complexes = await fetchJson('complexes.json')
+    const [complexes, meta] = await Promise.all([
+      fetchJson('complexes.json'),
+      fetchJson('meta.json').catch(() => ({})),
+    ])
     const c = complexes.find(x => x.id === Number(complexId))
     if (!c) return computeRentMetrics(null, [])
     const lawd = (c.dong_code || '').slice(0, 5)
+    const rule = FRONT_REGION_RULES[lawd] || DEFAULT_REGION_RULE
+    const isRegulated = rule.type === '투기과열' || rule.type === '조정대상'
+    const ut = unitTypeId != null ? (c.unit_types || []).find(u => u.id === Number(unitTypeId)) : null
+    const area = ut?.exclusive_area || 84.9
+
+    // 매매 3개월 중위가 계산(작업 2: 갭 = 매매 중위(3개월) − 전세 중위(3개월))
+    let refDate = meta.data_latest_deal_date || null
+    let effectiveSalePrice = salePrice
+    let salePriceBasis = '매매 3개월 중위가'
+    if (effectiveSalePrice == null) {
+      const txs = await getTxForComplex(c.id).catch(() => [])
+      const validSales = filterTxs(txs, { unitTypeId, period: 'all', includeDirect: false, refDate })
+      if (validSales.length) {
+        refDate = refDate || validSales[0].deal_date
+        const cut3m = cutoffDateStr(refDate, 3)
+        const p3m = validSales
+          .filter(t => (t.deal_date || '') >= cut3m && t.price > 0)
+          .map(t => Number(t.price))
+          .sort((a, b) => a - b)
+        if (p3m.length) {
+          const mid = Math.floor(p3m.length / 2)
+          effectiveSalePrice = Math.round(p3m.length % 2 === 0 ? (p3m[mid - 1] + p3m[mid]) / 2 : p3m[mid])
+        } else {
+          effectiveSalePrice = validSales[0].price
+          salePriceBasis = '최근 매매 실거래가'
+        }
+      } else {
+        effectiveSalePrice = c.recent_price
+        salePriceBasis = '최근 매매 실거래가'
+      }
+    }
+
     try {
       const bucket = await fetchJson(`rent_${lawd}.json`)
+      // 구 단위 수집 월 수 계산(6개월 미만이면 전세가율 미표시 — 작업 2 원칙)
+      const districtMonths = new Set()
+      for (const rowsArr of Object.values(bucket || {})) {
+        for (const r of rowsArr || []) {
+          if (r?.[2] && String(r[2]).length >= 7) districtMonths.add(String(r[2]).slice(0, 7))
+        }
+      }
       const rows = (bucket[String(c.id)] || []).map(r => ({
         id: r[0],
         unit_type_id: r[1],
@@ -634,10 +676,23 @@ export const staticApi = {
         is_canceled: 0,
       }))
       const scoped = unitTypeId != null ? rows.filter(r => r.unit_type_id === Number(unitTypeId)) : rows
-      const price = salePrice ?? c.recent_price
-      return computeRentMetrics(price, scoped)
+      return computeRentMetrics(effectiveSalePrice, scoped, refDate, 90, {
+        minMonths: 6,
+        coverageMonths: districtMonths.size,
+        area,
+        isNoHome: true,
+        isRegulated,
+        salePriceBasis,
+      })
     } catch {
-      return computeRentMetrics(salePrice ?? c.recent_price, [])
+      return computeRentMetrics(effectiveSalePrice, [], refDate, 90, {
+        minMonths: 6,
+        coverageMonths: 0,
+        area,
+        isNoHome: true,
+        isRegulated,
+        salePriceBasis,
+      })
     }
   },
 

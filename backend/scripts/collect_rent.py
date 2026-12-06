@@ -77,6 +77,13 @@ async def collect_rent_months(
                 print(f"  [RENT] {name} {ym} ⚠️ {err_str[:120]}")
                 if any(tok in err_str for tok in ("403", "SERVICE_ACCESS_DENIED", "APPLICATION_ERROR", "30")):
                     print("[RENT] 공공데이터포털 '국토교통부_아파트 전월세 실거래가 자료' 활용신청이 필요합니다. 수집을 중단합니다.")
+                    summary_path = os.getenv("GITHUB_STEP_SUMMARY", "").strip()
+                    if summary_path:
+                        try:
+                            with open(summary_path, "a", encoding="utf-8") as fh:
+                                fh.write("- 전월세 실거래(A-5): **403 Forbidden (활용신청 필요)** — 전월세 수집만 중단, 매매 스냅샷·배포 정상 유지\n")
+                        except OSError:
+                            pass
                     return total_saved
             await asyncio.sleep(CALL_DELAY)
 

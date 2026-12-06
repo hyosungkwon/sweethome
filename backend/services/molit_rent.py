@@ -236,30 +236,29 @@ def save_rents(db: Session, dong_code: str, raw_items: list[dict]) -> int:
     return saved
 
 
-def estimate_acquisition_and_brokerage(sale_price_manwon: int) -> int:
-    """1주택(무주택 취득) 기준 취득세(지방교육세 포함) + 중개보수 추정 (만원)."""
+def estimate_acquisition_and_brokerage(
+    sale_price_manwon: int,
+    area: float = 84.9,
+    is_no_home: bool = True,
+    is_regulated: bool = False,
+) -> int:
+    """B-1 계산 정본(simulator.py) 기반 취득세 + 중개보수(VAT 포함) 합계 (만원).
+
+    중복 계산 금지(작업 2): /compare-cost 정본 함수 calc_acquisition_tax + calc_brokerage_fee를 직접 호출한다.
+    """
     if not sale_price_manwon or sale_price_manwon <= 0:
         return 0
-    if sale_price_manwon <= 60000:
-        tax_rate = 0.011
-    elif sale_price_manwon <= 90000:
-        # 6억~9억 구간 선형 구간 (1%~3%) + 지방교육세 10%
-        base_pct = (sale_price_manwon / 10000.0) * (2.0 / 3.0) - 3.0
-        tax_rate = (base_pct / 100.0) * 1.1
-    else:
-        tax_rate = 0.033
+    from services.simulator import calc_acquisition_tax, calc_brokerage_fee
 
-    # 중개보수 상한요율 근사 (9억 미만 0.4%, 9~12억 0.5%, 12~15억 0.6%, 15억+ 0.7%)
-    if sale_price_manwon < 90000:
-        broker_rate = 0.004
-    elif sale_price_manwon < 120000:
-        broker_rate = 0.005
-    elif sale_price_manwon < 150000:
-        broker_rate = 0.006
-    else:
-        broker_rate = 0.007
-
-    return int(round(sale_price_manwon * (tax_rate + broker_rate)))
+    acq = calc_acquisition_tax(
+        int(sale_price_manwon),
+        area=area,
+        is_no_home=is_no_home,
+        is_regulated=is_regulated,
+    )
+    brk = calc_brokerage_fee(int(sale_price_manwon), include_vat=True)
+    # JS Math.round()와 .5 반올림 1:1 패리티 유지
+    return int(acq["total_tax"] + brk["total_fee"] + 0.5)
 
 
 def compute_rent_metrics(
@@ -267,14 +266,26 @@ def compute_rent_metrics(
     rent_rows: Iterable[dict],
     *,
     ref_date: str | None = None,
-    window_days: int = 180,
+    window_days: int = 90,
+    min_months: int = 0,
+    coverage_months: int | None = None,
+    area: float = 84.9,
+    is_no_home: bool = True,
+    is_regulated: bool = False,
+    sale_price_basis: str = "매매 3개월 중위가",
 ) -> dict:
-    """최근 6개월 중위가 기반 전세가율·갭·갭매수 필요현금·월세 환산보증금·전세 추이 산출.
+    """최근 3개월(기본 90일) 중위가 기반 전세가율·갭·갭매수 필요현금·월세 환산보증금·전세 추이 산출.
 
-    전세 실거래가 없으면 추정하지 않고 None 반환.
+    원칙(작업 2):
+    - 갭 = 매매 중위(3개월) − 전세 중위(3개월)
+    - 매수 필요현금 부대비용은 B-1 정본(simulator.py) 재사용
+    - 전월세 데이터가 6개월 미만이면(min_months=6 지정 시) 전세가율·갭을 표시하지 않는다(추정 금지).
+    - 전세 실거래가 없으면 추정하지 않고 None 반환.
     """
+    source_label = "국토부 아파트 전월세 실거래가(RTMSDataSvcAptRent)"
     valid = [r for r in rent_rows if not r.get("is_canceled") and r.get("deal_date")]
     if not valid:
+        eff_months = coverage_months if coverage_months is not None else 0
         return {
             "jeonse_price": None,
             "jeonse_ratio": None,
@@ -284,11 +295,23 @@ def compute_rent_metrics(
             "monthly_convert": None,
             "jeonse_count": 0,
             "wolse_count": 0,
+            "rent_months": 0,
+            "coverage_months": eff_months,
+            "insufficient_months": bool(min_months > 0 and eff_months < min_months),
+            "window_days": window_days,
+            "as_of": ref_date,
+            "source": source_label,
+            "sale_price_used": sale_price,
+            "sale_price_basis": sale_price_basis,
             "jeonse_trend": [],
             "recent_rents": [],
         }
 
     latest_str = ref_date or max(r["deal_date"] for r in valid)
+    rent_months = len({r["deal_date"][:7] for r in valid if len(r.get("deal_date") or "") >= 7})
+    eff_months = coverage_months if coverage_months is not None else rent_months
+    insufficient_months = bool(min_months > 0 and eff_months < min_months)
+
     try:
         cut_str = (date.fromisoformat(latest_str[:10]) - timedelta(days=window_days)).isoformat()
     except ValueError:
@@ -309,10 +332,15 @@ def compute_rent_metrics(
     gap = None
     gap_cash = None
     closing_cost = None
-    if sale_price and sale_price > 0 and jeonse_price and jeonse_price > 0:
+    if not insufficient_months and sale_price and sale_price > 0 and jeonse_price and jeonse_price > 0:
         jeonse_ratio = round(jeonse_price / sale_price * 100, 1)
         gap = int(sale_price - jeonse_price)
-        closing_cost = estimate_acquisition_and_brokerage(sale_price)
+        closing_cost = estimate_acquisition_and_brokerage(
+            sale_price,
+            area=area,
+            is_no_home=is_no_home,
+            is_regulated=is_regulated,
+        )
         gap_cash = int(gap + closing_cost)
 
     # 월별 전세 중위가 추이
@@ -335,6 +363,14 @@ def compute_rent_metrics(
         "monthly_convert": monthly_convert,
         "jeonse_count": len(jeonse_deposits),
         "wolse_count": len(wolse_converts),
+        "rent_months": rent_months,
+        "coverage_months": eff_months,
+        "insufficient_months": insufficient_months,
+        "window_days": window_days,
+        "as_of": latest_str,
+        "source": source_label,
+        "sale_price_used": sale_price,
+        "sale_price_basis": sale_price_basis,
         "jeonse_trend": jeonse_trend,
         "recent_rents": recent_rents,
     }

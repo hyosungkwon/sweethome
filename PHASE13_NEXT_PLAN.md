@@ -30,7 +30,7 @@
 |---|---|
 | 라이브 | https://hyosungkwon.github.io/sweethome/ (GitHub Pages, `main` 푸시 자동 배포) |
 | 최신 릴리스 | `v1.13.0` (`bf68100`) — 경량 인덱스 `latest.json`·`search_index.json`, 라우트별 ErrorBoundary, CI 파이프라인(`ci.yml`) |
-| 자동 수집 | `.github/workflows/update-snapshot.yml` — 매일 07:00 KST cron + 수동(`backfill_months`, `recent_months`, `predict_top`, `rent_months`, `skip_*`) |
+| 자동 수집 | `.github/workflows/update-snapshot.yml` — 매일 07:00 KST cron + 수동(`backfill_months`, `recent_months`, `predict_top`, `rent_months`, `skip_*`). **스케줄 실행 확인(2026-12-06)**: `--event schedule` 4회 연속 성공(`47205376598` · `47320268837` · `47472501504` · `47600758799`, 커밋 `a8b9bdc` → Pages `deploy.yml` `47601295861` 연쇄 배포 확인) |
 | 페이지 | `/`, `/explorer`, `/complex/:id`, `/watchlist`, `/alerts`, `/simulator`, `/calculator`, `/hold-vs-buy`, `/deals`, `/side-compare`, `/compare`, `/analysis`, `/news`, `/manual` |
 | 백엔드 | FastAPI + SQLAlchemy(SQLite) · 로컬 전용(정적 배포는 `staticClient.js`가 동일 공식으로 대체 계산) |
 | 테스트 | `backend/tests/` 6종 + `.github/workflows/ci.yml`(`py_compile` → pytest → JS 패리티 → `npm run build`) |

@@ -139,9 +139,8 @@ python backend/scripts/update_snapshot.py --skip-listings   # 끄기
 - 상태 파일(`state/alert_sent.json`)이 사라져도 `alerts.json` 의 `sent_at` 이 24시간 이내이고
   30분 넘게 지난 항목은 발송 완료로 시드해 재발송하지 않는다(방금 만든 알림은 정상 발송).
 
-## 9. 남은 일
+## 9. 남은 일 및 실측 이력
 
-1. `naver_complex_no` 6개 큐레이션(위 2절 방법) → `--source naver --dry-run` 으로 단지명 일치 확인.
-2. 3일간 실제 수집 성공률을 보고 B단계(기흥구 84㎡ 거래량 상위 30단지) 확장 여부를 **사용자에게 묻는다**(임의 확장 금지).
-3. `.github/workflows/update-snapshot.yml` 에 `skip_listings` 입력·`continue-on-error` 스텝 추가는 **PC에서만** 푸시 가능
-   (Pickle 쪽 GitHub App에 `workflows` 권한 없음). 현재는 `update_snapshot.py` 안에서 폴백까지 처리하므로 워크플로 수정 없이도 동작한다.
+1. **2026-12-06 PC·Actions 실측**: GitHub Actions(`run 47600758799`, `TimeoutError`) 및 로컬 PC(`--source naver --complex 1040 --dry-run`, `HTTP 429`) 모두 네이버 비공식 API가 차단 응답을 반환함을 확인. 수집기는 `available:false`로 안전 폴백하며 빌드·배포는 정상 유지된다. 실데이터 공급이 필요하면 3순위(`listings_manual.json` + `import_listings.py`)를 사용한다.
+2. `.github/workflows/update-snapshot.yml`에 `skip_listings` 입력 및 실행 요약의 매물 상태·실패 사유 표기 추가 완료(`v1.19.0`).
+3. 3일간 실제 수집 성공률을 보고 B단계(기흥구 84㎡ 거래량 상위 30단지) 확장 여부를 **사용자에게 묻는다**(임의 확장 금지).

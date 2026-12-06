@@ -2,8 +2,8 @@
 
 > **읽는 사람**: PC에서 Antigravity(`agy`) / Gemini CLI로 이 저장소를 구현하는 작업자.
 > **먼저 읽을 것**: `AGENTS.md`(버전·검증·보안 규칙, 충돌 시 이 문서보다 우선) → `README.md` → `PHASE13_NEXT_PLAN.md`(Phase 13 실행 계획, **A-1~B-4 전부 완료**) → 이 문서.
-> **작성 기준**: 2026-12-04 04:00 KST · `main` = `v1.18.0`(`9db48ab` + 후속 데이터·문서 커밋) · 라이브 <https://hyosungkwon.github.io/sweethome/>
-> **갱신(2026-12-04 04:00)**: **작업 5(등록 매물·호가) A단계 코드 구현 완료** · **작업 4-1·4-2 완료** · 남은 것은 ⑴ 네이버 실제 수집 성공 확인, ⑵ 워크플로 파일 수정(PC 전용), ⑶ 사용자 결정 2건(1040 목표가, 전월세 활용신청)이다.
+> **작성 기준**: 2026-12-06 23:50 KST · `main` = `v1.19.0` · 라이브 <https://hyosungkwon.github.io/sweethome/>
+> **갱신(2026-12-06 23:50)**: **작업 1 · 작업 2(코드 정합성) · 작업 3(스케줄 확인) · 작업 4-3 · 작업 5(워크플로 스텝) 모두 완료 (`v1.19.0`)**. 남은 것은 사용자 선행/결정 사항 4건뿐이다: ⑴ `watch_targets.json` `1040` 목표가 최종 확정, ⑵ 공공데이터포털 전월세 API 활용신청 후 `rent_months` 12 전환, ⑶ NAS n8n에 `n8n/sweethome-alert-v2.json` 임포트 및 GitHub Secret(`TELEGRAM_*`) 등록, ⑷ 네이버 429 차단 대응(수동/NAS `listings_manual.json` 공급 여부).
 > **작업 순서**: **작업 5 A단계 ✅ 완료(실수집 확인만 남음) → 1 → 2 → 3 → 4-3**. 작업마다 `git pull --rebase` → `pytest` → `npm run build` → 커밋 → `git push origin main`.
 > **추가(2026-12-04)**: 사용자 요청으로 **작업 5(등록 매물·호가 분석)**를 신설했다. 번호는 마지막이지만 **다른 작업보다 먼저 착수한다**(5-8 구현 순서 참고).
 
@@ -19,8 +19,11 @@
 | **B-1** 총부대비용 비교 | `v1.15.0` · `473f881` | `/compare-cost` |
 | **B-2 / B-4** 임장 12항목·실거주 카드 | `v1.16.0` · `9959d8f` | `/deals`, `/complex/:id` |
 | **B-3** 07:00 스냅샷 → 텔레그램 | `v1.17.0` · `5fc58ae` | `backend/scripts/notify_alerts.py` + `update-snapshot.yml` 3스텝(cache 복원 → 발송 → cache 저장) |
-| **작업 5 (A단계)** 등록 매물·호가 수집·분석 | `v1.18.0` · `9db48ab` | `config/listing_sources.json`(6단지 매핑) · `backend/scripts/collect_listings.py` · `import_listings.py` · `backend/services/listing_analysis.py` · `listings_index.json`/`list_41463.json` · 단지 상세 매물 표·의견 박스 · 대시보드 `신규·인하` 배지 · `LISTING_BARGAIN`/`LISTING_PRICE_CUT` 알림 |
-| **작업 4-1·4-2** 버전 문구·알림 재발송 | `v1.18.0` | `/` 문구가 `app.version` 참조 · 상태 파일 소실 시 24시간 내 발송분 시드(30분 이내 신규 알림은 정상 발송) |
+| **작업 5 (A단계)** 등록 매물·호가 수집·분석 | `v1.18.0` · `9db48ab` + `v1.19.0` | `config/listing_sources.json`(6단지 매핑) · `collect_listings.py` · `import_listings.py` · `listing_analysis.py` · 웹 UI · 텔레그램 `LISTING_*` · `update-snapshot.yml` `skip_listings` 입력 및 실행 요약 추가 완료 (PC·Actions 모두 네이버 429/타임아웃으로 폴백 유지) |
+| **작업 4-1·4-2·4-3** 버전 문구·재발송·워크플로 요약 | `v1.18.0` + `v1.19.0` | `/` 문구 `app.version` 참조 · 상태 파일 소실 시 24시간 시드 · `TELEGRAM_BOT_TOKEN` 미설정 시 `$GITHUB_STEP_SUMMARY`에 발송 생략 사유 명시 |
+| **작업 1** 텔레그램 중복 정리 · n8n v2 | `v1.19.0` | `watch_targets.json` 5단지(`1040·17·7·96·36`) 단일 소스 통합(`1040` `TODO(owner)` 유지), `n8n/sweethome-alert-v2.json` + `n8n/README.md` 버전 관리, `[웹·07:00]`/`[NAS·07:15]` 출처 태그 적용 |
+| **작업 2 (코드 정합)** 전월세 B-1 정본 · 6개월 가드 | `v1.19.0` | `갭 = 매매 3개월 중위가 − 전세 3개월 중위가` 통일, B-1 정본(`calc_acquisition_tax`+`calc_brokerage_fee`, 9.7억 3,929만 Python/JS 패리티) 위임, 6개월 미만 미표시 가드, 403 안전 중단 테스트·요약 완료 (사용자 활용신청 후 `rent_months` 0→12 전환만 남음) |
+| **작업 3** 07:00 스케줄 실행 확인 | `v1.19.0` | `--event schedule` 4회 연속 성공 확인(`47205376598`, `47320268837`, `47472501504`, `47600758799` → `deploy.yml` `47601295861`), `README.md`·`PHASE13_NEXT_PLAN.md` 기록 완료 |
 
 **라이브 실측(2026-12-04 02:50, `data/meta.json`)**
 ```text
@@ -48,7 +51,7 @@ exported_at 2026-12-03 23:49
 | 5-4 웹 UI | ✅ | `frontend/src/pages/ComplexDetail.jsx`(`ListingBoard`), `Dashboard.jsx`(`WatchlistMiniCard` 배지), `frontend/src/api/listings.js` · 새 라우트 없음 |
 | 5-5 텔레그램 | ✅ | `notify_alerts.py`(`LISTING_BARGAIN`·`LISTING_PRICE_CUT`, `listing_id` 중복키, 5건 상한) · `export_static.py` 알림 생성 |
 | 5-6 수용 기준 | 대부분 ✅ | 실패 경로·표본부족·재발송 차단·5건 상한 모두 테스트로 고정(`backend/tests/test_listings.py` 27건). **남음: 실제 매물 데이터 1건 이상** |
-| 워크플로 스텝(`skip_listings` 입력·`continue-on-error` 명시) | ⏳ PC 전용 | `update_snapshot.py` 안에서 폴백·요약까지 처리하므로 **워크플로 수정 없이도 동작**한다. 입력·스텝 추가는 PC에서만 푸시 가능 |
+| 워크플로 스텝(`skip_listings` 입력·요약 명시) | ✅ (`v1.19.0`) | `.github/workflows/update-snapshot.yml`에 `skip_listings` 입력 및 실행 요약 매물 상태 행 추가 완료 |
 
 **왜** — 지금 SweetHome은 **국토부에 신고가 끝난 실거래만** 보여준다. 실거래 신고는 계약 후 30~60일 늦게 들어오므로 "지금 시장"이 아니다. 사용자는 매일 아침 브리핑에서 **현재 등록 매물의 호가·층수·급매 변동**을 실거래 중위가와 직접 비교해 판단해 왔고(예: 2026-11-30 `기흥역더퍼스트푸르지오 102동 803호 8층`, 7~9일 전 10억 2,000만 원 → 하루 만에 5,000만 원 인하한 **9억 7,000만 원 급매**, 실거래 3개월 중위 9억 3,000만 원 대비 +4.3%), 이 비교를 **사람이 매일 손으로** 하고 있다. 같은 판단을 웹과 텔레그램(`SweethomeK`)이 자동으로 해 주는 것이 이 작업의 목표다.
 
@@ -263,7 +266,7 @@ Actions에는 LLM 키가 없고, 같은 입력에 같은 문장이 나와야 신
 |---|---|---|---|
 | 1 ✅ | `backend/main.py` | `/` 안내 문구가 `"SweetHome API v1.13.1 가동 중"` **하드코딩** — 실제 앱 버전은 `1.17.0` | `app.version`을 참조해 문구 생성. 버전 올릴 때 같이 바뀌게 (**v1.18.0에서 완료**) |
 | 2 ✅ | `backend/scripts/notify_alerts.py` | `state/alert_sent.json`이 없으면(캐시 만료) `alerts.json` 전체를 신규로 보고 **옛 알림을 다시 발송** | `sent_at`이 24시간 이내인 항목은 발송 완료로 시드(작업 1-5와 동일 수정). **v1.18.0 완료** — 단, 30분 이내에 만들어진 알림은 시드하지 않아 그날 알림이 누락되지 않는다 |
-| 3 ⏳ | `.github/workflows/update-snapshot.yml` | `notify` 스텝이 `continue-on-error: true`라 **키 미설정도 조용히 통과** | 로그·실행 요약에 "TELEGRAM_BOT_TOKEN 미설정 — 발송 생략"을 남긴다. 스크립트 쪽 로그는 v1.18.0에서 보강됨, **워크플로 문구는 PC에서만** 수정 가능 |
+| 3 ✅ | `.github/workflows/update-snapshot.yml` | `notify` 스텝이 `continue-on-error: true`라 **키 미설정도 조용히 통과** | 로그·실행 요약(`$GITHUB_STEP_SUMMARY`)에 `"TELEGRAM_BOT_TOKEN 미설정 — 발송 생략"` 명시 (**v1.19.0 완료**) |
 
 **수용 기준**
 - [ ] `/health`·`/` 응답의 버전이 한 곳(`app.version`)에서 나온다

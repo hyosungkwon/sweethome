@@ -30,6 +30,10 @@ on:
         description: "RSS 뉴스 수집 건너뛰기 (true/false)"
         required: false
         default: "false"
+      skip_listings:
+        description: "등록 매물(호가) 수집 건너뛰기 (true/false)"
+        required: false
+        default: "false"
       send_test_alert:
         description: "텔레그램 연동 테스트 메시지 1회 발송 (true/false)"
         required: false
@@ -70,6 +74,7 @@ jobs:
           ARGS="$ARGS --rent-months ${{ inputs.rent_months || '0' }}"
           if [ "${{ inputs.skip_molit }}" = "true" ]; then ARGS="$ARGS --skip-molit"; fi
           if [ "${{ inputs.skip_news }}" = "true" ]; then ARGS="$ARGS --skip-news"; fi
+          if [ "${{ inputs.skip_listings }}" = "true" ]; then ARGS="$ARGS --skip-listings"; fi
           python backend/scripts/update_snapshot.py $ARGS
 
       - name: Commit & push updated snapshot if changed
@@ -100,6 +105,11 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "[Notify] TELEGRAM_BOT_TOKEN 또는 TELEGRAM_CHAT_ID 미설정 — 발송 생략(워크플로 성공 유지)"
+            echo "- 텔레그램 알림(B-3): **TELEGRAM_BOT_TOKEN 미설정 — 발송 생략**" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ "${{ inputs.send_test_alert }}" = "true" ]; then
             python backend/scripts/notify_alerts.py --test
           fi
@@ -122,12 +132,14 @@ jobs:
 
           meta_path = Path("frontend/public/data/meta.json")
           pred_path = Path("frontend/public/data/predictions.json")
+          listings_path = Path("frontend/public/data/listings_index.json")
           print("### SweetHome 스냅샷 파이프라인 실행 요약\n")
           if not meta_path.exists():
               print("> ⚠️ `meta.json` 파일을 찾을 수 없습니다.")
           else:
               m = json.loads(meta_path.read_text(encoding="utf-8"))
               preds = json.loads(pred_path.read_text(encoding="utf-8")) if pred_path.exists() else {}
+              li = json.loads(listings_path.read_text(encoding="utf-8")) if listings_path.exists() else {}
               print("| 항목 | 값 |")
               print("|---|---|")
               print(f"| 내보내기 시각 | `{m.get('exported_at')}` |")
@@ -137,6 +149,11 @@ jobs:
               print(f"| 총 단지 수 | {m.get('total_complexes', 0):,}개 |")
               print(f"| 유효 실거래 건수 | {m.get('total_transactions', 0):,}건 (고유 {m.get('total_transactions_unique', m.get('total_transactions', 0)):,} · 해제 {m.get('canceled_count', 0):,} · 직거래 {m.get('direct_deal_count', 0):,}) |")
               print(f"| 전월세 실거래 건수 | {m.get('total_rents', 0):,}건 (최신일 `{m.get('rent_latest_date')}`) |")
+              if m.get("listings_available"):
+                  print(f"| 등록 매물(호가) | 수집 완료 ({m.get('listings_complex_count', 0)}단지 · 급매 {m.get('listings_bargain_count', 0)}건 · 기준일 `{m.get('listings_as_of')}` · `{m.get('listings_source')}`) |")
+              else:
+                  reason = str(li.get("reason") or "미수집/차단")[:120]
+                  print(f"| 등록 매물(호가) | ⚠️ **매물 수집 실패 — 기존 데이터 유지** (`{reason}`) |")
               pc = m.get("prediction_coverage") or {}
               if pc:
                   print(f"| 예측 커버리지 | {pc.get('predicted', len(preds)):,}/{pc.get('eligible', 0):,}건 (**{pc.get('pct', 0)}%**) |")

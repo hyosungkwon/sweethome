@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.18.1)
+## 주요 기능 (v1.19.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -91,6 +91,7 @@ python scripts/backfill_collect.py --months 36
 
 ### GitHub Actions 자동 스냅샷 갱신 (서버리스 · 모바일 라이브)
 - **매일 07:00 KST (`.github/workflows/update-snapshot.yml`)**: 기존 JSON 스냅샷을 복원한 뒤 6개 구(용인 처인구 자동 백필 포함) 실거래 증분 수집 + RSS 뉴스 수집 → `frontend/public/data/*.json` 갱신 → GitHub Pages 자동 재배포
+- **스케줄 실행 확인(2026-12-06)**: `--event schedule` 연속 4회 성공(`47205376598` · `47320268837` · `47472501504` · 최근 `47600758799`, 스냅샷 커밋 `a8b9bdc` → Pages `deploy.yml` `47601295861` 연쇄 배포 확인)
 - 저장소 `Settings → Secrets and variables → Actions`에 `MOLIT_API_KEY` 시크릿을 등록하면 실거래가가 매일 자동 갱신됩니다. (미등록 시에도 RSS 뉴스는 자동 갱신)
 
 ### 로컬 백엔드 스케줄 (로컬 서버 가동 시)
@@ -136,6 +137,12 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.19.0** (작업 1~4 + 작업 5 워크플로 완료 — 텔레그램 중복 정리 · n8n v2 · 전월세 B-1 정본 통합 · 스케줄 검증 · 워크플로 관측성):
+  - **작업 1 — 텔레그램 알림 중복 정리 (`watch_targets.json`, `n8n/sweethome-alert-v2.json`, `n8n/README.md`, `notify_alerts.py`)**: NAS 기존 감시 단지(`7` 기흥역롯데캐슬스카이 · `96` 기흥역더샵)를 `watch_targets.json` 단일 소스로 통합(`1040` 목표가 9.5억은 소유자 확정 전 `TODO(owner)` 메모 유지), NAS n8n v2 워크플로(목표가 판정 제거 · 신규 실거래 신고만 `[NAS·07:15]` 태그로 발송 · `watch_targets.json` HTTP 동적 로드 · 환경변수 참조로 시크릿 미포함) 버전 관리, 웹 발송 메시지 `[웹·07:00]` 출처 태그 추가
+  - **작업 2 — 전월세·갭 계산 B-1 정본 통합 (`molit_rent.py`, `routers/prices.py`, `marketAnalytics.js`, `staticClient.js`, `ComplexDetail.jsx`, `collect_rent.py`)**: `갭 = 매매 3개월 중위가 − 전세 3개월 중위가`로 백엔드·프론트 통일, 중복 취득세/중개보수 공식을 제거하고 B-1 정본(`calc_acquisition_tax` + `calc_brokerage_fee`, 9.7억 기준 3,929만 원 Python/JS 1:1 패리티) 직접 위임, 전월세 수집 기간 6개월 미만 시 전세가율·갭 미표시(추정 금지) 가드 및 403 중단 `$GITHUB_STEP_SUMMARY` 기록 + 단위 테스트 추가
+  - **작업 3 — 07:00 스케줄 실행 확인**: `update-snapshot.yml` `--event schedule` 4회 연속 성공(`47205376598`, `47320268837`, `47472501504`, `47600758799` → `deploy.yml` `47601295861`) 확인 및 문서 기록
+  - **작업 4-3 · 작업 5(PC 전용 워크플로)**: `.github/workflows/update-snapshot.yml`에 `skip_listings` 입력 추가, `TELEGRAM_BOT_TOKEN` 미설정 시 `$GITHUB_STEP_SUMMARY`에 발송 생략 사유 명시(조용한 실패 제거), 실행 요약 표에 `등록 매물(호가)` 상태·실패 사유 행 추가
 
 - **v1.18.1** (버그 수정 — 단지 상세 모달 `periodMonths is not defined` · 구별 비교 `fmtPrice is not defined`):
   - **단지 상세 모달 오류 (`frontend/src/api/staticClient.js`)**: `getPriceSummary()`가 `periodMonths(period)`를 호출하는데 `utils/marketAnalytics.js`에서 **import하지 않아** 정적 배포 모드에서 단지를 열면 `ReferenceError: periodMonths is not defined`가 나고 화면이 빨간 오류 모달로 덮였습니다. import 목록에 `periodMonths`를 추가해 기간 필터(`3m/6m/1y/2y/3y`)가 백엔드·`filterTxs()`와 동일하게 동작하도록 고쳤습니다

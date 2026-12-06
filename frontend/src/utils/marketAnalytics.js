@@ -2,6 +2,7 @@
  * 급매 탐지(B-2) · 층수 구간별 시세 분리(B-3) 프론트엔드 유틸.
  * 백엔드 정본: backend/services/market_analytics.py 와 동일 공식 유지.
  */
+import { calcAcquisitionTax, calcBrokerageFee } from '../constants/regionRules.js'
 
 export const BARGAIN_MIN_SAMPLES = 3
 export const FLOOR_MIN_SAMPLES = 3
@@ -198,33 +199,41 @@ export function getSameFloorRecent(txs, targetFloor, tolerance = 0) {
 }
 
 /**
- * 1주택 취득세(지방교육세 포함) + 중개보수 추정 (만원).
- * 정본: backend/services/molit_rent.py::estimate_acquisition_and_brokerage
+ * B-1 계산 정본(regionRules.js) 기반 취득세 + 중개보수(VAT 포함) 합계 (만원).
+ * 정본: backend/services/molit_rent.py::estimate_acquisition_and_brokerage (simulator.py 위임)
  */
-export function estimateAcquisitionAndBrokerage(salePriceManwon) {
+export function estimateAcquisitionAndBrokerage(
+  salePriceManwon,
+  area = 84.9,
+  isNoHome = true,
+  isRegulated = false,
+) {
   if (!salePriceManwon || salePriceManwon <= 0) return 0
-  let taxRate = 0.033
-  if (salePriceManwon <= 60000) {
-    taxRate = 0.011
-  } else if (salePriceManwon <= 90000) {
-    const basePct = (salePriceManwon / 10000) * (2 / 3) - 3
-    taxRate = (basePct / 100) * 1.1
-  }
-  const brokerRate =
-    salePriceManwon < 90000 ? 0.004 :
-    salePriceManwon < 120000 ? 0.005 :
-    salePriceManwon < 150000 ? 0.006 : 0.007
-  return Math.round(salePriceManwon * (taxRate + brokerRate))
+  const acq = calcAcquisitionTax(salePriceManwon, area, isNoHome, isRegulated)
+  const brk = calcBrokerageFee(salePriceManwon, true)
+  return Math.round(acq.total_tax + brk.total_fee)
 }
 
 /**
- * 최근 6개월 중위가 기반 전세가율·갭·갭매수 필요현금·월세 환산보증금·전세 추이 산출.
+ * 최근 3개월(기본 90일) 중위가 기반 전세가율·갭·갭매수 필요현금·월세 환산보증금·전세 추이 산출.
  * 정본: backend/services/molit_rent.py::compute_rent_metrics
- * 전세 실거래가 없으면 추정하지 않고 null 반환.
+ * - 갭 = 매매 중위(3개월) − 전세 중위(3개월)
+ * - 매수 필요현금 부대비용은 B-1 정본(calcAcquisitionTax + calcBrokerageFee) 재사용
+ * - 전월세 데이터가 6개월 미만이면(minMonths=6 지정 시) 전세가율·갭을 표시하지 않는다(추정 금지).
  */
-export function computeRentMetrics(salePrice, rentRows, refDate = null, windowDays = 180) {
+export function computeRentMetrics(salePrice, rentRows, refDate = null, windowDays = 90, opts = {}) {
+  const {
+    minMonths = 0,
+    coverageMonths = null,
+    area = 84.9,
+    isNoHome = true,
+    isRegulated = false,
+    salePriceBasis = '매매 3개월 중위가',
+  } = opts || {}
+  const sourceLabel = '국토부 아파트 전월세 실거래가(RTMSDataSvcAptRent)'
   const valid = (rentRows || []).filter(r => !r.is_canceled && r.deal_date)
   if (!valid.length) {
+    const effMonths = coverageMonths != null ? coverageMonths : 0
     return {
       jeonse_price: null,
       jeonse_ratio: null,
@@ -234,11 +243,23 @@ export function computeRentMetrics(salePrice, rentRows, refDate = null, windowDa
       monthly_convert: null,
       jeonse_count: 0,
       wolse_count: 0,
+      rent_months: 0,
+      coverage_months: effMonths,
+      insufficient_months: Boolean(minMonths > 0 && effMonths < minMonths),
+      window_days: windowDays,
+      as_of: refDate || null,
+      source: sourceLabel,
+      sale_price_used: salePrice ?? null,
+      sale_price_basis: salePriceBasis,
       jeonse_trend: [],
       recent_rents: [],
     }
   }
   const latestStr = refDate || valid.reduce((m, r) => (r.deal_date > m ? r.deal_date : m), '')
+  const rentMonths = new Set(valid.filter(r => (r.deal_date || '').length >= 7).map(r => r.deal_date.slice(0, 7))).size
+  const effMonths = coverageMonths != null ? coverageMonths : rentMonths
+  const insufficient_months = Boolean(minMonths > 0 && effMonths < minMonths)
+
   const cutStr = shiftDaysStr(latestStr, windowDays)
   const scoped = valid.filter(r => (r.deal_date || '') >= cutStr)
 
@@ -256,10 +277,10 @@ export function computeRentMetrics(salePrice, rentRows, refDate = null, windowDa
   let gap = null
   let gap_cash = null
   let closing_cost = null
-  if (salePrice > 0 && jeonse_price > 0) {
+  if (!insufficient_months && salePrice > 0 && jeonse_price > 0) {
     jeonse_ratio = Number(((jeonse_price / salePrice) * 100).toFixed(1))
     gap = Math.round(salePrice - jeonse_price)
-    closing_cost = estimateAcquisitionAndBrokerage(salePrice)
+    closing_cost = estimateAcquisitionAndBrokerage(salePrice, area, isNoHome, isRegulated)
     gap_cash = gap + closing_cost
   }
 
@@ -289,6 +310,14 @@ export function computeRentMetrics(salePrice, rentRows, refDate = null, windowDa
     monthly_convert,
     jeonse_count: jeonseDeposits.length,
     wolse_count: wolseConverts.length,
+    rent_months: rentMonths,
+    coverage_months: effMonths,
+    insufficient_months,
+    window_days: windowDays,
+    as_of: latestStr || null,
+    source: sourceLabel,
+    sale_price_used: salePrice ?? null,
+    sale_price_basis: salePriceBasis,
     jeonse_trend,
     recent_rents,
   }

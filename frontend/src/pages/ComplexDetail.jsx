@@ -149,7 +149,7 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
         setPrices(p)
         setSummary(s)
         setFloorStats(fs || computeFloorStats(p))
-        api.getRentMetrics(complexId, { unitTypeId: selectedUnitTypeId, salePrice: s?.recent_price })
+        api.getRentMetrics(complexId, { unitTypeId: selectedUnitTypeId })
           .then(setRentMetrics)
           .catch(() => setRentMetrics(null))
       })
@@ -564,37 +564,51 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
       {/* 현재 등록 매물 · 호가 변동 (작업 5) — 실거래 요약 카드 바로 아래 */}
       <ListingBoard complex={complex} />
 
-      {/* 전세가율 · 갭(매매−전세) 3-스탯 카드 (B-1) */}
+      {/* 전세가율 · 갭(매매−전세) 3-스탯 카드 (B-1 / 작업 2) */}
       {rentMetrics && (
-        rentMetrics.jeonse_price != null ? (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div className="rounded-xl p-3.5 bg-emerald-950/20 border border-emerald-800/60">
-              <p className="text-xs text-gray-400">전세가율 (최근 6개월 중위)</p>
-              <p className="text-lg font-bold text-emerald-400 mt-0.5">
-                {rentMetrics.jeonse_ratio != null ? `${rentMetrics.jeonse_ratio}%` : '-'}
-              </p>
-              <p className="text-[11px] text-gray-500 mt-0.5">
-                전세 {formatPrice(rentMetrics.jeonse_price)} ({rentMetrics.jeonse_count}건)
-              </p>
+        rentMetrics.insufficient_months ? (
+          <div className="px-3.5 py-2.5 rounded-xl bg-gray-900/60 border border-gray-800/80 flex items-center justify-between gap-2 text-xs text-gray-500">
+            <span>
+              전월세 수집 기간 6개월 미만({rentMetrics.coverage_months ?? 0}개월) — 전세가율·갭 미표시 (추정 금지 · 출처: 국토부 전월세 실거래)
+            </span>
+          </div>
+        ) : rentMetrics.jeonse_price != null && rentMetrics.jeonse_ratio != null ? (
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="rounded-xl p-3.5 bg-emerald-950/20 border border-emerald-800/60">
+                <p className="text-xs text-gray-400">전세가율 (최근 3개월 중위)</p>
+                <p className="text-lg font-bold text-emerald-400 mt-0.5">
+                  {`${rentMetrics.jeonse_ratio}%`}
+                </p>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  전세 {formatPrice(rentMetrics.jeonse_price)} ({rentMetrics.jeonse_count}건)
+                </p>
+              </div>
+              <div className="rounded-xl p-3.5 bg-gray-900 border border-gray-800">
+                <p className="text-xs text-gray-400">갭 (매매 중위 − 전세 중위)</p>
+                <p className="text-lg font-bold text-gray-100 mt-0.5">
+                  {formatPrice(rentMetrics.gap)}
+                </p>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  {rentMetrics.monthly_convert
+                    ? `월세 환산보증금 ${formatPrice(rentMetrics.monthly_convert)}`
+                    : `${rentMetrics.sale_price_basis || '매매 3개월 중위가'} ${formatPrice(rentMetrics.sale_price_used)} 기준`}
+                </p>
+              </div>
+              <div className="rounded-xl p-3.5 bg-gray-900 border border-gray-800">
+                <p className="text-xs text-gray-400">갭 매수 필요현금</p>
+                <p className="text-lg font-bold text-orange-400 mt-0.5">
+                  {formatPrice(rentMetrics.gap_cash)}
+                </p>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  취득세·중개보수(VAT) {formatPrice(rentMetrics.closing_cost)} 포함 (B-1 정본)
+                </p>
+              </div>
             </div>
-            <div className="rounded-xl p-3.5 bg-gray-900 border border-gray-800">
-              <p className="text-xs text-gray-400">갭 (매매 − 전세)</p>
-              <p className="text-lg font-bold text-gray-100 mt-0.5">
-                {formatPrice(rentMetrics.gap)}
-              </p>
-              <p className="text-[11px] text-gray-500 mt-0.5">
-                {rentMetrics.monthly_convert ? `월세 환산보증금 ${formatPrice(rentMetrics.monthly_convert)}` : '실거래 매매·전세 차액'}
-              </p>
-            </div>
-            <div className="rounded-xl p-3.5 bg-gray-900 border border-gray-800">
-              <p className="text-xs text-gray-400">갭 매수 필요현금</p>
-              <p className="text-lg font-bold text-orange-400 mt-0.5">
-                {formatPrice(rentMetrics.gap_cash)}
-              </p>
-              <p className="text-[11px] text-gray-500 mt-0.5">
-                취득세·중개보수 약 {formatPrice(rentMetrics.closing_cost)} 포함
-              </p>
-            </div>
+            <p className="text-[11px] text-gray-500 px-1">
+              출처: {rentMetrics.source || '국토부 아파트 전월세 실거래가(RTMSDataSvcAptRent)'}
+              {rentMetrics.as_of ? ` · ${rentMetrics.as_of} 기준` : ''}
+            </p>
           </div>
         ) : (
           <div className="px-3.5 py-2.5 rounded-xl bg-gray-900/60 border border-gray-800/80 flex items-center justify-between gap-2 text-xs text-gray-500">

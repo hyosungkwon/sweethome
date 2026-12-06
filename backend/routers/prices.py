@@ -199,8 +199,12 @@ def get_rent_metrics(
     unit_type_id: Optional[int] = None,
     db: Session = Depends(get_db),
 ):
-    if not db.query(Complex).filter(Complex.id == complex_id).first():
+    c_obj = db.query(Complex).filter(Complex.id == complex_id).first()
+    if not c_obj:
         raise HTTPException(status_code=404, detail="단지를 찾을 수 없습니다.")
+
+    from statistics import median
+    from services.region_rules import REGION_RULES
 
     tx_q = db.query(Transaction).filter(
         Transaction.complex_id == complex_id,
@@ -209,8 +213,43 @@ def get_rent_metrics(
     )
     if unit_type_id is not None:
         tx_q = tx_q.filter(Transaction.unit_type_id == unit_type_id)
-    latest_tx = tx_q.order_by(Transaction.deal_date.desc(), Transaction.id.desc()).first()
-    sale_price = latest_tx.price if latest_tx else None
+    all_sales = tx_q.order_by(Transaction.deal_date.desc(), Transaction.id.desc()).all()
+
+    sale_price = None
+    sale_price_basis = "매매 3개월 중위가"
+    ref_date = None
+    if all_sales:
+        ref_date = all_sales[0].deal_date
+        try:
+            cut_3m = (date.fromisoformat(ref_date[:10]) - timedelta(days=90)).isoformat()
+        except ValueError:
+            cut_3m = ""
+        prices_3m = [t.price for t in all_sales if (t.deal_date or "") >= cut_3m and t.price]
+        if prices_3m:
+            sale_price = int(round(median(prices_3m)))
+        else:
+            sale_price = all_sales[0].price
+            sale_price_basis = "최근 매매 실거래가"
+
+    area = 84.9
+    if unit_type_id is not None:
+        ut_obj = db.query(UnitType).filter(UnitType.id == unit_type_id).first()
+        if ut_obj and ut_obj.exclusive_area:
+            area = float(ut_obj.exclusive_area)
+    lawd = (c_obj.dong_code or "")[:5]
+    rule = REGION_RULES.get(lawd, {})
+    is_regulated = rule.get("type") in ("투기과열", "조정대상")
+
+    # 구 단위 수집 월 수(6개월 미만이면 전세가율 미표시 — 작업 2 원칙)
+    district_rent_dates = (
+        db.query(Rent.deal_date)
+        .join(Complex, Rent.complex_id == Complex.id)
+        .filter(Complex.dong_code.like(f"{lawd}%"))
+        .all()
+        if lawd
+        else []
+    )
+    coverage_months = len({d[:7] for (d,) in district_rent_dates if d and len(d) >= 7})
 
     r_q = db.query(Rent).filter(Rent.complex_id == complex_id)
     if unit_type_id is not None:
@@ -229,7 +268,18 @@ def get_rent_metrics(
         }
         for r in r_q.all()
     ]
-    return compute_rent_metrics(sale_price, rent_rows)
+    return compute_rent_metrics(
+        sale_price,
+        rent_rows,
+        ref_date=ref_date,
+        window_days=90,
+        min_months=6,
+        coverage_months=coverage_months,
+        area=area,
+        is_no_home=True,
+        is_regulated=is_regulated,
+        sale_price_basis=sale_price_basis,
+    )
 
 
 @router.get("/market/bargains")

@@ -59,7 +59,9 @@ jobs:
             const hvb = calcHoldVsBuy({ property_price: 97000, cash: 45000, loan_rate: 5.1, deposit_rate: 3.5, monthly_rent: 170, rent_deposit: 10000, years: 2, acq_tax_rate: 3.8 });
             if (Math.abs(hvb.primary.breakeven_pretax_ex_acq - 100670) > 50) throw new Error('HoldVsBuy parity fail');
             const rent = computeRentMetrics(97000, [{ id: 1, deal_date: '2026-11-24', deposit: 68000, monthly_rent: 0, floor: 12, area: 84.95, is_canceled: 0 }], '2026-12-03');
-            if (rent.jeonse_ratio !== 70.1 || rent.gap !== 29000) throw new Error('Rent parity fail');
+            if (rent.jeonse_ratio !== 70.1 || rent.gap !== 29000 || rent.closing_cost !== 3929 || rent.gap_cash !== 32929) throw new Error('Rent/B-1 parity fail');
+            const rentBlocked = computeRentMetrics(97000, [{ id: 1, deal_date: '2026-11-24', deposit: 68000, monthly_rent: 0, floor: 12, area: 84.95, is_canceled: 0 }], '2026-12-03', 90, { minMonths: 6 });
+            if (!rentBlocked.insufficient_months || rentBlocked.jeonse_ratio !== null || rentBlocked.gap !== null) throw new Error('Rent 6-month guard fail');
             if (cutoffDateStr('2026-12-01', 3) !== '2026-09-01') throw new Error('cutoffDateStr UTC shift bug');
             if (cutoffDateStr('2026-03-31', 1) !== '2026-02-28') throw new Error('cutoffDateStr month-end clamp bug');
             const ftx = filterTxs([{ deal_date: '2026-11-20', deal_type: '직거래' }, { deal_date: '2026-11-19', deal_type: '중개거래' }]);

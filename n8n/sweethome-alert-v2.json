@@ -1,0 +1,218 @@
+{
+  "name": "SweetHome 신규 실거래 감지 알림 v2 (NAS·07:15)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "15 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-0715",
+      "name": "Schedule Trigger (07:15 KST)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://raw.githubusercontent.com/hyosungkwon/sweethome/main/watch_targets.json",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "node-fetch-targets",
+      "name": "Fetch watch_targets.json",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// watch_targets.json에서 감시 대상 구(lawd_cd) 목록과 당월/전월 YYYYMM을 생성한다.\n// 감시 단지 하드코딩 금지: 모든 단지 목록은 watch_targets.json 단일 소스에서만 읽는다.\nconst rawItems = $input.all().map(i => i.json);\nconst targets = Array.isArray(rawItems[0]) ? rawItems[0] : rawItems;\n\nconst lawdSet = new Set();\nfor (const t of targets) {\n  if (t && t.lawd_cd) lawdSet.add(String(t.lawd_cd).slice(0, 5));\n}\nif (lawdSet.size === 0) {\n  lawdSet.add('41463');\n}\n\nconst now = new Date();\nconst kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);\nconst ymNow = `${kst.getUTCFullYear()}${String(kst.getUTCMonth() + 1).padStart(2, '0')}`;\nconst prev = new Date(Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth() - 1, 1));\nconst ymPrev = `${prev.getUTCFullYear()}${String(prev.getUTCMonth() + 1).padStart(2, '0')}`;\n\nconst queries = [];\nfor (const lawd_cd of lawdSet) {\n  for (const deal_ymd of [ymNow, ymPrev]) {\n    queries.push({\n      json: {\n        lawd_cd,\n        deal_ymd,\n        targets,\n      },\n    });\n  }\n}\nreturn queries;\n"
+      },
+      "id": "node-build-queries",
+      "name": "Build MOLIT Queries",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "serviceKey",
+              "value": "={{ $env.MOLIT_API_KEY }}"
+            },
+            {
+              "name": "LAWD_CD",
+              "value": "={{ $json.lawd_cd }}"
+            },
+            {
+              "name": "DEAL_YMD",
+              "value": "={{ $json.deal_ymd }}"
+            },
+            {
+              "name": "numOfRows",
+              "value": "1000"
+            },
+            {
+              "name": "pageNo",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "id": "node-fetch-molit",
+      "name": "Fetch MOLIT Recent Deals",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// v2 역할 분리: 목표가·급매·52주 신저가 판정은 GitHub Actions([웹·07:00]) 전담.\n// NAS n8n([NAS·07:15])은 오직 '신규 계약 신고 감지'만 수행하고 1건 요약으로 묶는다.\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.seenDeals) staticData.seenDeals = {};\n\nconst queryItems = $('Build MOLIT Queries').all();\nconst targets = (queryItems[0]?.json?.targets || []).filter(t => t && t.complex_name);\n\nfunction normName(s) {\n  return String(s || '').replace(/\\s+/g, '').toLowerCase();\n}\n\nfunction extractTag(xml, tag) {\n  const m = xml.match(new RegExp(`<${tag}>([\\\\s\\\\S]*?)<\\\\/${tag}>`));\n  return m ? m[1].trim() : '';\n}\n\nfunction formatEok(manwon) {\n  if (manwon >= 10000) return `${(manwon / 10000).toFixed(2)}억`;\n  return `${manwon.toLocaleString()}만`;\n}\n\nconst targetMap = new Map();\nfor (const t of targets) {\n  const key = normName(t.complex_name);\n  if (!targetMap.has(key)) targetMap.set(key, []);\n  targetMap.get(key).push(t);\n}\n\nconst newDeals = [];\nconst responses = $input.all();\nfor (const resp of responses) {\n  const body = String(resp.json?.data || resp.json?.body || '');\n  const itemBlocks = body.match(/<item>[\\s\\S]*?<\\/item>/g) || [];\n  for (const block of itemBlocks) {\n    // 해제 신고 제외\n    const cdealType = extractTag(block, 'cdealType');\n    if (cdealType) continue;\n\n    const aptNm = extractTag(block, 'aptNm');\n    const matchedTargets = targetMap.get(normName(aptNm));\n    if (!matchedTargets) continue;\n\n    const area = parseFloat(extractTag(block, 'excluUseAr') || '0');\n    const matched = matchedTargets.find(t => {\n      const lbl = parseFloat(t.unit_type_label || '0');\n      return !lbl || Math.abs(area - lbl) <= 3.5;\n    });\n    if (!matched) continue;\n\n    const year = extractTag(block, 'dealYear');\n    const month = extractTag(block, 'dealMonth').padStart(2, '0');\n    const day = extractTag(block, 'dealDay').padStart(2, '0');\n    const dealDate = `${year}-${month}-${day}`;\n    const price = parseInt(extractTag(block, 'dealAmount').replace(/,/g, ''), 10);\n    const floor = extractTag(block, 'floor');\n    const dealingGbn = extractTag(block, 'dealingGbn');\n    if (!price || Number.isNaN(price)) continue;\n\n    // 중복 방지 키: 단지 + 계약일 + 가격 + 층 + 면적(소수2자리)\n    const dealKey = `${matched.complex_id}:${dealDate}:${price}:${floor}:${area.toFixed(2)}`;\n    if (staticData.seenDeals[dealKey]) continue;\n\n    staticData.seenDeals[dealKey] = new Date().toISOString();\n    newDeals.push({\n      complex_id: matched.complex_id,\n      complex_name: matched.complex_name,\n      unit_type_label: matched.unit_type_label || Math.round(area),\n      deal_date: dealDate,\n      price,\n      floor,\n      area,\n      dealing_gbn: dealingGbn,\n    });\n  }\n}\n\n// 30일 초과 seenDeals 자동 정리\nconst cutoffMs = Date.now() - 30 * 24 * 60 * 60 * 1000;\nfor (const [k, ts] of Object.entries(staticData.seenDeals)) {\n  if (Date.parse(ts) < cutoffMs) delete staticData.seenDeals[k];\n}\n\nif (newDeals.length === 0) {\n  return [{ json: { hasNew: false, count: 0, message: '' } }];\n}\n\nnewDeals.sort((a, b) => b.deal_date.localeCompare(a.deal_date));\nconst kstToday = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);\nconst lines = [\n  `🏠 <b>[NAS·07:15] SweetHome 신규 실거래 신고 (${kstToday})</b>`,\n  `신규 신고 <b>${newDeals.length}건</b> (목표가·급매 판정은 [웹·07:00] 알림 참고)`,\n  '',\n];\n\nfor (const d of newDeals.slice(0, 10)) {\n  const mmdd = d.deal_date.slice(5, 10);\n  const directTag = d.dealing_gbn === '직거래' ? ' · 직거래' : '';\n  const link = `https://hyosungkwon.github.io/sweethome/#/complex/${d.complex_id}`;\n  lines.push(\n    `• <b>${d.complex_name} ${d.unit_type_label}㎡ ${formatEok(d.price)}</b> (${mmdd}, ${d.floor}층${directTag}) · <a href=\"${link}\">상세 보기</a>`\n  );\n}\nif (newDeals.length > 10) {\n  lines.push(`· 외 ${newDeals.length - 10}건 — 라이브에서 확인`);\n}\n\nreturn [{\n  json: {\n    hasNew: true,\n    count: newDeals.length,\n    message: lines.join('\\n'),\n  },\n}];\n"
+      },
+      "id": "node-filter-new-deals",
+      "name": "Filter New Deals Only (No Target Judgment)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.hasNew }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "node-if-has-new",
+      "name": "IF Has New Deals",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1320, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $env.TELEGRAM_CHAT_ID, text: $json.message, parse_mode: 'HTML', disable_web_page_preview: true }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "node-send-telegram",
+      "name": "Send Telegram [NAS·07:15]",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1540, 240]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger (07:15 KST)": {
+      "main": [
+        [
+          {
+            "node": "Fetch watch_targets.json",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch watch_targets.json": {
+      "main": [
+        [
+          {
+            "node": "Build MOLIT Queries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build MOLIT Queries": {
+      "main": [
+        [
+          {
+            "node": "Fetch MOLIT Recent Deals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch MOLIT Recent Deals": {
+      "main": [
+        [
+          {
+            "node": "Filter New Deals Only (No Target Judgment)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter New Deals Only (No Target Judgment)": {
+      "main": [
+        [
+          {
+            "node": "IF Has New Deals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Has New Deals": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram [NAS·07:15]",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Seoul"
+  },
+  "versionId": "sweethome-alert-v2",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "notes": "SweetHome 작업 1(v1.19.0) — 목표가 판정 제거, 신규 계약 신고만 [NAS·07:15] 태그로 발송. 감시 목록은 watch_targets.json 단일 소스에서 동적 로드."
+  }
+}

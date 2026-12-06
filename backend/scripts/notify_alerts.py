@@ -321,7 +321,7 @@ def build_consolidated_message(
                 grouped[gkey]["discount_pct"] = it["discount_pct"]
 
     header_time = f" ({generated_at})" if generated_at else ""
-    lines = [f"🏠 <b>SweetHome 실거래 알림{html.escape(header_time)}</b>"]
+    lines = [f"🏠 <b>[웹·07:00] SweetHome 실거래 알림{html.escape(header_time)}</b>"]
     if tx_items:
         lines.append(f"신규 포착 <b>{len(grouped)}건</b> (조건 {len(tx_items)}개 충족)")
         lines.append("")
@@ -382,7 +382,7 @@ def build_consolidated_message(
         shown = ordered[:MAX_LISTING_ITEMS]
         day = (generated_at or "")[:10]
         lines.append("")
-        lines.append(f"🏠 <b>매물 신규·호가 변동{f' ({day})' if day else ''}</b>")
+        lines.append(f"🏠 <b>[웹·07:00] 매물 신규·호가 변동{f' ({day})' if day else ''}</b>")
         for g in shown:
             lines.append(format_listing_line(g, live_url=live_url))
         if len(ordered) > len(shown):
@@ -427,6 +427,18 @@ def send_telegram_sync(message: str, token: str, chat_id: str, timeout: float = 
     return False, last_err
 
 
+def _write_step_summary(line: str) -> None:
+    """GitHub Actions 실행 요약($GITHUB_STEP_SUMMARY)에 알림 발송/생략 사유를 기록한다(작업 4-3)."""
+    summary_path = os.getenv("GITHUB_STEP_SUMMARY", "").strip()
+    if not summary_path:
+        return
+    try:
+        with open(summary_path, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except OSError:
+        pass
+
+
 def run_notify(
     alerts_path: Path = DEFAULT_ALERTS_PATH,
     state_path: Path = DEFAULT_STATE_PATH,
@@ -443,7 +455,7 @@ def run_notify(
 
     if test_mode:
         msg = (
-            "🔔 <b>SweetHome 텔레그램 알림 연동 테스트</b>\n"
+            "🔔 <b>[웹·07:00] SweetHome 텔레그램 알림 연동 테스트</b>\n"
             f"시각: {ref_now.astimezone(timezone(timedelta(hours=9))).strftime('%Y-%m-%d %H:%M KST')}\n"
             "매일 07:00 KST 스냅샷 갱신 후 목표가 도달·급매·신저가 발생 시 이 채팅방으로 요약 알림이 발송됩니다.\n"
             f"🔗 <a href=\"{live_url.rstrip('/')}/#/alerts\">SweetHome 라이브 열기</a>"
@@ -452,17 +464,22 @@ def run_notify(
             print("[Notify][DRY-RUN][TEST]\n" + msg)
             return {"status": "dry_run", "sent": 0, "message": msg}
         if not token or not chat_id:
-            print("[Notify] TELEGRAM_BOT_TOKEN 또는 TELEGRAM_CHAT_ID 미설정 — 테스트 발송 건너뜀")
-            return {"status": "skipped_no_creds", "sent": 0}
+            reason = "TELEGRAM_BOT_TOKEN 또는 TELEGRAM_CHAT_ID 미설정 — 테스트 발송 생략"
+            print(f"[Notify] {reason}")
+            _write_step_summary(f"- 텔레그램 알림 테스트: **{reason}**")
+            return {"status": "skipped_no_creds", "sent": 0, "reason": reason}
         ok, err = sender(msg, token, chat_id)
         if ok:
             print("[Notify] 텔레그램 테스트 발송 성공")
+            _write_step_summary("- 텔레그램 알림 테스트: 발송 성공")
             return {"status": "test_sent", "sent": 1}
         print(f"[Notify] 텔레그램 테스트 발송 실패 (워크플로 유지): {err}")
+        _write_step_summary(f"- 텔레그램 알림 테스트: **발송 실패(워크플로 유지)** — `{err}`")
         return {"status": "error", "sent": 0, "error": err}
 
     if not alerts_path.exists():
         print(f"[Notify] alerts.json 없음({alerts_path}) — 건너뜀")
+        _write_step_summary("- 텔레그램 알림: `alerts.json` 없음 — 발송 생략")
         return {"status": "no_file", "sent": 0}
 
     data = json.loads(alerts_path.read_text(encoding="utf-8"))
@@ -481,10 +498,12 @@ def run_notify(
     unsent = filter_unsent_alerts(items, sent_map)
 
     if not unsent:
-        # 7일 초과 만료 항목만 정리해 저장 (시드가 생겼으면 상태 파일을 남긴다)
-        if state_path.exists() or sent_map:
+        # 7일 초과 만료 항목만 정리해 저장 (dry-run에서는 상태 파일을 건드리지 않는다)
+        if not dry_run and (state_path.exists() or sent_map):
             save_sent_state(state_path, sent_map, now=ref_now)
         print(f"[Notify] 신규 미발송 알림 0건 (전체 {len(items)}건 중 기존 발송 완료 또는 대상 외)")
+        if not dry_run:
+            _write_step_summary(f"- 텔레그램 알림: 신규 미발송 0건 (전체 {len(items)}건 중 기발송/시드 {seeded}건)")
         return {"status": "no_new_alerts", "sent": 0, "total": len(items), "seeded": seeded}
 
     msg = build_consolidated_message(unsent, generated_at=generated_at, live_url=live_url)
@@ -494,12 +513,15 @@ def run_notify(
         return {"status": "dry_run", "sent": len(unsent), "message": msg, "seeded": seeded}
 
     if not token or not chat_id:
-        print(f"[Notify] 신규 알림 {len(unsent)}건 있으나 TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID 미설정 — 발송 생략(워크플로 성공 유지)")
-        return {"status": "skipped_no_creds", "sent": 0, "pending": len(unsent), "reason": "TELEGRAM_BOT_TOKEN 미설정 — 발송 생략"}
+        reason = "TELEGRAM_BOT_TOKEN 미설정 — 발송 생략" if not token else "TELEGRAM_CHAT_ID 미설정 — 발송 생략"
+        print(f"[Notify] 신규 알림 {len(unsent)}건 있으나 {reason}(워크플로 성공 유지)")
+        _write_step_summary(f"- 텔레그램 알림: **{reason}** (대기 알림 {len(unsent)}건)")
+        return {"status": "skipped_no_creds", "sent": 0, "pending": len(unsent), "reason": reason}
 
     ok, err = sender(msg, token, chat_id)
     if not ok:
         print(f"[Notify] 텔레그램 발송 실패 (워크플로 성공 유지): {err}")
+        _write_step_summary(f"- 텔레그램 알림: **발송 실패(워크플로 유지)** — `{err}`")
         return {"status": "error", "sent": 0, "error": err}
 
     ts_iso = ref_now.isoformat()
@@ -507,6 +529,7 @@ def run_notify(
         sent_map[make_dedup_key(it)] = ts_iso
     save_sent_state(state_path, sent_map, now=ref_now)
     print(f"[Notify] 텔레그램 알림 1통 발송 완료 (신규 조건 {len(unsent)}건 기록)")
+    _write_step_summary(f"- 텔레그램 알림: `[웹·07:00]` 1통 발송 완료 (신규 {len(unsent)}건)")
     return {"status": "sent", "sent": len(unsent), "message": msg}
 
 

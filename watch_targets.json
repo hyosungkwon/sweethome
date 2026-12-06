@@ -1,18 +1,43 @@
 [
   {
     "complex_id": 1040,
+    "complex_name": "기흥역더퍼스트푸르지오",
+    "lawd_cd": "41463",
     "unit_type_label": "84",
     "target_price": 95000,
-    "alert": ["BELOW_TARGET", "NEW_LOW_52W", "DISCOUNT_5"]
+    "alert": ["BELOW_TARGET", "NEW_LOW_52W", "DISCOUNT_5"],
+    "note": "TODO(owner): 목표가 9.5억(웹 기존) vs 9.7억(검토가) vs 9.3억(NAS 기존) 최종 확인 전 임의 변경 금지"
   },
   {
     "complex_id": 17,
+    "complex_name": "기흥역센트럴푸르지오",
+    "lawd_cd": "41463",
     "unit_type_label": "84",
     "target_price": 105000,
     "alert": ["BELOW_TARGET", "DISCOUNT_5"]
   },
   {
+    "complex_id": 7,
+    "complex_name": "기흥역롯데캐슬스카이",
+    "lawd_cd": "41463",
+    "unit_type_label": "84",
+    "target_price": 95000,
+    "alert": ["BELOW_TARGET", "DISCOUNT_5"],
+    "note": "NAS SweethomeK 기존 감시 단지 통합(작업 1)"
+  },
+  {
+    "complex_id": 96,
+    "complex_name": "기흥역더샵",
+    "lawd_cd": "41463",
+    "unit_type_label": "84",
+    "target_price": 95000,
+    "alert": ["BELOW_TARGET", "DISCOUNT_5"],
+    "note": "NAS SweethomeK 기존 감시 단지 통합(작업 1)"
+  },
+  {
     "complex_id": 36,
+    "complex_name": "힐스테이트기흥",
+    "lawd_cd": "41463",
     "unit_type_label": "84",
     "target_price": 110000,
     "alert": ["BELOW_TARGET", "DISCOUNT_5"]

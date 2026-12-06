@@ -62,6 +62,7 @@ SAMPLE_ALERTS = {
 
 def test_message_formatting():
     msg = build_consolidated_message(SAMPLE_ALERTS["items"], generated_at="2026-12-04 07:05")
+    assert "[웹·07:00]" in msg
     assert "기흥역더퍼스트푸르지오 84㎡ 9.50억" in msg
     assert "(11-20, 23층)" in msg
     assert "목표 9.5억 도달" in msg
@@ -130,3 +131,57 @@ def test_failure_does_not_mark_sent_and_missing_creds_skips(tmp_path, monkeypatc
     )
     assert r_err["status"] == "error"
     assert not state_path.exists()
+
+
+def test_missing_creds_writes_step_summary_and_source_tag(tmp_path, monkeypatch):
+    """작업 1-4 / 4-3: 키 미설정 시 GITHUB_STEP_SUMMARY에 발송 생략 사유가 기록된다."""
+    alerts_path = tmp_path / "alerts.json"
+    state_path = tmp_path / "state" / "alert_sent.json"
+    summary_path = tmp_path / "step_summary.md"
+    alerts_path.write_text(json.dumps(SAMPLE_ALERTS, ensure_ascii=False), encoding="utf-8")
+
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary_path))
+
+    r_skip = run_notify(alerts_path=alerts_path, state_path=state_path)
+    assert r_skip["status"] == "skipped_no_creds"
+    assert "TELEGRAM_BOT_TOKEN 미설정" in r_skip["reason"]
+    summary_text = summary_path.read_text(encoding="utf-8")
+    assert "TELEGRAM_BOT_TOKEN 미설정 — 발송 생략" in summary_text
+
+    # 테스트 모드 dry-run에도 [웹·07:00] 출처 태그 포함
+    r_test = run_notify(test_mode=True, dry_run=True)
+    assert "[웹·07:00]" in r_test["message"]
+
+
+def test_watch_targets_and_n8n_v2_role_separation():
+    """작업 1: watch_targets.json 단일 소스 통합 & n8n v2 역할 분리(목표가 판정 없음 · 시크릿 미포함)."""
+    repo_root = Path(__file__).resolve().parents[2]
+    wt_path = repo_root / "watch_targets.json"
+    targets = json.loads(wt_path.read_text(encoding="utf-8"))
+    by_cid = {int(t["complex_id"]): t for t in targets}
+
+    # NAS 기존 감시 단지(7·96) + 웹 기존 단지(1040·17·36) 통합
+    assert {1040, 17, 7, 96, 36}.issubset(set(by_cid.keys()))
+    # 1040 목표가는 사용자 확정 전 임의 변경 금지 + TODO(owner) 표시
+    assert by_cid[1040]["target_price"] == 95000
+    assert "TODO(owner)" in (by_cid[1040].get("note") or "")
+    for cid in (1040, 17, 7, 96, 36):
+        assert by_cid[cid].get("complex_name"), f"{cid} missing complex_name"
+
+    n8n_path = repo_root / "n8n" / "sweethome-alert-v2.json"
+    assert n8n_path.exists()
+    raw = n8n_path.read_text(encoding="utf-8")
+    wf = json.loads(raw)
+    assert wf["nodes"], "n8n v2 must define workflow nodes"
+    # watch_targets.json HTTP 동적 로드, 출처 태그 [NAS·07:15], 목표가 판정 제거 확인
+    assert "watch_targets.json" in raw
+    assert "[NAS·07:15]" in raw
+    assert "BELOW_TARGET" not in raw
+    assert "DISCOUNT_5" not in raw
+    # 환경변수 참조만 사용(하드코딩 시크릿 금지)
+    assert "$env.MOLIT_API_KEY" in raw
+    assert "$env.TELEGRAM_BOT_TOKEN" in raw
+    assert "$env.TELEGRAM_CHAT_ID" in raw
+
