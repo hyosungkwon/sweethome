@@ -13,8 +13,12 @@ ROADMAP.md  → 구현 현황 · 다음 작업 (Phase 8~10)
 AGENTS.md   → 보안 · 버전 · 검증 · 커밋 규칙
 ```
 
-- **공유 아이디어·도구 문서**: 새 자동화·AI 도구·공통 규칙을 참고하거나 추가할 때는 비공개 저장소 `hyosungkwon/n8n-backup`의 `ideas/README.md`를 먼저 읽는다
-  (로컬 사본이 없으면 `git clone`, 있으면 `git pull`. 적용 결과와 새 아이디어는 그 문서 §3 규칙대로 반영).
+- **공유 아이디어·도구 문서**: 새 자동화·AI 도구·공통 규칙을 참고하거나 추가할 때는 비공개 저장소 `hyosungkwon/n8n-backup`의 `ideas/`를 읽는다
+  (로컬 사본이 없으면 `git clone https://github.com/hyosungkwon/n8n-backup`, 있으면 `git pull`).
+  - **`ideas/master-role-and-architecture.md`** — 피클(최소화) · PC Gemini/24시간 PC(최대화) · NAS n8n · 효성님 4주체 역할 구분표와 프로젝트별 적용 맵. **"이 일은 누가 하지?"가 헷갈리면 이 문서가 기준**이다.
+  - **`ideas/ai-tools-and-automation.md`** — AI 도구·자동화 아이디어 카탈로그와 적용 방안(피클 / PC Gemini / 24시간 PC / NAS n8n 중 어디에 올릴지).
+  - **`ideas/README.md`** — 위 둘의 색인·상태 표. 적용 결과와 새 아이디어는 그 문서 §3 규칙대로 반영한다.
+- **UI(`frontend/src/`)를 바꾸면 커밋 전에 `npx impeccable detect`를 돌린다** (`GEMINI_NEXT_TASKS.md` 작업 8 — 모바일 표·차트 가독성).
 
 ---
 
