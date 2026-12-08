@@ -55,7 +55,7 @@
 - [ ] `git log --oneline -- frontend/public/data/listings_index.json`에 **PC가 만든 당일 커밋** 1건 이상
 - [ ] 그 커밋의 `listings_index.json`이 6단지 `stale:false` · `as_of`=당일 · `prev_*` 숫자
 - [ ] `logs/listings_pc.log`에 `=== 완료: origin/main 푸시 성공 ===`
-- [ ] 실패 잔인 1줄(로그 인용)을 이 문서 §7-1에 적는다
+- [ ] 실패 원인 1줄(로그 인용)을 이 문서 §7-1에 적는다
 
 ### 7-2. [P1] 07:00 스케줄 지연을 화면·알림에 정직하게 표기
 
