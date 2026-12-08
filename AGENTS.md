@@ -12,6 +12,8 @@
 2. `ROADMAP.md` — 마스터 기획서 및 단계별 작업 우선순위
 3. `AGENTS.md` (이 문서) — 버전·검증·보안·커밋 규칙
 
+- **공유 아이디어·도구 문서**: 새 자동화·AI 도구·공통 규칙을 참고하거나 추가할 때는 비공개 저장소 `hyosungkwon/n8n-backup`의 `ideas/README.md`를 먼저 읽습니다
+  (로컬 사본이 없으면 `git clone`, 있으면 `git pull`. 적용 결과와 새 아이디어는 그 문서 §3 규칙대로 반영).
 - 다음 작업은 `ROADMAP.md` §3(Phase 8~10)에서 순차적으로 진행합니다.
 - 지역 규제/LTV 규칙 등 핵심 도메인 상수는 중복 정의하지 않고 단일 소스(`backend/services/region_rules.py` 등)에서 관리합니다.
 
