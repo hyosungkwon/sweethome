@@ -58,7 +58,7 @@
   - 정렬 세그(6개) + 필터 칩(5개) — 칩·버튼 최소 44px
   - **390px: 카드 리스트 2줄** — ① `기흥역더퍼스트푸르지오 ☆` ② `매매 11.0억 · 전세 6.7억 · 갭 4.3억 · 전세가율 60.9%` + 3번째 줄 `월세 25/120 · 수익률 1.3% · 급매 2` (없으면 그 항목 자체를 뺀다)
   - **640px 이상: 표** — 단지·매매·전세·갭·전세가율·월세·수익률·실거래 3개월·괴리·변동·기준일
-  - 누르면 `#/complex/<id>`로 이동 · 즐겨찾기 별은 `ProfileContext`의 기존 즐겨찾기 사용
+  - 누르면 `#/complex/<id>`로 이동 · **즐겨찾기 별은 정적 watchlist(`api.getWatchlist()` / localStorage `sweethome_static_watchlist_v1`)를 쓴다**(`ProfileContext`에는 즐겨찾기가 없다 — 프로필은 예산·소득만 담당). watchlist 호출이 실패하면 `listings_index.json`의 `watch: true`(관심 6단지)만 표시하고 별은 숨긴다(콘솔 에러 0).
   - `[CSV 내보내기]` (브라우저 생성 · 서버 없음 · localStorage 저장 없음)
   - 빈 상태: `이 지역 단지 데이터가 아직 없습니다 — 07:05 수집 후 채워집니다.`
 - `frontend/src/App.jsx`: `<Route path="/screener" element={<Screener />} />` 추가(**NAV_ITEMS에는 넣지 않는다**).
