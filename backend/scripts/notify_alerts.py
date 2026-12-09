@@ -87,6 +87,8 @@ def make_dedup_key(item: dict) -> str:
     if alert_type in LISTING_TYPES or item.get("listing_id"):
         listing_id = item.get("listing_id")
         if listing_id:
+            if alert_type == "LISTING_PRICE_CUT" and item.get("price") is not None:
+                return f"{alert_type}:listing:{listing_id}:{item['price']}"
             return f"{alert_type}:listing:{listing_id}"
         cid = item.get("complex_id") or 0
         dong = item.get("dong") or ""
@@ -240,12 +242,30 @@ def format_alert_line(item: dict, live_url: str = DEFAULT_LIVE_URL) -> str:
     )
 
 
+def format_listing_change_fragments(item: dict) -> list[str]:
+    """호가 인하·재등장·등록일 문구 조각 생성 — 값이 없는 조각은 생략한다('—' 금지)."""
+    parts: list[str] = []
+    ca = item.get("change_amount")
+    if isinstance(ca, (int, float)) and not isinstance(ca, bool) and ca < 0:
+        cut_str = f"▼{abs(int(round(ca))):,}만"
+        pct = item.get("change_pct")
+        if isinstance(pct, (int, float)) and not isinstance(pct, bool):
+            cut_str += f" ({pct:+.1f}%)"
+        parts.append(cut_str)
+    if item.get("relisting") is True:
+        parts.append("재등장")
+    dom = item.get("days_on_market")
+    if isinstance(dom, (int, float)) and not isinstance(dom, bool) and int(dom) > 0:
+        parts.append(f"등록 {int(dom)}일")
+    return parts
+
+
 def format_listing_line(item: dict, live_url: str = DEFAULT_LIVE_URL) -> str:
-    """매물(호가) 알림 1건 포맷팅 (작업 5).
+    """매물(호가) 알림 1건 포맷팅 (작업 5 · 작업 10-B).
 
     예:
-      • 🔥급매 🆕신규 기흥역더퍼스트푸르지오 84㎡ 102동 8층
-        9.70억 (전일 10.20억, -5,000만 · -4.9%)
+      • 🔥급매 하락 기흥역더퍼스트푸르지오 84㎡ 102동 8층
+        10.85억 (전일 11.00억) · ▼1,500만 (-1.4%) · 재등장 · 등록 12일
         실거래 3개월 중위 대비 +4.3% · <a>상세 보기</a>
     """
     name = html.escape(str(item.get("complex_name") or "단지"))
@@ -269,12 +289,31 @@ def format_listing_line(item: dict, live_url: str = DEFAULT_LIVE_URL) -> str:
         badges.append(str(item["status"]))
     badge_str = f"{' '.join(badges)} " if badges else ""
 
+    types_set = set(item.get("_types") or [])
+    if item.get("alert_type"):
+        types_set.add(item.get("alert_type"))
+    is_price_cut = "LISTING_PRICE_CUT" in types_set
+
     detail = ""
     prev = item.get("prev_price")
-    if prev:
-        pct = item.get("change_pct")
-        pct_str = f" · {pct:+.1f}%" if isinstance(pct, (int, float)) else ""
-        detail = f" (전일 {format_eok(prev)}, {format_signed_manwon(item.get('change_amount'))}{pct_str})"
+    if is_price_cut:
+        fragments = format_listing_change_fragments(item)
+        prev_tag = f" (전일 {format_eok(prev)})" if prev else ""
+        frag_tag = f" · {' · '.join(fragments)}" if fragments else ""
+        detail = f"{prev_tag}{frag_tag}"
+    else:
+        if prev:
+            pct = item.get("change_pct")
+            pct_str = f" · {pct:+.1f}%" if isinstance(pct, (int, float)) else ""
+            detail = f" (전일 {format_eok(prev)}, {format_signed_manwon(item.get('change_amount'))}{pct_str})"
+        extra_bits: list[str] = []
+        if item.get("relisting") is True:
+            extra_bits.append("재등장")
+        dom = item.get("days_on_market")
+        if isinstance(dom, (int, float)) and not isinstance(dom, bool) and int(dom) > 0:
+            extra_bits.append(f"등록 {int(dom)}일")
+        if extra_bits:
+            detail += f" · {' · '.join(extra_bits)}"
 
     reasons = []
     opinion = item.get("opinion")
@@ -315,16 +354,63 @@ def _split_generated_at(generated_at: str | None) -> tuple[str, str]:
     return (date_m.group(1) if date_m else ""), (time_m.group(1) if time_m else "")
 
 
+def _compute_ratio_prev_delta(
+    listings_history: dict | None,
+    cid: str,
+    current_ratio: float | None,
+    current_as_of: str | None = None,
+) -> tuple[float | None, float | None]:
+    """listings_history.json에서 해당 단지의 직전(가능하면 7일 전 전주) 전세가율과 변화량(%p) 계산."""
+    if current_ratio is None or isinstance(current_ratio, bool) or not isinstance(listings_history, dict):
+        return None, None
+    days = listings_history.get("days") or []
+    cur_ymd = str(current_as_of)[:10] if current_as_of else None
+    cur_val = round(float(current_ratio), 1)
+
+    earlier: list[tuple[str, float]] = []
+    for d in sorted(days, key=lambda x: str((x or {}).get("as_of") or ""), reverse=True):
+        if not isinstance(d, dict) or not d.get("as_of"):
+            continue
+        d_ymd = str(d["as_of"])[:10]
+        if cur_ymd and d_ymd >= cur_ymd:
+            continue
+        c_entry = (d.get("complexes") or {}).get(str(cid))
+        if not isinstance(c_entry, dict):
+            continue
+        r = c_entry.get("jeonse_ratio_asking_pct")
+        if isinstance(r, (int, float)) and not isinstance(r, bool):
+            earlier.append((d_ymd, round(float(r), 1)))
+
+    if not earlier:
+        return None, None
+
+    prev_val = earlier[0][1]
+    if cur_ymd:
+        try:
+            cur_d = datetime.strptime(cur_ymd, "%Y-%m-%d").date()
+            for d_ymd, r_val in earlier:
+                d_d = datetime.strptime(d_ymd, "%Y-%m-%d").date()
+                if (cur_d - d_d).days >= 7:
+                    prev_val = r_val
+                    break
+        except ValueError:
+            pass
+    return prev_val, round(cur_val - prev_val, 1)
+
+
 def format_jeonse_summary_lines(
     complex_ids: list[int | str],
     listings_index: dict | None,
     meta: dict | None = None,
     max_complexes: int = MAX_JEONSE_SUMMARY_COMPLEXES,
+    listings_history: dict | None = None,
+    ratio_changes_by_cid: dict[str, dict] | None = None,
 ) -> list[str]:
-    """매물 알림 첫 줄 아래에 붙이는 단지별 전세 호가 요약(작업 9-3).
+    """매물 알림 첫 줄 아래에 붙이는 단지별 전세 호가 요약(작업 9-3 · 10-B).
 
     - 최대 3단지, 나머지는 '· 외 N단지'.
     - 전세 표본 3건 미만이면 '전세 호가 표본 부족(N건)'으로만 쓰고 0%·0원으로 채우지 않는다.
+    - 직전 이력 점이 있으면 '(전주 58.2%, +2.7%p)'를 붙이고, 직전 점이 없으면 괄호를 생략한다.
     - 실거래 전세(meta.total_rents)가 0인 동안 '(호가 기준)' 표기를 유지한다.
     """
     if not isinstance(listings_index, dict) or not listings_index.get("available"):
@@ -358,8 +444,25 @@ def format_jeonse_summary_lines(
         ratio = idx.get("jeonse_ratio_asking_pct")
         gap = idx.get("gap_asking_manwon")
         if ratio is not None and gap is not None:
+            ratio_f = float(ratio)
+            prev_ratio = None
+            delta_ratio = None
+            item_rc = (ratio_changes_by_cid or {}).get(cid)
+            if isinstance(item_rc, dict) and item_rc.get("jeonse_ratio_prev_pct") is not None and item_rc.get("jeonse_ratio_delta_pct") is not None:
+                prev_ratio = float(item_rc["jeonse_ratio_prev_pct"])
+                delta_ratio = float(item_rc["jeonse_ratio_delta_pct"])
+            elif listings_history:
+                prev_ratio, delta_ratio = _compute_ratio_prev_delta(
+                    listings_history, cid, ratio_f, current_as_of=idx.get("as_of")
+                )
+
+            if prev_ratio is not None and delta_ratio is not None:
+                ratio_part = f"전세가율(호가) {ratio_f:.1f}% (전주 {prev_ratio:.1f}%, {delta_ratio:+.1f}%p)"
+            else:
+                r_str = f"{round(ratio_f)}%" if abs(ratio_f - round(ratio_f)) < 1e-6 else f"{ratio_f:.1f}%"
+                ratio_part = f"전세가율(호가) {r_str}"
             entries.append(
-                f"· {cname} 전세 {format_target_eok(dep)} · 전세가율(호가) {round(float(ratio))}% · "
+                f"· {cname} 전세 {format_target_eok(dep)} · {ratio_part} · "
                 f"갭(호가) {format_target_eok(gap)}{basis_tag}"
             )
         else:
@@ -379,6 +482,7 @@ def build_consolidated_message(
     live_url: str = DEFAULT_LIVE_URL,
     listings_index: dict | None = None,
     meta: dict | None = None,
+    listings_history: dict | None = None,
 ) -> str:
     """신규 알림 항목을 1통의 텔레그램 HTML 요약 메시지로 통합한다.
 
@@ -464,6 +568,11 @@ def build_consolidated_message(
                 cur["_dup_count"] = cur.get("_dup_count", 1) + 1
                 if it.get("change_amount") is not None and cur.get("change_amount") is None:
                     cur["change_amount"] = it["change_amount"]
+                if it.get("change_pct") is not None and cur.get("change_pct") is None:
+                    cur["change_pct"] = it["change_pct"]
+                if it.get("days_on_market") is not None and cur.get("days_on_market") is None:
+                    cur["days_on_market"] = it["days_on_market"]
+                cur["relisting"] = bool(cur.get("relisting") or it.get("relisting"))
                 cur["is_bargain"] = bool(cur.get("is_bargain") or it.get("is_bargain"))
         ordered = sorted(
             by_listing.values(),
@@ -474,7 +583,22 @@ def build_consolidated_message(
         lines.append("")
         lines.append(f"🏠 <b>[웹·07:00] 매물 신규·호가 변동{f' ({day})' if day else ''}</b>")
         ordered_cids = [g.get("complex_id") for g in ordered if g.get("complex_id") is not None]
-        jeonse_lines = format_jeonse_summary_lines(ordered_cids, listings_index, meta=meta)
+        ratio_changes_by_cid: dict[str, dict] = {}
+        for g in ordered:
+            cid_k = str(g.get("complex_id")) if g.get("complex_id") is not None else ""
+            if cid_k and cid_k not in ratio_changes_by_cid and g.get("jeonse_ratio_prev_pct") is not None:
+                ratio_changes_by_cid[cid_k] = {
+                    "jeonse_ratio_pct": g.get("jeonse_ratio_pct"),
+                    "jeonse_ratio_prev_pct": g.get("jeonse_ratio_prev_pct"),
+                    "jeonse_ratio_delta_pct": g.get("jeonse_ratio_delta_pct"),
+                }
+        jeonse_lines = format_jeonse_summary_lines(
+            ordered_cids,
+            listings_index,
+            meta=meta,
+            listings_history=listings_history,
+            ratio_changes_by_cid=ratio_changes_by_cid,
+        )
         if jeonse_lines:
             lines.extend(jeonse_lines)
         for g in shown:
@@ -602,6 +726,7 @@ def run_notify(
 
     data_dir = alerts_path.parent
     listings_index = None
+    listings_history = None
     meta_data = None
     try:
         li_path = data_dir / "listings_index.json"
@@ -609,6 +734,12 @@ def run_notify(
             listings_index = json.loads(li_path.read_text(encoding="utf-8"))
     except Exception:
         listings_index = None
+    try:
+        lh_path = data_dir / "listings_history.json"
+        if lh_path.exists():
+            listings_history = json.loads(lh_path.read_text(encoding="utf-8"))
+    except Exception:
+        listings_history = None
     try:
         meta_path = data_dir / "meta.json"
         if meta_path.exists():
@@ -622,6 +753,7 @@ def run_notify(
         live_url=live_url,
         listings_index=listings_index,
         meta=meta_data,
+        listings_history=listings_history,
     )
 
     if dry_run:
