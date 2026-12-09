@@ -2,15 +2,15 @@
 
 > **읽는 사람**: PC에서 Antigravity(`agy`) / Gemini CLI로 이 저장소를 구현하는 작업자.
 > **먼저 읽을 것**: `AGENTS.md`(버전·검증·보안 규칙, 충돌 시 이 문서보다 우선) → `README.md` → `PHASE13_NEXT_PLAN.md`(Phase 13 실행 계획, **A-1~B-4 전부 완료**) → 이 문서.
-> **작성 기준**: 2026-12-10 05:10 KST · `v1.23.0` · 라이브 <https://hyosungkwon.github.io/sweethome/>
-> **갱신(2026-12-10)**: 작업 9 전반부(**9-1~9-4**: 기존 6단지 네이버 전세·월세 호가 동시 수집 · `list_<lawd>_rent.json`/`list_<lawd>_b.json` 계약 · 텔레그램 전세 요약 1줄 · `RentBoard` & `#district-jeonse-board` UI)를 **`v1.23.0`**으로 완료했다. 다음 작업은 **작업 9 후반부(9-5 기흥구 15~20단지 확장 + 9-6 스케줄러 PT20M 재등록)** 이다.
+> **작성 기준**: 2026-12-10 05:30 KST · `v1.23.0` · 라이브 <https://hyosungkwon.github.io/sweethome/>
+> **갱신(2026-12-10)**: 작업 9 전체(**9-1~9-7**: 6단지+기흥구 확장 18단지 총 24단지 네이버 매매·전세·월세 호가 동시 수집 · `select_expansion_complexes.py` · `list_<lawd>_rent.json`/`list_<lawd>_b.json` 분할 · 텔레그램 전세 요약 1줄 · `RentBoard` & `#district-jeonse-board` · PC 러너 `PT20M` 재등록 · 실수집 24/24 성공)를 **`v1.23.0`**으로 완료했다. (후보 20건 중 네이버 검색 미확인 2건 `79` 금화마을4단지주공그린빌 · `45` 휴먼시아물푸레마을3단지는 자동 매칭 금지 원칙에 따라 `enabled:false` 보류)
 > **작업 순서**: **작업 9-1 → 9-2 → 9-3(계산) → 9-4(웹) → 9-5(확장) → 9-6(PC 러너) → 9-7(검증·버전)**. 작업 1~8은 완료됐다(다시 만들지 않는다). 작업마다 `git pull --rebase` → `pytest` → `npm run build` → 커밋 → `git push origin main`.
 > **PC에서 붙여넣을 한 줄**: `D:\Hyosung\sweethome 폴더에서 git pull 후 GEMINI_NEXT_TASKS.md 작업 9(9-1~9-5)를 순서대로 구현하고, pytest·npm run build·impeccable 0건·390px 넘침 0을 통과해 v1.23.0으로 push해줘`
 > **주의**: `.github/workflows/*.yml` 은 **PC에서만** 푸시할 수 있다(Pickle 403). 작업 9는 **워크플로를 고치지 않는다**(PC 러너와 config·코드만).
 
 ---
 
-## 🏠 작업 9. 전월세 호가 동시 수집 — 호가 기준 전세가율·갭 + 기흥구 15~20단지 확장 (2026-12-09 신설 · **P0 · 지금 할 작업**)
+## 🏠 작업 9. 전월세 호가 동시 수집 — 호가 기준 전세가율·갭 + 기흥구 15~20단지 확장 (2026-12-09 신설 · **✅ 완료 `v1.23.0`**)
 
 > **왜 필요한가**: 사용자는 매수 판단에서 “매매 호가와 전세 호가의 갭(=매수 후 전세로 돌릴 때 부담)”을 매일 손으로 비교한다. 지금 앱은 **매매 호가만** 모으고, 전세가율은 **국토부 전세 실거래**가 있어야 계산되는데 그 API가 `403`(활용신청 대기)이라 `total_rents 0`이다. 그래서 **네이버 전세·월세 호가를 같은 실행에서 같이 모아** `전세가율(호가)`·`갭(호가)`를 자동 계산한다. 단, **호가와 실거래를 절대 한 숫자로 섞지 않는다**(표기·필드·화면 모두 분리).
 
@@ -191,11 +191,11 @@ npx impeccable detect --viewport 390x844 "http://localhost:5173/"
 - [x] 6단지 전세·월세 호가가 `list_41463_rent.json`에 들어오고, `listings_index.json`에 `rent.jeonse`·`rent.monthly`·`jeonse_ratio_asking_pct`·`gap_asking_manwon`이 있다 (`v1.23.0`, 6/6 성공)
 - [x] 1040 상세에서 전세/월세 토글·4스탯·카드형 목록이 뜨고 **호가 기준** 각주가 보인다 (`v1.23.0`)
 - [x] 표본 3건 미만 단지는 전세가율·갭이 `null` + `표본 부족`(0%·보합으로 채우지 않음) (`v1.23.0`, 33·37·36 실측 확인)
-- [ ] 확장 **12~20단지**(목표 15)가 `enabled:true`로 매핑되고, 첫 실수집에서 `available:true`·`stale:false` 단지 ≥ 10 *(다음 작업 9-5로 분리)*
-- [x] `pytest` 전건 · `npm run build` 성공 · `npx impeccable detect` 5대상 exit 0 · 390px 넘침 0 · 콘솔 0 (`v1.23.0`)
+- [x] 확장 **12~20단지**(목표 15)가 `enabled:true`로 매핑되고, 첫 실수집에서 `available:true`·`stale:false` 단지 ≥ 10 (`v1.23.0`, 확장 **18단지** `enabled:true` 검증 매핑 · 첫 실수집 **18/18**(전체 24/24) 성공·`stale:false`·112요청·`partial=false` · 미확인 2건 `79`·`45` `enabled:false` 보류 · `list_41463_b.json` 170.9KB / `list_41463_rent.json` 44.2KB / `listings_index.json` 27.6KB)
+- [x] `pytest` 전건(84건) · `npm run build` 성공 · `npx impeccable detect` 5대상(정적 + 390×844 `/`·`/#/complex/1040`·`/#/complex/84` + 1280×800 `/`) exit 0 · 390px 넘침 0 · 콘솔 0 (`v1.23.0`)
 - [x] 기존 매매 `list_41463.json`·`index.ask_gap_pct`·`jeonse_ratio`(실거래) 스키마 불변(전월세 호가는 **추가만**) (`v1.23.0`)
-- [x] `v1.23.0` (`backend/main.py` version · `frontend/src/constants/appVersion.js`) + README 변경 이력
-- [ ] 커밋 분할: ①`feat(v1.23.0): 전월세 호가 수집·정규화` ②`feat: 호가 기준 전세가율·갭 + 단지 상세 전월세 섹션` ③`feat: 기흥구 15~20단지 확장·대시보드 보드` ④`chore: PC 러너·문서`
+- [x] `v1.23.0` (`backend/main.py` version · `frontend/src/constants/appVersion.js`) + README 변경 이력 + PC 스케줄러 `PT20M` 재등록
+- [x] 커밋 분할 반영(전반부 9-1~9-4 `315bcc9` + 후반부 9-5~9-7 기흥구 18단지 확장·PC 러너·테스트·문서)
 
 ### 9-8. 하지 말 것(작업 9 특유)
 - **호가와 실거래를 같은 필드에 담지 않는다**. `jeonse_ratio`(실거래)와 `jeonse_ratio_asking_pct`(호가)를 섞지 않는다.

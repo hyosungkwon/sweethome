@@ -40,7 +40,7 @@ $settings = New-ScheduledTaskSettingsSet `
     -RestartCount 1 `
     -RestartInterval (New-TimeSpan -Minutes 15) `
     -MultipleInstances IgnoreNew `
-    -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
+    -ExecutionTimeLimit (New-TimeSpan -Minutes 20)
 
 $principal = New-ScheduledTaskPrincipal `
     -UserId ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name) `
@@ -53,7 +53,7 @@ Register-ScheduledTask `
     -Trigger $trigger `
     -Settings $settings `
     -Principal $principal `
-    -Description "SweetHome: 매일 07:05 Playwright(Chromium)로 기흥역세권 6단지 84㎡ 네이버 호가를 수집해 list_41463.json 갱신 후 git push" `
+    -Description "SweetHome: 매일 07:05 Playwright(Chromium)로 기흥역세권 6단지 + 기흥구 확장 단지 84㎡ 네이버 매매·전세·월세 호가를 수집해 list_41463(_b/_rent).json·listings_index.json 갱신 후 git push" `
     -Force | Out-Null
 
 Write-Output "작업 스케줄러 등록 완료: $TaskName (매일 $Time)"

@@ -1,7 +1,9 @@
 ﻿<#
 .SYNOPSIS
-    매일 07:05 Windows PC에서 Playwright(Chromium)로 기흥역세권 6단지 84㎡ 네이버 호가를 수집하고
-    frontend/public/data/list_41463.json · listings_index.json · meta.json 을 갱신 후 git push 한다.
+    매일 07:05 Windows PC에서 Playwright(Chromium)로 기흥역세권 6단지 + 기흥구 확장 단지 84㎡
+    네이버 매매·전세·월세 호가를 동시 수집하고
+    frontend/public/data/list_41463.json · list_41463_b.json · list_41463_rent.json ·
+    listings_index.json · meta.json · alerts.json 을 갱신 후 git push 한다.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File scripts\run_listings_pc.ps1
@@ -87,7 +89,7 @@ if (-not $DryRun) {
     }
 }
 
-# 3. Playwright(Chromium)로 기흥역세권 6단지 84㎡ 네이버 매매·전세·월세 호가 동시 수집
+# 3. Playwright(Chromium)로 기흥역세권 6단지 + 기흥구 확장 단지 84㎡ 네이버 매매·전세·월세 호가 동시 수집
 $pyArgs = @(
     "backend/scripts/collect_listings_playwright.py",
     "--out", "frontend/public/data",
@@ -100,8 +102,18 @@ if ($Complex) { $pyArgs += @("--complex", $Complex) }
 
 Write-Log ("수집 실행: python " + ($pyArgs -join " "))
 $collectRes = Invoke-Native "python" $pyArgs
+$typeSummaryLine = $null
 foreach ($l in $collectRes.Output) {
-    Write-Log ([string]$l)
+    $lineStr = [string]$l
+    Write-Log $lineStr
+    if ($lineStr -match '유형별 수집 요약:') {
+        $typeSummaryLine = $lineStr
+    }
+}
+if ($typeSummaryLine) {
+    Write-Log ("전월세 유형별 성공/실패 요약: " + $typeSummaryLine)
+} else {
+    Write-Log ("전월세 유형별 성공/실패 요약: 요약 미출력 (exit=$($collectRes.ExitCode))")
 }
 if ($collectRes.ExitCode -ne 0) {
     Write-Log "오류: Playwright 수집 스크립트 실패(exit=$($collectRes.ExitCode))"
