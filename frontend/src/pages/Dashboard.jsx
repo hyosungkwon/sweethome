@@ -793,9 +793,18 @@ export default function Dashboard() {
                     전세가율(호가) 낮은 순 · {allRows.length}개 단지 · 매매·전세 각 3건 이상 산출 (실거래 전세와 별개)
                   </p>
                 </div>
-                {Number(collectStatus?.total_rents ?? 0) === 0 && (
-                  <span className="text-xs text-gray-400">실거래 전세 없음 — 호가 기준</span>
-                )}
+                <div className="flex items-center gap-2 flex-wrap">
+                  {Number(collectStatus?.total_rents ?? 0) === 0 && (
+                    <span className="text-xs text-gray-400">실거래 전세 없음 — 호가 기준</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => navigate('/screener')}
+                    className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1 text-xs font-medium text-blue-300 hover:text-blue-200 bg-blue-900/20 border border-blue-800/80 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    24단지 표로 보기 →
+                  </button>
+                </div>
               </div>
 
               <div className="card p-0 overflow-hidden">

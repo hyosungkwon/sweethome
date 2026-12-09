@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo, useEffect } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import RegionSelector from '../components/RegionSelector'
 import ComplexCard from '../components/ComplexCard'
 import ComplexDetailModal from '../components/ComplexDetailModal'
@@ -628,11 +628,22 @@ export default function Explorer() {
         {/* 모드 2: 시·구·동 계층 선택 */}
         {mode === 'region' && (
           <>
-            <div className="card">
+            <div className="card space-y-3">
               <RegionSelector
                 onViewDong={handleViewDong}
                 onSelectionChange={handleSelectionChange}
               />
+              <div className="pt-3 border-t border-gray-800 flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs text-gray-400">
+                  기흥구 24단지 84㎡ 매매·전세·월세 호가를 한 표에서 비교
+                </span>
+                <Link
+                  to="/screener"
+                  className="inline-flex items-center min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1 text-xs font-medium text-blue-300 hover:text-blue-200 bg-blue-900/20 border border-blue-800/80 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  단지 표로 보기 →
+                </Link>
+              </div>
             </div>
 
             {!IS_STATIC_MODE && selectedDongs.length > 0 && (

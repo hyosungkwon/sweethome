@@ -19,6 +19,7 @@ import ComplexCompare from './pages/ComplexCompare'
 import HoldVsBuy from './pages/HoldVsBuy'
 import CompareCost from './pages/CompareCost'
 import Deals from './pages/Deals'
+import Screener from './pages/Screener'
 import { APP_VERSION } from './constants/appVersion'
 
 const NAV_ITEMS = [
@@ -465,6 +466,7 @@ function AppShell() {
               <Routes>
                 <Route path="/" element={<Dashboard />} />
                 <Route path="/explorer" element={<Explorer />} />
+                <Route path="/screener" element={<Screener />} />
                 <Route path="/complex/:id" element={<ComplexDetail />} />
                 <Route path="/watchlist" element={<Watchlist />} />
                 <Route path="/simulator" element={<Simulator />} />

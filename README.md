@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.23.0)
+## 주요 기능 (v1.24.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -17,6 +17,7 @@
 | **지역탐색 & 내 조건 맞춤 필터** | `/explorer` | 성남·용인 전체 단지 검색 + URL 쿼리 DSL(`?lawd=&area=&priceMax=&ltv=auto&discountMin=&builtAfter=&walkMax=`) · 구별 LTV 자동 최대가 · 조건 저장/공유, 시·구·동 계층 탐색 |
 | **단지 상세 · AI 예측 · 층별/전세 분석** | `/complex/:id` | 기흥역세권 6단지 메타 태그, **전세가율·갭 3-스탯 카드**, 평형별 실거래가 차트(해제 제외 · 직거래 토글 · 전세/예측 오버레이), **층수 구간별(저·중·고·로얄) 시세 및 같은 층 최근 5건**, 직전 3M 대비 할인율, 100점 종합 점수 |
 | **등록 매물(호가) 분석** | `/`, `/complex/:id` | 기흥역세권 6단지 + 기흥구 84㎡ 확장 18단지(총 24단지) **전용 84㎡ 매매·전세·월세 호가**(네이버 부동산 → 수동 파일 폴백) 동시 수집 · 매매 4스탯·전일 대비·결정적 의견 · **전월세 호가(`RentBoard`)·호가 기준 전세가율·갭**(실거래 전세와 분리) · 대시보드 **기흥구 전세가율 보드(`#district-jeonse-board`)** · 텔레그램 `LISTING_*` + 단지별 전세 요약 1줄 |
+| **24단지 통합 스크리너** | `/screener` | 기흥구 24단지 84㎡ 매매·전세·월세 호가 단일 표 비교 — 상단 요약 3칸(대상 단지·전세가율 중위·갭 중위), 정렬 6종(갭·전세가율·매매·월세 수익률)·필터 5종(전체·관심·전세 표본 충족·급매·인하), 390px 2~3줄 카드/640px+ 비교 표, 표본 3건 미만 `—` + 사유 표기, UTF-8 BOM 12컬럼 CSV 내보내기 |
 | **즐겨찾기 & 서버리스 알림** | `/watchlist`, `/alerts` | 목표가 인라인 편집, 달성률 바, 4종 알림 조건, 정적 모드 `watch_targets.json` → `alerts.json` 자동 조건 충족 기록 |
 | **대출 · 예산 · 손익분기 계산기** | `/simulator`, `/calculator`, `/hold-vs-buy` | 2026-07-01 규제(기흥 등 투기과열 LTV 40%/유주택 0%) · 시가별 대출한도 캡(6/4/2억) · 수도권 스트레스 DSR(+3.0%p) 반영, 3단계 예산 역산, **매수 vs 월세 손익분기(금리×기간 민감도)** |
 | **매물(호실) 트래커** | `/deals` | 후보 동·호·층·향·호가·중개사·메모, 5종 체크리스트(등기부등본/전입세대/임대차/일조/하자) 진행률, 호가 변동 스파크라인, 층별 평균 대비 자동 비교, JSON 백업 통합 |
@@ -137,6 +138,11 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.24.0** (작업 10-A — 기흥구 24단지 통합 스크리너 `/#/screener`):
+  - **순수 데이터 변환 모듈 (`frontend/src/utils/screenerRows.js`)**: `listings_index.json` 단일 입력을 변환하는 `buildScreenerRows`·`sortRows`(6종)·`filterRows`(5종)·`toCsv`(UTF-8 BOM, 12컬럼) 순수 함수 구현. 전세/월세/실거래 표본 3건 미만은 0으로 채우지 않고 `null` + 사유 문구(`전세 호가 표본 부족(N건)`·`월세 호가 없음`·`실거래 3건 미만`), `gap_asking_manwon`·`jeonse_ratio_asking_pct` JSON 단일 소스 우선, 월세 수익률은 보증금 제외 연환산(`median_monthly_rent×12/median_asking×100`, 월세 3건 이상) 기준 적용.
+  - **스크리너 화면 & 진입 링크 (`frontend/src/pages/Screener.jsx`, `App.jsx`, `Dashboard.jsx`, `Explorer.jsx`)**: 상단 요약 3칸(24단지·전세가율 중위·갭 중위), 44px 터치 정렬 6종·필터 5종, 390px 2~3줄 카드형 / 640px 이상 비교 표(sticky 미사용), 정적 `watchlist` 연동 즐겨찾기 별(호출 실패 시 `watch:true` 6단지 폴백·별 숨김), 클릭 시 `#/complex/<id>` 이동, 브라우저 CSV 내보내기 및 빈 상태 문구 구현. 하단 탭(`NAV_ITEMS`)은 5개 그대로 유지하고 대시보드 `#district-jeonse-board` 헤더(`24단지 표로 보기 →`)와 지역탐색 지역 카드 하단(`단지 표로 보기 →`)에 진입 링크 추가.
+  - **계약 테스트 & 검증 (`backend/tests/test_listings_screener_contract.py`)**: 24단지 필수 키·표본 부족 `null` 계약·전세가율/갭 재계산 일치(±1만원, 표본 충족 단지 7곳)·`as_of` 날짜 형식·`watch` bool·월세 입력값 검증 5건 추가.
 
 - **v1.23.0** (작업 9 완료 9-1~9-7 — 네이버 매매·전세·월세 호가 동시 수집 · 기흥구 18단지 확장(총 24단지) · `list_<lawd>_rent.json`/`list_<lawd>_b.json` 분할 · 텔레그램 전세 요약 · `RentBoard` & `#district-jeonse-board` · PC 러너 `PT20M` 재등록):
   - **9-1 · 9-2 데이터 계약 & 동시 수집 파이프라인 (`config/listing_sources.json`, `backend/scripts/collect_listings.py`, `collect_listings_playwright.py`)**: `config/listing_sources.json` 스키마 v2(`trade_types` A1/B1/B2 · `request_policy` 연속 3단지 차단 중단 · `watch`/`pages`) 도입. Playwright 단일 세션에서 매매(A1) 진입 후 전세(B1)·월세(B2)를 순차 수집하고(401/403 시 해당 유형만 1회 재진입, 429/캡차 우회 금지), 매매(`asking_price`, `list_<lawd>.json`/`list_<lawd>_b.json`)와 전월세(`deposit`+`monthly_rent`, `list_<lawd>_rent.json`)를 별도 파일·필드로 완전 분리했습니다. 표본 3건 미만 시 `jeonse_ratio_asking_pct`/`gap_asking_manwon`은 `null`(추정 금지), 삭제 후 재등록 매물의 `listing_id` 중복 방지 및 `enabled:false` 단지 실패 집계 제외를 반영했습니다.

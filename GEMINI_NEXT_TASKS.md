@@ -30,7 +30,7 @@
 
 ---
 
-### 10-A. [P0] 24단지 통합 스크리너 — `#/screener` (v1.24.0)
+### 10-A. [P0] 24단지 통합 스크리너 — `#/screener` (v1.24.0 · **✅ 완료**)
 
 **목표 한 줄**: “기흥구 24단지를 **매매가·갭·전세가율·월세 수익률**로 한 화면에서 정렬하고 거르는” 표를 만든다. **새 계산은 없다** — `listings_index.json`의 이미 계산된 값을 읽어 정렬·표시만 한다.
 
@@ -73,12 +73,12 @@
 - `as_of`가 `YYYY-MM-DD` 형식 · `watch`는 bool
 
 **수용 기준**
-- [ ] `/screener` 390×844·360×800·1280×800에서 **가로 넘침 0** · 콘솔 에러 0
-- [ ] 정렬 6종·필터 5종이 실제로 행을 바꾼다(Playwright로 2종 이상 확인) · 표본 부족 단지가 `—`와 사유 문구로 표시
-- [ ] `cd frontend && npm run build` 성공 · `npx impeccable detect frontend/src/` exit 0 · `npx impeccable detect --viewport 390x844 http://localhost:5173/#/screener` exit 0 · `1280x800` `/#/screener` exit 0
-- [ ] `pytest -v backend/tests/` 전건(기존 84 + 신규 ≥4)
-- [ ] CSV 12컬럼 · BOM · 24행(필터 없을 때)
-- [ ] 버전 `v1.24.0`(`frontend/src/constants/appVersion.js` · `backend/main.py`) · `README.md` 기능 목록·변경 이력 · `ROADMAP.md` 갱신
+- [x] `/screener` 390×844·360×800·1280×800에서 **가로 넘침 0** · 콘솔 에러 0 (`v1.24.0`)
+- [x] 정렬 6종·필터 5종이 실제로 행을 바꾼다(Playwright로 2종 이상 확인) · 표본 부족 단지가 `—`와 사유 문구로 표시 (`v1.24.0`, 정렬 6종·필터 5종 전건 확인)
+- [x] `cd frontend && npm run build` 성공 · `npx impeccable detect frontend/src/` exit 0 · `npx impeccable detect --viewport 390x844 http://localhost:5173/#/screener` exit 0 · `1280x800` `/#/screener` exit 0 (`v1.24.0`)
+- [x] `pytest -v backend/tests/` 전건(기존 84 + 신규 ≥4) (`v1.24.0`, 기존 84 + 신규 5 = 89건 전건 통과)
+- [x] CSV 12컬럼 · BOM · 24행(필터 없을 때) (`v1.24.0`, `sweethome-screener-2026-12-10.csv` 실측 확인)
+- [x] 버전 `v1.24.0`(`frontend/src/constants/appVersion.js` · `backend/main.py`) · `README.md` 기능 목록·변경 이력 · `ROADMAP.md` 갱신 (`v1.24.0`)
 
 **하지 말 것(10-A)**
 - `frontend/public/data/*.json` 수동 편집 · 새 JSON 파일 생성(이번엔 `listings_index.json`만 읽는다)
