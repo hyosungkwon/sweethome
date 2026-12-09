@@ -18,8 +18,8 @@ AGENTS.md   → 보안 · 버전 · 검증 · 커밋 규칙
   - **`ideas/master-role-and-architecture.md`** — 피클(최소화) · PC Gemini/24시간 PC(최대화) · NAS n8n · 효성님 4주체 역할 구분표와 프로젝트별 적용 맵. **"이 일은 누가 하지?"가 헷갈리면 이 문서가 기준**이다.
   - **`ideas/ai-tools-and-automation.md`** — AI 도구·자동화 아이디어 카탈로그와 적용 방안(피클 / PC Gemini / 24시간 PC / NAS n8n 중 어디에 올릴지).
   - **`ideas/README.md`** — 위 둘의 색인·상태 표. 적용 결과와 새 아이디어는 그 문서 §3 규칙대로 반영한다.
-- **UI(`frontend/src/`)를 바꾸면 커밋 전에 `npx impeccable detect`를 돌린다** (`GEMINI_NEXT_TASKS.md` 작업 8은 완료 · **작업 9에서도 필수** — exit 0 · 390px 넘침 0).
-- **지금 할 작업은 `GEMINI_NEXT_TASKS.md` 작업 9**다(전월세 호가 동시 수집 + 기흥구 15~20단지 확장). 작업 1~8은 완료됐다 — 다시 구현하지 않는다.
+- **UI(`frontend/src/`)를 바꾸면 커밋 전에 `npx impeccable detect`를 돌린다** (`GEMINI_NEXT_TASKS.md` 작업 8·9 완료 · **작업 10에서도 필수** — exit 0 · 390px 넘침 0).
+- **지금 할 작업은 `GEMINI_NEXT_TASKS.md` 작업 10**이다(10-A 24단지 통합 스크리너 → 10-B 호가 변동 이력·알리미 고도화). 작업 1~9는 완료됐다 — 다시 구현하지 않는다.
 
 ---
 

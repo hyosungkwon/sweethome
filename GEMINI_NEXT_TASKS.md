@@ -2,11 +2,154 @@
 
 > **읽는 사람**: PC에서 Antigravity(`agy`) / Gemini CLI로 이 저장소를 구현하는 작업자.
 > **먼저 읽을 것**: `AGENTS.md`(버전·검증·보안 규칙, 충돌 시 이 문서보다 우선) → `README.md` → `PHASE13_NEXT_PLAN.md`(Phase 13 실행 계획, **A-1~B-4 전부 완료**) → 이 문서.
-> **작성 기준**: 2026-12-10 05:30 KST · `v1.23.0` · 라이브 <https://hyosungkwon.github.io/sweethome/>
+> **작성 기준**: 2026-12-10 06:20 KST · `v1.23.0` · 라이브 <https://hyosungkwon.github.io/sweethome/>
 > **갱신(2026-12-10)**: 작업 9 전체(**9-1~9-7**: 6단지+기흥구 확장 18단지 총 24단지 네이버 매매·전세·월세 호가 동시 수집 · `select_expansion_complexes.py` · `list_<lawd>_rent.json`/`list_<lawd>_b.json` 분할 · 텔레그램 전세 요약 1줄 · `RentBoard` & `#district-jeonse-board` · PC 러너 `PT20M` 재등록 · 실수집 24/24 성공)를 **`v1.23.0`**으로 완료했다. (후보 20건 중 네이버 검색 미확인 2건 `79` 금화마을4단지주공그린빌 · `45` 휴먼시아물푸레마을3단지는 자동 매칭 금지 원칙에 따라 `enabled:false` 보류)
-> **작업 순서**: **작업 9-1 → 9-2 → 9-3(계산) → 9-4(웹) → 9-5(확장) → 9-6(PC 러너) → 9-7(검증·버전)**. 작업 1~8은 완료됐다(다시 만들지 않는다). 작업마다 `git pull --rebase` → `pytest` → `npm run build` → 커밋 → `git push origin main`.
-> **PC에서 붙여넣을 한 줄**: `D:\Hyosung\sweethome 폴더에서 git pull 후 GEMINI_NEXT_TASKS.md 작업 9(9-1~9-5)를 순서대로 구현하고, pytest·npm run build·impeccable 0건·390px 넘침 0을 통과해 v1.23.0으로 push해줘`
+> **작업 순서**: **작업 1~9 완료 → 지금은 작업 10(10-A → 10-B)**. 작업마다 `git pull --rebase` → `pytest` → `npm run build` → 커밋 → `git push origin main`.
+> **PC에서 붙여넣을 한 줄**: `D:\Hyosung\sweethome 폴더에서 git pull 후 GEMINI_NEXT_TASKS.md 작업 10-A(24단지 통합 스크리너)를 구현하고 pytest·npm run build·impeccable 0건·390px 넘침 0을 통과해 v1.24.0으로 push해줘`
 > **주의**: `.github/workflows/*.yml` 은 **PC에서만** 푸시할 수 있다(Pickle 403). 작업 9는 **워크플로를 고치지 않는다**(PC 러너와 config·코드만).
+
+---
+
+## 🧮 작업 10. 24단지 통합 스크리너 + 호가 변동 이력·알리미 고도화 (2026-12-10 신설 · **P0 · 지금 할 작업**)
+
+> **왜 필요한가**: 작업 9로 24단지의 매매·전세·월세 호가가 매일 쌓이는데, **한눈에 비교할 화면이 없다**. 대시보드 `#district-jeonse-board`는 24단지를 카드로 보여 주지만 정렬·필터가 없고, `ComplexCompare`는 3단지만, `DistrictCompare`는 지역(구) 단위다. 사용자는 “기흥구에서 **갭이 가장 작고 전세가율이 높은 단지**, 이번 주 **호가가 내려간 단지**”를 매일 손으로 찾는다. 그리고 호가는 매일 바뀌는데 **변동 이력이 남지 않아** “이 단지가 올랐는지 내렸는지”를 말할 수 없다.
+>
+> **시간 상한(반드시 지킬 것)**: 10-A·10-B는 **각각 10~20분** 안에 끝나야 한다(pc-runner 제한 30분). 시간이 모자라면 **정렬 옵션·차트를 먼저 줄이고**(데이터·계약·테스트·문서는 유지) 남긴 항목을 §10-남은 일에 적고 커밋한다. **테스트와 검증은 줄이지 않는다.**
+
+### 10-0. 무엇을 만들고 무엇을 만들지 않는가 (경계)
+
+| 구분 | 만든다 | 만들지 않는다 |
+|---|---|---|
+| 화면 | `/#/screener` 라우트(새 페이지 1개) + 대시보드·지역탐색에서 **링크만** | **모바일 탭바 5개 유지** — 탭 추가 금지 |
+| 지표 | 매매 호가 중위 · 전세 호가 중위 · 갭(호가) · 전세가율(호가) · 월세 중위/월세 수익률 · 실거래 3개월 중위 · 호가-실거래 괴리 · 신규/인하/소멸/급매 | 실거래 전세 API(403) 호출 변경 · 84㎡ 외 평형 · 오피스텔·상가·분양권 · 6개 구 확장 |
+| 이력 | `listings_history.json` — **하루 1점, 최근 60일**, 단지별 매매/전세/월세 중위·건수 | 매물 단위 전체 스냅샷 저장(용량) — 매물 단위는 기존 `list_<lawd>_b/rent.json`의 `first_seen`/`prev_*`로 충분 |
+| 알림 | 기존 `LISTING_PRICE_CUT`·전세 요약 **문구 고도화**(인하 폭·재등장·등록일·전세가율 변화) | **새 알림 유형 추가 금지**(`LISTING_JEONSE_SHIFT` 등) — 전세가율 변화는 기존 줄에 1줄로 붙인다 |
+| 계산 | `전세가율(호가)`·`갭(호가)`를 **호가 끼리만** 계산 | 호가와 실거래를 한 숫자로 섞기(필드·라벨 분리 유지) · 표본 3건 미만 추정 |
+
+**역할 분담(그대로)**: 코드·테스트·수집 스크립트 = PC Gemini · **`.github/workflows/*.yml` 수정 금지** · 호가 실수집은 기존 `collect_listings_playwright.py`만 사용(403/429 우회·자동 이름 매칭 금지).
+
+---
+
+### 10-A. [P0] 24단지 통합 스크리너 — `#/screener` (v1.24.0)
+
+**목표 한 줄**: “기흥구 24단지를 **매매가·갭·전세가율·월세 수익률**로 한 화면에서 정렬하고 거르는” 표를 만든다. **새 계산은 없다** — `listings_index.json`의 이미 계산된 값을 읽어 정렬·표시만 한다.
+
+**데이터 계약(그대로 쓸 것 — 서버·스크립트 변경 없음)**
+- 입력: `frontend/public/data/listings_index.json` 하나.
+  - 단지: `complexes[id]` → `complex_name` · `median_asking` · `count` · `tx_median_3m` · `tx_median_3m_count` · `ask_gap_pct` · `bargain_count` · `new_count` · `cut_count` · `removed_count` · `as_of` · `watch` · `jeonse_ratio_asking_pct` · `gap_asking_manwon`
+  - 전세: `rent.jeonse{count, median_deposit}` · 월세: `rent.monthly{count, median_deposit, median_monthly_rent}`
+- **파생 규칙(스크리너 전용 · JSON에 저장하지 않는다)**
+  1. `jeonse_median = rent.jeonse.median_deposit` (count < 3이면 `null`)
+  2. `gap_manwon = median_asking − jeonse_median` (둘 중 하나라도 `null`이면 `null`). **`gap_asking_manwon`이 있으면 그것을 우선**하고, 두 값이 100만원 넘게 다르면 `console.warn` 없이 **JSON 값**을 쓴다(단일 소스).
+  3. `jeonse_ratio_pct` = `jeonse_ratio_asking_pct`(있으면) 아니면 `jeonse_median/median_asking×100` 반올림 0.1
+  4. `monthly_yield_pct` = `median_monthly_rent×12 / median_asking × 100` (월세 `count ≥ 3`, 두 값 존재할 때만). **보증금은 수익률에 넣지 않는다**(주석으로 명시).
+  5. **표본 부족은 `null`** + 사유 문구: `전세 호가 표본 부족(2건)` · `월세 호가 없음` · `실거래 3건 미만`
+
+**구현**
+- `frontend/src/utils/screenerRows.js` (신규 · 순수 함수 · React import 금지):
+  ```js
+  export function buildScreenerRows(listingsIndex, opts = {}) // → { rows, summary }
+  export function sortRows(rows, sortKey)                      // 'asking_asc|asking_desc|gap_asc|gap_desc|ratio_desc|yield_desc'
+  export function filterRows(rows, filter, favoriteIds)        // 'all|fav|jeonse_ok|bargain|cut'
+  export function toCsv(rows)                                   // BOM 포함 UTF-8, 12컬럼
+  ```
+- `frontend/src/pages/Screener.jsx` (신규):
+  - 상단 요약 3칸: `24단지` · `전세가율 중위 54.2%`(표본 있는 단지만) · `갭 중위 4.3억`
+  - 정렬 세그(6개) + 필터 칩(5개) — 칩·버튼 최소 44px
+  - **390px: 카드 리스트 2줄** — ① `기흥역더퍼스트푸르지오 ☆` ② `매매 11.0억 · 전세 6.7억 · 갭 4.3억 · 전세가율 60.9%` + 3번째 줄 `월세 25/120 · 수익률 1.3% · 급매 2` (없으면 그 항목 자체를 뺀다)
+  - **640px 이상: 표** — 단지·매매·전세·갭·전세가율·월세·수익률·실거래 3개월·괴리·변동·기준일
+  - 누르면 `#/complex/<id>`로 이동 · 즐겨찾기 별은 `ProfileContext`의 기존 즐겨찾기 사용
+  - `[CSV 내보내기]` (브라우저 생성 · 서버 없음 · localStorage 저장 없음)
+  - 빈 상태: `이 지역 단지 데이터가 아직 없습니다 — 07:05 수집 후 채워집니다.`
+- `frontend/src/App.jsx`: `<Route path="/screener" element={<Screener />} />` 추가(**NAV_ITEMS에는 넣지 않는다**).
+- 진입 링크 2곳: ① 대시보드 `#district-jeonse-board` 헤더 오른쪽 `24단지 표로 보기 →` ② `Explorer`의 지역 카드 하단 `단지 표로 보기`.
+- sticky 첫 열/헤더는 만들지 않는다(모바일 가로 스크롤 금지 — 표는 640px 이상에서만, 그 이하 카드).
+
+**테스트 `backend/tests/test_listings_screener_contract.py` (신규)**
+- `listings_index.json` 로드 → **24단지 전부** `complex_name`·`median_asking`·`rent` 키 존재
+- 전세 `count < 3`인 단지는 `rent.jeonse.median_deposit is None` 이거나 스크리너 규칙상 `null` 대상임을 확인(둘 중 하나 — 실제 데이터 기준으로 단정)
+- `jeonse_ratio_asking_pct ≈ round(median_deposit/median_asking×100, 1)` (표본 있는 단지 3곳 이상)
+- `gap_asking_manwon ≈ median_asking − median_deposit` (±1만원, 표본 있는 단지)
+- `as_of`가 `YYYY-MM-DD` 형식 · `watch`는 bool
+
+**수용 기준**
+- [ ] `/screener` 390×844·360×800·1280×800에서 **가로 넘침 0** · 콘솔 에러 0
+- [ ] 정렬 6종·필터 5종이 실제로 행을 바꾼다(Playwright로 2종 이상 확인) · 표본 부족 단지가 `—`와 사유 문구로 표시
+- [ ] `cd frontend && npm run build` 성공 · `npx impeccable detect frontend/src/` exit 0 · `npx impeccable detect --viewport 390x844 http://localhost:5173/#/screener` exit 0 · `1280x800` `/#/screener` exit 0
+- [ ] `pytest -v backend/tests/` 전건(기존 84 + 신규 ≥4)
+- [ ] CSV 12컬럼 · BOM · 24행(필터 없을 때)
+- [ ] 버전 `v1.24.0`(`frontend/src/constants/appVersion.js` · `backend/main.py`) · `README.md` 기능 목록·변경 이력 · `ROADMAP.md` 갱신
+
+**하지 말 것(10-A)**
+- `frontend/public/data/*.json` 수동 편집 · 새 JSON 파일 생성(이번엔 `listings_index.json`만 읽는다)
+- NAV_ITEMS(하단 탭) 수정 · 새 알림·새 API · `.github/workflows/*.yml`
+- 표본 3건 미만을 0%·중위 0으로 채우기
+
+---
+
+### 10-B. [P0] 호가 변동 이력 + 알리미 고도화 — `listings_history.json` · 대시보드 변동 카드 (v1.25.0)
+
+**목표 한 줄**: “이번 주에 **새로 나온 매물·내린 매물·사라진 매물·다시 나온 매물**이 몇 건이고, 전세가율이 얼마나 움직였나”를 **이력으로** 보여 주고, 알림 문구에 그 사실을 1줄씩 붙인다.
+
+**① `listings_history.json` (신규 · `frontend/public/data/`)**
+```json
+{"schema":1,"generated_at":"2026-12-10 07:12","unit_area":84,
+ "days":[{"as_of":"2026-12-10","complexes":{"1040":{
+   "sale":{"count":28,"median_asking":110000},
+   "jeonse":{"count":3,"median_deposit":67000},
+   "monthly":{"count":0,"median_deposit":null,"median_monthly_rent":null},
+   "bargain_count":2,"jeonse_ratio_asking_pct":60.9}}}],
+ "summary":{"latest":"2026-12-10","days":14}}
+```
+- **하루 1점**: 같은 `as_of`가 이미 있으면 **덮어쓴다**(중복 금지). 최근 **60일**만 유지(오래된 날부터 버린다).
+- 단지 키 집합은 `listings_index.json`의 `complexes`와 같다(24단지). 값이 없으면 `null`(0으로 채우지 않는다).
+- 생성 위치: `backend/scripts/collect_listings_playwright.py`가 `listings_index.json`을 쓴 **직후** 같은 함수에서 append(별도 스크립트·별도 실행 없음). 실패해도 수집 결과는 남긴다(이력 실패는 경고 로그 1줄).
+- `backend/scripts/export_static.py`가 `frontend/public/data`를 그대로 복사한다면 추가 작업 없음 — 아니면 포함 목록에 1줄 추가.
+
+**② 재등장·변동 감지 (기존 필드만 사용)**
+- `relisting`: 같은 `listing_id`가 **14일 이내** 사라졌다가 다시 나타나면 `true`. 기존 `first_seen`·`last_seen`·`status`(유지/신규/소멸)·`days_on_market`을 쓴다(새 크롤링 없음).
+- 알림 항목에 다음 키를 **추가**한다(기존 키 유지): `change_amount`·`change_pct`(이미 있음), `relisting`(bool), `days_on_market`(int), `jeonse_ratio_pct`·`jeonse_ratio_prev_pct`·`jeonse_ratio_delta_pct`(전세 줄에만).
+
+**③ 알림 문구 고도화 (`backend/scripts/notify_alerts.py`)**
+- `LISTING_PRICE_CUT` 줄: `… ▼1,500만 (-1.4%) · 재등장 · 등록 12일` (값이 없으면 그 조각을 뺀다 — `—`로 채우지 않는다)
+- 전세 요약 줄(작업 9-3): `전세가율 60.9% (전주 58.2%, +2.7%p)` — **직전 점이 없으면 괄호를 뺀다**
+- **새 알림 유형·새 토픽 없음** · 중복 방지 키는 기존 `listing_id + 가격` 규칙 유지(가격이 바뀌면 새 알림 1회)
+- `python backend/scripts/notify_alerts.py --dry-run`으로 문구 확인(발송 없음)
+
+**④ 대시보드 `#listing-changes-card`**
+- 4칸: `신규 N` · `인하 N` · `소멸 N` · `재등장 N` (최근 7일 합계, 데이터 없으면 `—`)
+- `가장 큰 인하 3건`: `기흥역더퍼스트푸르지오 84㎡ 11.2억 → 10.8억 (−4,000만)`
+- `전세가율 14일` 스파크라인(관심 6단지 중 데이터 있는 곳만, SVG 1개 · 외부 라이브러리 추가 금지)
+- 카드 링크: `스크리너에서 보기 →`(10-A 라우트)
+- 390px 1열 · 44px 터치 · 가로 넘침 0
+
+**테스트 `backend/tests/test_listings_history.py` (신규)**
+- append: 같은 `as_of` 2번 → 점 1개(덮어쓰기) · 70일 넣으면 60일만 남고 최신이 앞
+- `null` 유지: 월세 0건 단지 → `median_monthly_rent is None`
+- 재등장 판정: last_seen 10일 전 → `True` · 20일 전 → `False`
+- 전세가율 변화: 직전 점 없음 → `delta is None` · 있고 3%p 차이 → `+3.0`
+- 알림 문구: 인하 폭·재등장·등록일 조각이 **값이 있을 때만** 붙는다(3케이스)
+
+**수용 기준**
+- [ ] `pytest -v backend/tests/` 전건(기존 + 신규 ≥5) · `python -m py_compile backend/scripts/*.py`
+- [ ] `npm run build` 성공 · Playwright 390×844 `/#/`·`/#/screener` 가로 넘침 0 · 콘솔 0
+- [ ] `npx impeccable detect frontend/src/` + 390/1280 라이브 스캔 exit 0
+- [ ] `notify_alerts.py --dry-run` 출력에 새 조각이 보이고 **중복 발송 0**
+- [ ] `listings_index.json`·`list_*.json` 스키마 변경 없음(추가 키만) · 기존 `bargains.json` 호환
+- [ ] 버전 `v1.25.0` · `README.md`·`ROADMAP.md` 갱신 · 커밋 분할(① 이력+감지 ② 알림 문구 ③ 대시보드 카드 ④ 문서·버전)
+
+**하지 말 것(10-B)**
+- `.env` · 토큰 · 실제 텔레그램 발송(항상 `--dry-run`)
+- 크롤링 규칙 변경·요청 수 증가·429 우회 · `.github/workflows/*.yml`
+- 과거 호가를 **추정해** 채우기(이력은 수집한 날부터만 쌓인다)
+
+---
+
+### 10-남은 일 (다음 후보 · 이번 큐에 넣지 않았다)
+- 스크리너에 **대출 이자·취득세 포함 ‘실부담’ 열**(대출·예산 계산기 로직 재사용 — 계산 단일 소스 정리 후)
+- 전세가율 **이상 신호**(전주 대비 ±5%p) 전용 알림 — 소유자가 소음 허용 범위를 정한 뒤
+- 매물 사진·임장 기록(`/deals`)과 스크리너 연결
+- 24단지 → 6개 구 확장(C단계)은 실거래 전세 API(403) 해소 후
 
 ---
 
