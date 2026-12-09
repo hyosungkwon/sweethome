@@ -70,7 +70,7 @@ Write-Log "=== SweetHome PC Playwright 호가 수집 시작 (DryRun=$DryRun, NoP
 # 1. 작업 트리 오염 방지: 매물 스냅샷 파일 외 수정 사항이 있으면 pull/push 충돌을 피하기 위해 중단
 $statusRes = Invoke-Native "git" @("status", "--porcelain")
 $dirty = $statusRes.Output | Where-Object {
-    $_ -and ($_ -notmatch 'frontend/public/data/(list_41463|list_41463_b|list_41463_rent|listings_index|meta|alerts)\.json$')
+    $_ -and ($_ -notmatch 'frontend/public/data/(list_41463|list_41463_b|list_41463_rent|listings_index|listings_history|meta|alerts)\.json$')
 }
 if ($dirty -and -not $DryRun -and -not $NoPush) {
     Write-Log "경고: 매물 스냅샷 외 미커밋 변경 사항이 있어 자동 git pull/push를 중단합니다."
@@ -131,6 +131,7 @@ $candidateFiles = @(
     "frontend/public/data/list_41463_b.json",
     "frontend/public/data/list_41463_rent.json",
     "frontend/public/data/listings_index.json",
+    "frontend/public/data/listings_history.json",
     "frontend/public/data/meta.json",
     "frontend/public/data/alerts.json"
 )

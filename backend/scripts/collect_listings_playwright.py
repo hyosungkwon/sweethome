@@ -45,6 +45,7 @@ from scripts.collect_listings import (  # noqa: E402
     _name_matches,
     _resolve_complex_pages,
     _write_json,
+    append_listings_history,
     parse_naver_articles,
     parse_trade_types,
     run_collect,
@@ -648,6 +649,16 @@ def main(argv: list[str] | None = None) -> int:
         playwright_headless=not args.headed,
         trade_types=args.trade_types,
     )
+    if not args.dry_run and result.get("available"):
+        try:
+            hist = append_listings_history(args.out)
+            result["history_updated"] = bool(hist)
+        except Exception as e:
+            result["history_updated"] = False
+            print(
+                f"[Listings/Playwright] 경고: listings_history.json 갱신 실패(수집 결과는 유지): {e}",
+                file=sys.stderr,
+            )
     if args.sync_meta and not args.dry_run:
         result["meta_synced"] = sync_listings_meta(args.out)
         result["listing_alerts_synced"] = sync_listing_alerts(args.out)

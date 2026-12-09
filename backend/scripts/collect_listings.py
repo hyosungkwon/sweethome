@@ -86,6 +86,9 @@ RENT_TRADE_TYPES = ("jeonse", "monthly")
 RENT_MIN_SAMPLES = 3
 LIST_FILE_MAX_BYTES = 250 * 1024
 INDEX_FILE_MAX_BYTES = 60 * 1024
+HISTORY_SCHEMA_VERSION = 1
+HISTORY_MAX_DAYS = 60
+RELISTING_WINDOW_DAYS = 14
 
 SOURCE_LABEL = {
     "naver": "naver_land",
@@ -651,6 +654,22 @@ def load_previous_rent(out_dir: Path, lawd_codes: list[str]) -> dict[str, dict]:
     return prev_rent
 
 
+def is_relisting(
+    prev_item: dict | None,
+    today: str,
+    window_days: int = RELISTING_WINDOW_DAYS,
+) -> bool:
+    """기존 필드(status, last_seen)만으로 14일 이내 소멸 후 재등장 여부를 판정한다."""
+    if not isinstance(prev_item, dict):
+        return False
+    if prev_item.get("status") != STATUS_REMOVED:
+        return False
+    gap = _days_between(prev_item.get("last_seen"), today)
+    if gap is None:
+        return False
+    return 0 <= gap <= window_days
+
+
 def merge_complex(cid: str, records: list[dict], prev_listings: dict[str, dict], today: str) -> tuple[list[dict], int]:
     """오늘 수집분 + 어제 스냅샷 → 상태·이력이 붙은 배열과 '오늘 새로 사라진' 건수."""
     prev_for_complex = {
@@ -672,7 +691,9 @@ def merge_complex(cid: str, records: list[dict], prev_listings: dict[str, dict],
     matched_ids: set[str] = set()
     for rec in records:
         lid = str(rec["listing_id"])
-        prev = prev_for_complex.get(lid)
+        raw_prev = prev_for_complex.get(lid)
+        relisted = is_relisting(raw_prev, today)
+        prev = raw_prev
         if prev is not None and prev.get("status") == STATUS_REMOVED:
             prev = None  # 어제 삭제된 매물이 다시 보이면 새 매물로 본다.
         if prev is None:
@@ -705,6 +726,7 @@ def merge_complex(cid: str, records: list[dict], prev_listings: dict[str, dict],
             "change_amount": (asking - prev_price) if prev_price is not None else None,
             "change_pct": change_pct(prev_price, asking),
             "status": status,
+            "relisting": relisted,
             "first_seen": first_seen,
             "last_seen": today,
             "days_on_market": _days_between(first_seen, today),
@@ -780,7 +802,9 @@ def merge_rent_complex(
     matched_ids: set[str] = set()
     for rec in records:
         lid = str(rec["listing_id"])
-        prev = prev_for_type.get(lid)
+        raw_prev = prev_for_type.get(lid)
+        relisted = is_relisting(raw_prev, today)
+        prev = raw_prev
         if prev is not None and prev.get("status") == STATUS_REMOVED:
             prev = None
         if prev is None:
@@ -844,6 +868,7 @@ def merge_rent_complex(
             "change_amount": dep_diff,
             "change_pct": dep_pct,
             "status": status,
+            "relisting": relisted,
             "first_seen": first_seen,
             "last_seen": today,
             "days_on_market": _days_between(first_seen, today),
@@ -1138,6 +1163,7 @@ def build_complex_block(
 
     new_count = sum(1 for x in active if x.get("status") == STATUS_NEW)
     cut_count = sum(1 for x in active if (x.get("change_amount") or 0) < 0)
+    relisting_count = sum(1 for x in active if x.get("relisting"))
     bargain_count = sum(1 for x in active if x.get("is_bargain"))
     lowest = min(active, key=lambda x: x.get("asking_price") or 10**12) if active else None
     opinion = build_complex_opinion(
@@ -1181,6 +1207,7 @@ def build_complex_block(
         "new_count": new_count,
         "cut_count": cut_count,
         "removed_count": newly_removed,
+        "relisting_count": relisting_count,
         "bargain_count": bargain_count,
         "tx_median_3m": tx_median,
         "tx_median_3m_count": tx_count,
@@ -1832,6 +1859,254 @@ def run_collect(
     return result
 
 
+# ── 호가 변동 이력 (작업 10-B: listings_history.json) ─────────────────────────
+def _extract_top_cuts(list_payloads: list[dict], day_as_of: str, limit: int = 5) -> tuple[list[dict], int]:
+    """list_<lawd>*.json 에서 가장 큰 호가 인하 상위 N건과 활성 재등장 건수를 추출한다."""
+    cuts: list[dict] = []
+    seen_cut_keys: set[tuple] = set()
+    relisting_from_lists = 0
+    for payload in list_payloads:
+        if not isinstance(payload, dict) or not payload.get("available"):
+            continue
+        for cid_str, cblock in (payload.get("complexes") or {}).items():
+            if not isinstance(cblock, dict):
+                continue
+            cname = cblock.get("complex_name")
+            unit_area = cblock.get("unit_area") or 84
+            for lst in cblock.get("listings") or []:
+                if not isinstance(lst, dict) or lst.get("status") == STATUS_REMOVED:
+                    continue
+                if lst.get("relisting"):
+                    relisting_from_lists += 1
+                diff = lst.get("change_amount")
+                ask_p = lst.get("asking_price")
+                prev_p = lst.get("prev_asking_price")
+                if not (isinstance(diff, (int, float)) and diff < 0 and ask_p and prev_p):
+                    continue
+                floor_label = lst.get("floor_label") or (f"{lst['floor']}층" if lst.get("floor") is not None else None)
+                dedup_key = (str(cid_str), str(lst.get("dong") or ""), str(floor_label or ""), int(ask_p), int(prev_p))
+                if dedup_key in seen_cut_keys:
+                    continue
+                seen_cut_keys.add(dedup_key)
+                cuts.append({
+                    "listing_id": lst.get("listing_id"),
+                    "complex_id": int(cid_str) if str(cid_str).isdigit() else cid_str,
+                    "complex_name": lst.get("complex_name") or cname,
+                    "area_label": str(lst.get("area_label") or unit_area),
+                    "dong": lst.get("dong"),
+                    "floor_label": floor_label,
+                    "prev_asking_price": int(prev_p),
+                    "asking_price": int(ask_p),
+                    "change_amount": int(round(diff)),
+                    "change_pct": lst.get("change_pct"),
+                    "as_of": day_as_of,
+                })
+    cuts.sort(key=lambda x: (x["change_amount"], x["asking_price"]))
+    return cuts[:limit], relisting_from_lists
+
+
+def build_history_day_entry(
+    index_payload: dict,
+    *,
+    list_payloads: list[dict] | None = None,
+    as_of: str | None = None,
+) -> dict | None:
+    """listings_index.json 1회 스냅샷 → listings_history.json 의 days[] 1일 엔트리.
+
+    값이 없는 지표(매매/전세/월세 0건·표본 부족 전세가율 등)는 0으로 채우지 않고 null로 유지한다.
+    """
+    if not isinstance(index_payload, dict) or not index_payload.get("available"):
+        return None
+    c_map = index_payload.get("complexes")
+    if not isinstance(c_map, dict) or not c_map:
+        return None
+
+    as_ofs = [
+        str(b.get("as_of"))[:10]
+        for b in c_map.values()
+        if isinstance(b, dict) and b.get("as_of")
+    ]
+    day_as_of = str(as_of)[:10] if as_of else (
+        max(as_ofs) if as_ofs else (str(index_payload.get("generated_at") or "")[:10] or _today())
+    )
+
+    day_complexes: dict[str, dict] = {}
+    new_total = 0
+    cut_total = 0
+    removed_total = 0
+    relisting_total = 0
+    has_relisting_idx = False
+
+    for cid, c in c_map.items():
+        if not isinstance(c, dict):
+            continue
+        sale_cnt = int(c.get("count") or 0)
+        sale_med = c.get("median_asking") if (sale_cnt > 0 and c.get("median_asking") is not None) else None
+
+        rent = c.get("rent") if isinstance(c.get("rent"), dict) else {}
+        rent_summary = c.get("rent_summary") if isinstance(c.get("rent_summary"), dict) else {}
+        j = rent.get("jeonse") if isinstance(rent.get("jeonse"), dict) else {}
+        m = rent.get("monthly") if isinstance(rent.get("monthly"), dict) else {}
+
+        j_cnt = int(j.get("count") if j.get("count") is not None else (rent_summary.get("jeonse_count") or 0))
+        j_med_raw = j.get("median_deposit") if "median_deposit" in j else rent_summary.get("jeonse_median")
+        j_med = j_med_raw if (j_cnt > 0 and j_med_raw is not None) else None
+
+        m_cnt = int(m.get("count") if m.get("count") is not None else (rent_summary.get("monthly_count") or 0))
+        m_dep = m.get("median_deposit") if (m_cnt > 0 and m.get("median_deposit") is not None) else None
+        m_rent = m.get("median_monthly_rent") if (m_cnt > 0 and m.get("median_monthly_rent") is not None) else None
+
+        ratio = c.get("jeonse_ratio_asking_pct")
+        ratio_val = round(float(ratio), 1) if isinstance(ratio, (int, float)) and not isinstance(ratio, bool) else None
+
+        day_complexes[str(cid)] = {
+            "sale": {"count": sale_cnt, "median_asking": sale_med},
+            "jeonse": {"count": j_cnt, "median_deposit": j_med},
+            "monthly": {"count": m_cnt, "median_deposit": m_dep, "median_monthly_rent": m_rent},
+            "bargain_count": int(c.get("bargain_count") or 0),
+            "jeonse_ratio_asking_pct": ratio_val,
+        }
+
+        new_total += int(c.get("new_count") or 0)
+        cut_total += int(c.get("cut_count") or 0)
+        removed_total += int(c.get("removed_count") or 0)
+        if "relisting_count" in c and c.get("relisting_count") is not None:
+            has_relisting_idx = True
+            relisting_total += int(c.get("relisting_count") or 0)
+
+    top_cuts, relisting_from_lists = _extract_top_cuts(list_payloads or [], day_as_of)
+    if not has_relisting_idx:
+        relisting_total = relisting_from_lists
+
+    return {
+        "as_of": day_as_of,
+        "complexes": day_complexes,
+        "changes": {
+            "new": new_total,
+            "cut": cut_total,
+            "removed": removed_total,
+            "relisting": relisting_total,
+        },
+        "top_cuts": top_cuts,
+    }
+
+
+def merge_history_days(
+    existing_history: dict | None,
+    day_entry: dict,
+    *,
+    generated_at: str | None = None,
+    unit_area: int = 84,
+    max_days: int = HISTORY_MAX_DAYS,
+) -> dict:
+    """기존 listings_history.json + 오늘 1일 엔트리 → 같은 as_of 덮어쓰기 · 최근 max_days일 최신순 유지."""
+    existing_days = (existing_history.get("days") or []) if isinstance(existing_history, dict) else []
+    by_day: dict[str, dict] = {}
+    for d in existing_days:
+        if isinstance(d, dict) and d.get("as_of"):
+            by_day[str(d["as_of"])[:10]] = d
+    by_day[str(day_entry["as_of"])[:10]] = day_entry
+
+    sorted_days = sorted(by_day.values(), key=lambda x: str(x.get("as_of") or ""), reverse=True)[:max_days]
+    return {
+        "schema": HISTORY_SCHEMA_VERSION,
+        "generated_at": generated_at or datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
+        "unit_area": int(unit_area or 84),
+        "days": sorted_days,
+        "summary": {
+            "latest": sorted_days[0]["as_of"] if sorted_days else None,
+            "days": len(sorted_days),
+        },
+    }
+
+
+def append_listings_history(out_dir: Path, *, max_days: int = HISTORY_MAX_DAYS) -> dict | None:
+    """out_dir/listings_index.json을 읽어 listings_history.json에 오늘 스냅샷을 append(같은 날 덮어쓰기)한다."""
+    out_dir = Path(out_dir)
+    li = _load_json(out_dir / "listings_index.json")
+    if not isinstance(li, dict) or not li.get("available"):
+        return None
+
+    list_files: set[str] = set()
+    for cblock in (li.get("complexes") or {}).values():
+        if isinstance(cblock, dict) and cblock.get("listings_file"):
+            list_files.add(str(cblock["listings_file"]))
+    list_payloads = [p for fname in sorted(list_files) if isinstance((p := _load_json(out_dir / fname)), dict)]
+
+    day_entry = build_history_day_entry(li, list_payloads=list_payloads)
+    if day_entry is None:
+        return None
+
+    hist_path = out_dir / "listings_history.json"
+    existing = _load_json(hist_path) if hist_path.exists() else None
+    merged = merge_history_days(
+        existing,
+        day_entry,
+        generated_at=li.get("generated_at"),
+        unit_area=int(li.get("unit_area") or 84),
+        max_days=max_days,
+    )
+    _write_json(hist_path, merged)
+    return merged
+
+
+def compute_jeonse_ratio_change(
+    history: dict | None,
+    complex_id: str | int,
+    current_ratio: float | None,
+    current_as_of: str | None = None,
+) -> dict:
+    """이력에서 해당 단지의 직전(가능하면 7일 전 전주, 없으면 직전 점) 전세가율과 변화량(%p)을 계산한다.
+
+    현재값 또는 직전 점이 없으면 None(추정·0 채우기 금지).
+    """
+    if current_ratio is None or isinstance(current_ratio, bool):
+        return {
+            "jeonse_ratio_pct": None,
+            "jeonse_ratio_prev_pct": None,
+            "jeonse_ratio_delta_pct": None,
+        }
+    cur_val = round(float(current_ratio), 1)
+    days = (history.get("days") or []) if isinstance(history, dict) else []
+    cid_str = str(complex_id)
+    cur_ymd = str(current_as_of)[:10] if current_as_of else None
+
+    earlier: list[tuple[str, float]] = []
+    for d in sorted(days, key=lambda x: str((x or {}).get("as_of") or ""), reverse=True):
+        if not isinstance(d, dict) or not d.get("as_of"):
+            continue
+        d_ymd = str(d["as_of"])[:10]
+        if cur_ymd and d_ymd >= cur_ymd:
+            continue
+        c_entry = (d.get("complexes") or {}).get(cid_str)
+        if not isinstance(c_entry, dict):
+            continue
+        r = c_entry.get("jeonse_ratio_asking_pct")
+        if isinstance(r, (int, float)) and not isinstance(r, bool):
+            earlier.append((d_ymd, round(float(r), 1)))
+
+    if not earlier:
+        return {
+            "jeonse_ratio_pct": cur_val,
+            "jeonse_ratio_prev_pct": None,
+            "jeonse_ratio_delta_pct": None,
+        }
+
+    prev_val = earlier[0][1]
+    if cur_ymd:
+        for d_ymd, r_val in earlier:
+            gap = _days_between(d_ymd, cur_ymd)
+            if gap is not None and gap >= 7:
+                prev_val = r_val
+                break
+
+    return {
+        "jeonse_ratio_pct": cur_val,
+        "jeonse_ratio_prev_pct": prev_val,
+        "jeonse_ratio_delta_pct": round(cur_val - prev_val, 1),
+    }
+
+
 def build_listing_alerts(
     out_dir: Path,
     *,
@@ -1872,6 +2147,7 @@ def build_listing_alerts(
     out: list[dict] = []
     list_cache: dict[str, dict] = {}
     prev_ts = existing_sent_at or {}
+    history_data = _load_json(out_dir / "listings_history.json")
 
     for cid_str, idx_block in (li.get("complexes") or {}).items():
         if isinstance(idx_block, dict) and idx_block.get("watch") is False:
@@ -1888,6 +2164,12 @@ def build_listing_alerts(
         block = ((list_cache[fname].get("complexes") or {}).get(cid_str)) or {}
         target_price = targets_by_cid.get(cid_int)
         as_of = block.get("as_of") or (idx_block or {}).get("as_of")
+        jr_change = compute_jeonse_ratio_change(
+            history_data,
+            cid_str,
+            (idx_block or {}).get("jeonse_ratio_asking_pct"),
+            current_as_of=as_of,
+        )
 
         for lst in block.get("listings") or []:
             if lst.get("status") == STATUS_REMOVED:
@@ -1911,6 +2193,11 @@ def build_listing_alerts(
                 "change_pct": lst.get("change_pct"),
                 "gap_pct": lst.get("gap_pct"),
                 "status": lst.get("status"),
+                "relisting": bool(lst.get("relisting", False)),
+                "days_on_market": lst.get("days_on_market"),
+                "jeonse_ratio_pct": jr_change["jeonse_ratio_pct"],
+                "jeonse_ratio_prev_pct": jr_change["jeonse_ratio_prev_pct"],
+                "jeonse_ratio_delta_pct": jr_change["jeonse_ratio_delta_pct"],
                 "is_bargain": lst.get("is_bargain"),
                 "opinion": lst.get("summary_opinion"),
                 "target_price": target_price,
