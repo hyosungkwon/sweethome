@@ -2,18 +2,212 @@
 
 > **읽는 사람**: PC에서 Antigravity(`agy`) / Gemini CLI로 이 저장소를 구현하는 작업자.
 > **먼저 읽을 것**: `AGENTS.md`(버전·검증·보안 규칙, 충돌 시 이 문서보다 우선) → `README.md` → `PHASE13_NEXT_PLAN.md`(Phase 13 실행 계획, **A-1~B-4 전부 완료**) → 이 문서.
-> **작성 기준**: 2026-12-08 22:50 KST · `main` = `726c4a3` · `v1.21.2` · 라이브 <https://hyosungkwon.github.io/sweethome/>
-> **갱신(2026-12-08 22:50)**: 어제 기준(v1.21.0) 이후 `v1.21.1`·`v1.21.2`가 들어와 **현재 버전은 `v1.21.2`** 이다. 그리고 오늘 실측으로 **07:05 PC 자동 수집이 아직 한 번도 저장소에 들어온 적이 없다**는 사실을 확인했다(12-08 데이터가 `source: previous` · 6단지 전부 `stale: true`) → **작업 7**을 신설해 이걸 먼저 끝낸다. **LTV 40% · 6억 상한 · 스트레스 DSR은 구현·테스트 완료 상태**다(v1.7.0, `backend/services/simulator.py` · `region_rules.py` ↔ `regionRules.js`).
-> **갱신(2026-12-07 01:02)**: **작업 6-3 텔레그램 실발송 1통 + 2회차 중복 0건 검증 완료** (`v1.21.0`: PC `backend/.env` 실발송 성공 + 대시보드 기흥 6단지 현재 호가 보드 + 단지 상세 동일 호실 묶기/`stale` 경고 UI 반영). 전월세 API 실측 프로브는 여전히 `403 Forbidden`(활용신청 대기). 남은 것은 **달력 3일(12/07~12/09 07:05) 자동 실행 누적**과 **사용자 선행 3건**(`1040` 목표가 확정, 공공데이터포털 전월세 활용신청, GitHub Secrets `TELEGRAM_*` + NAS n8n v2 임포트)이다.
-> **그래서 지금 최우선은 새 기능이 아니라 `작업 7`(07:05 실측 마감) → `작업 8`(Impeccable UI)이다.** 작업 6의 코드·리허설은 끝났고, 남은 것은 **실제 07:05 수집이 저장소에 들어오는지**를 증명하는 일이다(지금까지 0건). 그 3일 성공 뒤에 B단계(기흥구 30단지) 확장 여부를 사용자에게 묻는다.
-> **작업 순서**: **작업 7 → 작업 8 → 사용자 선행 4건(§6-5)**. 작업 1~5는 전부 완료됐다(다시 만들지 않는다). 작업마다 `git pull --rebase` → `pytest` → `npm run build` → 커밋 → `git push origin main`.
-> **주의**: `.github/workflows/*.yml` 은 **PC에서만** 푸시할 수 있다(Pickle 쪽 GitHub App에 `workflows` 권한 없음). 이 문서의 워크플로 관련 항목은 PC 작업자 몫이다.
-> **PC에서 붙여넣을 한 줄**: `E:\project\2027\sweethome 폴더에서 git pull 후 GEMINI_NEXT_TASKS.md 작업 7(7-1 PC 07:05 자동 수집 진단 1건 · 7-2 Actions 스케줄 지연 문구)를 끝내고, 이어서 작업 8(npx impeccable detect baseline → 모바일 표·차트 가독성)을 진행하고, 각 커밋마다 pytest·npm run build 통과를 확인해 push해줘`
-> **추가(2026-12-04)**: 사용자 요청으로 **작업 5(등록 매물·호가 분석)**를 신설했다. **A단계는 `v1.18.0`~`v1.20.0`에서 완료**(실수집 성공)됐고, 남은 것은 작업 6(운영 검증)이다.
+> **작성 기준**: 2026-12-09 21:10 KST · `main` = `53faeeb` · `v1.22.0` · 라이브 <https://hyosungkwon.github.io/sweethome/>
+> **갱신(2026-12-09 21:10)**: 작업 7(07:05 실수집 마감, `v1.21.3`)·작업 8(Impeccable UI, `v1.22.0`)이 끝났고, 12-09 18:38 PC Playwright 실수집(6단지 84건·`stale:false`)이 저장소에 들어왔다. 다음은 **작업 9(전월세 호가 동시 수집 + 기흥구 15~20단지 확장)** 이다. 실거래 전세 API는 **여전히 `403`·`total_rents 0`** 이므로, 작업 9는 **호가 기반**으로만 계산하고 **실거래 전세와 섞지 않는다**.
+> **작업 순서**: **작업 9-1 → 9-2 → 9-3(계산) → 9-4(웹) → 9-5(확장) → 9-6(PC 러너) → 9-7(검증·버전)**. 작업 1~8은 완료됐다(다시 만들지 않는다). 작업마다 `git pull --rebase` → `pytest` → `npm run build` → 커밋 → `git push origin main`.
+> **PC에서 붙여넣을 한 줄**: `D:\Hyosung\sweethome 폴더에서 git pull 후 GEMINI_NEXT_TASKS.md 작업 9(9-1~9-5)를 순서대로 구현하고, pytest·npm run build·impeccable 0건·390px 넘침 0을 통과해 v1.23.0으로 push해줘`
+> **주의**: `.github/workflows/*.yml` 은 **PC에서만** 푸시할 수 있다(Pickle 403). 작업 9는 **워크플로를 고치지 않는다**(PC 러너와 config·코드만).
 
 ---
 
-## 📉 작업 7. 07:05 자동 수집 실측 마감 — "돌았다"는 증거가 아직 없다 (2026-12-08 실측 · **P0 · 지금 할 작업**)
+## 🏠 작업 9. 전월세 호가 동시 수집 — 호가 기준 전세가율·갭 + 기흥구 15~20단지 확장 (2026-12-09 신설 · **P0 · 지금 할 작업**)
+
+> **왜 필요한가**: 사용자는 매수 판단에서 “매매 호가와 전세 호가의 갭(=매수 후 전세로 돌릴 때 부담)”을 매일 손으로 비교한다. 지금 앱은 **매매 호가만** 모으고, 전세가율은 **국토부 전세 실거래**가 있어야 계산되는데 그 API가 `403`(활용신청 대기)이라 `total_rents 0`이다. 그래서 **네이버 전세·월세 호가를 같은 실행에서 같이 모아** `전세가율(호가)`·`갭(호가)`를 자동 계산한다. 단, **호가와 실거래를 절대 한 숫자로 섞지 않는다**(표기·필드·화면 모두 분리).
+
+### 9-0. 무엇을 만들고 무엇을 만들지 않는가 (경계)
+
+| 구분 | 만든다 | 만들지 않는다 |
+|---|---|---|
+| 데이터 | 네이버 **전세(B1)·월세(B2) 호가**를 매매(A1)와 같은 실행에서 수집 | 공공데이터포털 전월세 실거래 API 호출 변경(활용신청 전까지 그대로 `total_rents 0`) |
+| 계산 | `전세가율(호가) = 전세 호가 중위 / 매매 호가 중위` · `갭(호가) = 매매 호가 중위 − 전세 호가 중위` | 실거래 전세가율(`jeonse_ratio`)·갭(`gap`) 필드 변경 — **기존 실거래 계산은 그대로 둔다** |
+| 화면 | 단지 상세 `전월세 호가` 섹션 · 대시보드 `기흥구 전세가율 보드` | 새 라우트·새 탭 추가(모바일 탭바 5개 유지) |
+| 알림 | 기존 매물 알림 첫 줄에 **전세 요약 1줄** | 새 알림 유형(`LISTING_JEONSE_*`) 추가 — 소음 방지로 **이번에는 만들지 않는다** |
+| 범위 | 기흥역세권 6단지 + 기흥구 84㎡ 거래량 상위 **15~20단지(최소 12)** | 6개 구 전체(C단계) · 84㎡ 외 평형 · 오피스텔·상가·분양권 |
+
+---
+
+### 9-1. [P0] 데이터 계약 — 필드·파일을 먼저 고정한다
+
+**① `config/listing_sources.json`에 거래 유형과 단지별 페이지 예산을 추가한다(기존 키는 유지).**
+```json
+{
+  "trade_types": {
+    "sale":    {"naver": "A1", "label": "매매", "default_pages": 2},
+    "jeonse":  {"naver": "B1", "label": "전세", "default_pages": 1},
+    "monthly": {"naver": "B2", "label": "월세", "default_pages": 1}
+  },
+  "request_policy": {
+    "max_pages_per_complex": 3,
+    "max_requests_total": 160,
+    "max_seconds_total": 900,
+    "delay_seconds": 2.5,
+    "consecutive_block_abort": 3
+  },
+  "sources": {
+    "1040": { "...": "기존 그대로", "watch": true, "pages": {"sale": 3, "jeonse": 2, "monthly": 2} },
+    "17":   { "...": "기존 그대로", "watch": true, "pages": {"sale": 3, "jeonse": 2, "monthly": 2} }
+  }
+}
+```
+- `watch: true` = 대시보드 배지·기존 6단지. 확장 단지는 `watch: false`.
+- `pages`가 없으면 `trade_types.*.default_pages`를 쓴다.
+- **예산 검산(그대로 지킬 것)**: 6단지(3+2+2=7요청/단지) = 42 + 6회 페이지 진입 = 48. 확장 15단지(2+1+1=4요청/단지) = 60 + 15회 = 75. 합계 **123요청 < 160** · 2.5초 간격이면 약 **5분** < 900초. 20단지로 늘리면 143요청 — `max_requests_total 160` 안에서만 허용한다.
+
+**② `frontend/public/data/list_<lawd>_rent.json` (신규 · 전월세 호가 전용)**
+```json
+{"available":true,"generated_at":"2026-12-10 07:05","source":"naver_land_browser","collected_at":"2026-12-10 07:03","as_of":"2026-12-10","unit_area":84,
+ "complexes":{"1040":{"complex_name":"기흥역더퍼스트푸르지오",
+   "jeonse":{"count":7,"min_deposit":68000,"median_deposit":72000,"listings":[
+     {"listing_id":"24…","trade_type":"jeonse","dong":"102","floor":8,"floor_label":"8층","total_floor":37,"area":84.92,"area_label":"84",
+      "deposit":68000,"monthly_rent":0,"prev_deposit":70000,"change_amount":-2000,"change_pct":-2.9,"status":"하락",
+      "first_seen":"2026-12-08","last_seen":"2026-12-10","days_on_market":2,"confirmed_date":"2026-12-07","realtor_count":4}]},
+   "monthly":{"count":9,"min_deposit":10000,"median_deposit":12000,"min_monthly_rent":95,"median_monthly_rent":110,"listings":[…]}}}}
+```
+- **단위**: 금액은 전부 **만원 정수**(매매 파일과 동일). `monthly_rent`는 **만원/월**. 전세는 `monthly_rent: 0`.
+- **`asking_price`를 쓰지 않는다** — 전월세 레코드는 `deposit`(+`monthly_rent`)만 쓴다. 매매 레코드는 지금처럼 `asking_price`를 쓴다. **두 파일을 서로 합치지 않는다.**
+- `listing_id` fallback 해시에 **`trade_type`을 반드시 포함**한다(같은 동·층·면적·보증금이 매매/전세에 동시에 있을 수 있다).
+- `status` ∈ `신규`(오늘 처음) / `하락`(보증금 인하 또는 월세 인하) / `상승` / `유지` / `삭제`(7일 뒤 배열에서 제거). `삭제`를 “계약됨”으로 표기하지 않는다(기존 원칙).
+- `change_pct`는 **보증금 기준**이다. 월세만 바뀐 경우 `rent_change_amount`·`rent_change_pct`를 추가로 넣고 `status`는 `하락`/`상승`으로만 표기한다.
+- `available:false`인 경우 `{"available":false,"reason":"…","generated_at":"…"}`만 쓰고 UI는 “전월세 호가 없음”을 띄운다(추정 금지).
+
+**③ 매매 파일 분할(확장 대응)**
+- `list_<lawd>.json` = **`watch:true` 6단지까지만** (지금 73KB 유지).
+- `list_<lawd>_b.json` = 확장 단지 매매 매물(기본 2페이지). 15단지 × 약 10건 ≈ 60~110KB.
+- `listings_index.json` 각 단지에 `listings_file`(`"list_41463.json"` 또는 `"list_41463_b.json"`)과 `rent_listings_file`(`"list_41463_rent.json"`)을 넣는다. **파일당 250KB 상한**, `listings_index.json`은 **60KB 상한**(넘으면 `rent` 블록을 `rent_summary`로 축약).
+- 대시보드는 **`listings_index.json`만** 읽는다(무거운 `list_*` 로드 금지 — 기존 원칙).
+
+---
+
+### 9-2. [P0] 수집기 — 한 세션에서 매매·전세·월세를 같이 받는다
+
+**파일**: `backend/scripts/collect_listings.py`(정규화·인덱스·파일 쓰기 단일 파이프라인) + `backend/scripts/collect_listings_playwright.py`(브라우저 세션).
+
+1. **세션 재사용**: 단지 페이지는 **매매(A1)로 1회만 진입**해 `authorization`·쿠키를 잡고, 같은 페이지에서 `tradeType`만 `A1→B1→B2`로 바꿔 `fetch`한다(페이지 재진입 금지). B1/B2가 `401/403`이면 **그 단지만** 해당 유형 페이지로 1회 진입해 재시도하고, 그래도 실패하면 그 유형만 `stale` 처리한다(전체 중단 금지).
+2. **정규화**: `normalize_record(..., trade_type="sale")`로 확장한다.
+   - `trade_type`별 가격 필드: 매매=`dealOrWarrantPrc`→`asking_price` · 전세=`dealOrWarrantPrc`→`deposit` · 월세=`dealOrWarrantPrc`→`deposit`, `rentPrc`(없으면 `monthlyRent`)→`monthly_rent`.
+   - `monthly_rent`가 숫자가 아니면 `0`. 보증금이 0/없으면 그 레코드는 버린다.
+   - `parse_naver_articles(payload, ..., trade_type=…)`로 같은 규칙을 적용한다.
+3. **어제 대비**: 이전 `list_<lawd>_rent.json`에서 같은 `listing_id`의 `deposit`·`monthly_rent`를 찾아 `prev_deposit`·`change_*`를 계산한다. 이전 파일이 없으면 `prev_deposit: null`·`status: "신규"`(추정 금지).
+4. **부분 실패 격리**: 단지×거래유형 단위로 성공/실패를 기록한다. 실패한 유형은 **이전 파일의 그 유형을 그대로 유지**하고 `stale:true`·`stale_reason`을 붙인다. 나머지는 정상 갱신.
+5. **차단 시 중단**: `403/429/캡차`는 우회하지 않는다(기존 원칙). **연속 3단지 차단**이면 실행을 멈추고 `result.partial=true`·`blocked_at`을 남긴다(요청 폭주 금지). 성공한 단지분은 저장한다.
+6. **인덱스 계산(단지 단위)** — 표본 3건 미만이면 비율·갭은 `null`(추정 금지).
+   - `rent.jeonse` = `{count, min_deposit, median_deposit, prev_min_deposit, prev_count, new_count, cut_count, removed_count, stale, as_of}`
+   - `rent.monthly` = 위 + `min_monthly_rent, median_monthly_rent, prev_min_monthly_rent, rent_cut_count`
+   - `jeonse_ratio_asking_pct = round(jeonse.median_deposit / sale.median_asking * 100, 1)` (전세 `count>=3` && 매매 `count>=3`)
+   - `gap_asking_manwon = sale.median_asking - jeonse.median_deposit` (같은 조건)
+   - `rent_basis = {sale_median_asking, jeonse_median_deposit, as_of, source}` — 화면 각주용
+   - **기존 `ask_gap_pct`(매매 호가 vs 실거래 매매 중위)와 `jeonse_ratio`(실거래 전세)는 건드리지 않는다.**
+7. **출력 파일**: `list_<lawd>_rent.json`(전월세), `list_<lawd>.json`(watch 매매), `list_<lawd>_b.json`(확장 매매), `listings_index.json`(요약). `--dry-run`은 파일을 쓰지 않고 요약만.
+8. **CLI 추가**: `--trade-types sale,jeonse,monthly`(기본 전부) · `--complex 1040` · `--source naver|manual|none` 기존 유지. `--source none`은 전월세 파일도 `available:false` 경로를 타는지 검증에 쓴다.
+
+---
+
+### 9-3. [P0] 텔레그램 요약 1줄(새 알림 유형 없음)
+
+- `notify_alerts.py`의 기존 매물 알림 **첫 줄 아래**에 단지별 요약 1줄을 넣는다(최대 3단지, 나머지는 “외 N단지”):
+  `· 기흥역더퍼스트 전세 6.8억 · 전세가율(호가) 71% · 갭(호가) 2.8억`
+- 전세 표본 3건 미만이면 `전세 호가 표본 부족(2건)`으로만 쓴다. **갭·전세가율을 0으로 채우지 않는다.**
+- 실거래 전세(`meta.total_rents`)가 0인 동안은 `(호가 기준)` 표기를 **빼지 않는다**.
+
+---
+
+### 9-4. [P0] 웹 UI
+
+**① 단지 상세 `frontend/src/pages/ComplexDetail.jsx` — `ListingBoard` 아래에 `RentBoard` 신설**
+- 상단 토글 `전세 / 월세`(기본 전세). 전환은 로컬 상태만.
+- 4스탯: `전세 최저 보증금` · `전세 중위` · `전세가율(호가)` · `갭(호가)`(매매 호가 중위 − 전세 중위). 각 스탯 아래 각주 `표본 N건 · 호가 기준 · 2026-12-10`.
+- 표/카드 컬럼: 동 · 층 · 전용 · **보증금** · (월세면 **월세**) · 전일 대비 · 확인일 · 배지(`신규`/`보증금 인하`). 기본 정렬 보증금 오름차순.
+- 390px는 **2줄 카드형**(표 아님) · 44px 터치 · `tabular-nums`.
+- `available:false` → `전월세 호가 없음 — 매일 07:05 수집(현재 수집 실패/미지원)`. 추정 문구로 채우지 않는다.
+- **실거래 전세 비교는 이번에 만들지 않는다**: `meta.total_rents === 0`이면 `실거래 전세 데이터 없음(활용신청 대기) — 호가만 표시` 1줄. 실거래 전세가 들어오면 별도 작업으로 `rent_tx` 블록을 붙인다.
+- 기존 `rentMetrics` 카드(실거래 전세가율)와 **한 카드에 섞지 않는다**. 제목도 `전월세 실거래` vs `전월세 호가`로 구분한다.
+
+**② 대시보드 `Dashboard.jsx` — `#district-jeonse-board` 1개 섹션(새 라우트 아님)**
+- `listings_index.json`만 읽어 기흥역세권 6단지 + 확장 단지를 한 표로: `단지 / 매매 호가 중위 / 전세 호가 중위 / 전세가율(호가) / 갭(호가)`. 전세가율 **낮은 순**(= 전세로 돌리기 쉬운 순) 정렬, 기본 8행 + `더 보기`.
+- `watch:true` 6단지는 기존 카드 배지 유지. 확장 단지는 이 보드에만 나온다(카드 추가 금지 — 로비 비대 방지).
+- 갭이 `null`이면 `—` + `표본 부족`.
+
+---
+
+### 9-5. [P0] 기흥구 15~20단지 확장 — 후보 선정은 스크립트, 매핑은 사람 검증
+
+1. **후보 선정(재현 가능)**: `backend/scripts/select_expansion_complexes.py --lawd 41463 --min-area 82 --max-area 87 --months 12 --limit 20 --out config/listing_expansion_candidates.json`
+   - DB 완료 거래(해제·직거래 제외)에서 84㎡ 거래량 상위. 출력 `[{complex_id, complex_name, tx_count_12m, rank}]`.
+   - 기존 6단지(`1040·17·33·37·96·36`)는 제외.
+2. **매핑은 자동 매칭 금지**: 후보마다 `naver_complex_no`를 사람이 확인해 `config/listing_sources.json`에 넣는다(이름 대조는 수집기가 `_name_matches`로 재확인). 확인 실패·불일치 단지는 `enabled:false` + `note`에 사유.
+3. **목표 15단지, 최소 12단지**. 15 미만이면 문서에 “매핑 실패 N건” 목록을 남기고 진행한다(임의로 이름 자동 매칭하지 않는다).
+4. 첫 실행은 `--complex <id> --dry-run`으로 **단지 1개씩** 확인한 뒤 전체 실행. 전체 실행에서 `partial`이면 성공 단지만 커밋하고 실패 단지는 `stale`로 남긴다.
+5. 2회차부터 `prev_*`·`days_on_market`이 채워지는지 확인한다(첫 실행은 전부 `신규`가 정상).
+
+---
+
+### 9-6. [P1] PC 러너·운영
+
+- `scripts/run_listings_pc.ps1`:
+  - 수집 호출에 `--trade-types sale,jeonse,monthly --sync-meta` 추가.
+  - `git add` 대상에 `frontend/public/data/list_41463_rent.json`·`list_41463_b.json`·`listings_index.json`·`meta.json`을 추가(현재 3파일만 커밋하면 신규 파일이 누락된다).
+  - 실행 시간이 길어지므로 `ExecutionTimeLimit`을 **PT20M**으로 올린다(작업 스케줄러 재등록 1회, `schtasks /change /tn SweetHome_Daily_Listings_0705 /RI` 아님 — `register_listings_task.ps1` 값 수정 후 재등록).
+  - 실패 시에도 `logs/listings_pc.log`에 `전월세 유형별 성공/실패 단지 수`를 1줄 남긴다.
+- **Actions 워크플로는 고치지 않는다**(네이버 429로 Actions 수집은 여전히 폴백). PC 러너가 정본이다.
+
+---
+
+### 9-7. [P0] 테스트·검증·버전
+
+**신규 테스트** `backend/tests/test_listings_rent.py` (≥14건)
+| # | 테스트 | 기대 |
+|---|---|---|
+| 1 | `test_parse_jeonse_deposit` | B1 응답 → `deposit=68000`, `monthly_rent=0`, `trade_type="jeonse"` |
+| 2 | `test_parse_monthly_deposit_and_rent` | B2 응답 `dealOrWarrantPrc=10000`, `rentPrc=110` → `deposit=10000`, `monthly_rent=110` |
+| 3 | `test_sale_record_unchanged` | 기존 매매 레코드 필드·`asking_price` diff 0 |
+| 4 | `test_fallback_id_includes_trade_type` | 같은 동·층·면적·가격의 매매/전세 → `listing_id` 다름 |
+| 5 | `test_prev_deposit_second_run` | 2회차에 `prev_deposit`·`change_pct` 숫자, 1회차는 `null` |
+| 6 | `test_status_cut_on_3pct` | 3% 이상 보증금 인하 → `status="하락"`, `cut_count` 증가 |
+| 7 | `test_monthly_rent_cut_tracked` | 보증금 동일·월세 110→100 → `rent_change_pct`, `status="하락"`, `rent_cut_count` |
+| 8 | `test_jeonse_ratio_math` | 매매 중위 105000·전세 중위 75000 → `71.4`, 갭 30000 |
+| 9 | `test_ratio_null_when_sample_lt_3` | 전세 2건 → `jeonse_ratio_asking_pct=None`, `gap=None` |
+| 10 | `test_ratio_null_when_sale_missing` | 매매 표본 없음 → `None`(0으로 채우지 않음) |
+| 11 | `test_partial_failure_keeps_prev_rent` | B1만 실패 → 전세 블록 `stale:true`·이전 값 유지, 월세는 갱신 |
+| 12 | `test_blocked_aborts_after_3` | 429 3연속 → `partial=true`, 성공분 저장·이후 요청 0 |
+| 13 | `test_rent_file_size_cap` | 15단지 기준 `list_41463_rent.json` ≤ 250KB |
+| 14 | `test_source_none_rent_available_false` | `--source none` → 전월세 `available:false` + 기존 매매 동작 불변 |
+
+**검증 치트시트**
+```bash
+git pull --rebase
+python -m py_compile backend/scripts/collect_listings.py backend/scripts/collect_listings_playwright.py \
+  backend/scripts/notify_alerts.py backend/scripts/export_static.py backend/scripts/select_expansion_complexes.py
+pytest -v backend/tests/
+cd frontend && npm ci && npm run build && cd ..
+python backend/scripts/collect_listings_playwright.py --complex 1040 --trade-types sale,jeonse,monthly --dry-run
+python backend/scripts/collect_listings_playwright.py --trade-types sale,jeonse,monthly --sync-meta
+python backend/scripts/notify_alerts.py --dry-run
+npx impeccable detect frontend/src/
+npx impeccable detect --viewport 390x844 "http://localhost:5173/#/complex/1040"
+npx impeccable detect --viewport 390x844 "http://localhost:5173/"
+```
+
+**수용 기준**
+- [ ] 6단지 전세·월세 호가가 `list_41463_rent.json`에 들어오고, `listings_index.json`에 `rent.jeonse`·`rent.monthly`·`jeonse_ratio_asking_pct`·`gap_asking_manwon`이 있다
+- [ ] 1040 상세에서 전세/월세 토글·4스탯·카드형 목록이 뜨고 **호가 기준** 각주가 보인다
+- [ ] 표본 3건 미만 단지는 전세가율·갭이 `null` + `표본 부족`(0%·보합으로 채우지 않음)
+- [ ] 확장 **12~20단지**(목표 15)가 `enabled:true`로 매핑되고, 첫 실수집에서 `available:true`·`stale:false` 단지 ≥ 10
+- [ ] `pytest` 전건 · `npm run build` 성공 · `npx impeccable detect` 5대상 exit 0 · 390px 넘침 0 · 콘솔 0
+- [ ] 기존 매매 `list_41463.json`·`index.ask_gap_pct`·`jeonse_ratio`(실거래) diff 0(전월세 호가는 **추가만**)
+- [ ] `v1.23.0` (`backend/main.py` version · `frontend/src/constants/appVersion.js`) + README 변경 이력
+- [ ] 커밋 분할: ①`feat(v1.23.0): 전월세 호가 수집·정규화` ②`feat: 호가 기준 전세가율·갭 + 단지 상세 전월세 섹션` ③`feat: 기흥구 15~20단지 확장·대시보드 보드` ④`chore: PC 러너·문서`
+
+### 9-8. 하지 말 것(작업 9 특유)
+- **호가와 실거래를 같은 필드에 담지 않는다**. `jeonse_ratio`(실거래)와 `jeonse_ratio_asking_pct`(호가)를 섞지 않는다.
+- 전세 호가가 없는데 “전세가율 0%”·“갭 0”을 만들지 않는다(`null` + 사유).
+- 이름으로 네이버 단지번호를 **자동 매칭하지 않는다**(`_name_matches`는 검증용).
+- `403/429/캡차`를 우회하지 않는다(프록시·UA 회전·쿠키 재사용 금지).
+- 전세·월세 매물을 84㎡ 매매 표에 섞지 않는다(별도 파일·별도 타입).
+- `frontend/public/data/*.json` 수동 편집 금지 · `.github/workflows/*.yml` 수정 금지(PC만).
+
+---
+
+## 📉 작업 7. 07:05 자동 수집 실측 마감 — "돌았다"는 증거가 아직 없다 (2026-12-08 실측 · **✅ 완료 `v1.21.3`**)
 
 > **작업 7이 최우선인 이유**: 작업 6의 코드·리허설은 끝났지만 **07:05 자동 수집이 저장소에 들어온 날은 아직 하루도 없다.** 데이터가 안 들어오면 웹·텔레그램이 어제 값을 오늘 값처럼 보여 준다(화면엔 `stale` 배지만 붙는다). 새 기능·UI보다 이걸 먼저 끝낸다.
 
@@ -542,4 +736,4 @@ python backend/scripts/notify_alerts.py --dry-run
 gh run list -R hyosungkwon/sweethome --limit 5
 ```
 
-*기준 커밋 `726c4a3`(`v1.21.2`, 2026-12-08 16:30 KST) · 2026-12-08 22:50 갱신 · 다음: **작업 7-1(07:05 실측 진단)** → 7-2(스케줄 지연 표기) → **작업 8(Impeccable)** → 성공 3일 누적 후 B단계 확장 여부를 사용자에게 묻는다*
+*기준 커밋 `53faeeb`(`v1.22.0`, 2026-12-09) · 2026-12-09 21:10 갱신 · 다음: **작업 9-1~9-7(전월세 호가 + 기흥구 15~20단지 확장)** → 사용자 선행 4건(§6-5)*
