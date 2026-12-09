@@ -653,3 +653,116 @@ def test_relisted_removed_listing_id_not_duplicated():
     assert ids == ["J-RELIST-1"]
     assert merged[0]["status"] == "신규"
     assert newly_removed == 0
+
+
+# ── 17. 확장 후보 선정 스크립트 (해제·직거래·기존 6단지 제외 · 12개월·82~87㎡ 필터) ──
+def test_select_expansion_complexes_sqlite_and_snapshot(tmp_path):
+    import sqlite3
+    from scripts.select_expansion_complexes import select_expansion_complexes
+
+    # 1) SQLite 경로 검증
+    db_path = tmp_path / "test.db"
+    con = sqlite3.connect(db_path)
+    con.executescript(
+        """
+        CREATE TABLE complexes (id INTEGER PRIMARY KEY, name TEXT, dong_code TEXT, address TEXT, build_year INTEGER);
+        CREATE TABLE transactions (
+            id INTEGER PRIMARY KEY, complex_id INTEGER, deal_date TEXT,
+            price INTEGER, floor INTEGER, area REAL, deal_type TEXT, is_canceled INTEGER
+        );
+        INSERT INTO complexes VALUES (1040, '기흥역더퍼스트푸르지오', '4146310200', '기흥역로', 2018);
+        INSERT INTO complexes VALUES (84, '블루밍구성더센트럴', '4146311300', '연원로42번길', 2000);
+        INSERT INTO complexes VALUES (13, '용인기흥효성해링턴플레이스', '4146311100', '덕영대로2077번길', 2019);
+        INSERT INTO complexes VALUES (999, '수지단지', '4146510100', '풍덕천로', 2015);
+
+        -- watch 6단지(1040): 제외돼야 함
+        INSERT INTO transactions VALUES (1, 1040, '2026-11-01', 100000, 10, 84.92, '중개거래', 0);
+        INSERT INTO transactions VALUES (2, 1040, '2026-10-01', 100000, 11, 84.92, '중개거래', 0);
+        -- 84: 유효 3건 + 해제 1건 + 직거래 1건 + 59㎡ 1건 + 13개월 전 1건 → 최종 3건
+        INSERT INTO transactions VALUES (3, 84, '2026-11-10', 80000, 5, 84.82, '중개거래', 0);
+        INSERT INTO transactions VALUES (4, 84, '2026-06-10', 81000, 6, 84.82, '중개거래', 0);
+        INSERT INTO transactions VALUES (5, 84, '2026-01-10', 79000, 7, 84.82, '', 0);
+        INSERT INTO transactions VALUES (6, 84, '2026-11-11', 80000, 8, 84.82, '중개거래', 1);
+        INSERT INTO transactions VALUES (7, 84, '2026-11-12', 80000, 9, 84.82, '직거래', 0);
+        INSERT INTO transactions VALUES (8, 84, '2026-11-13', 60000, 9, 59.99, '중개거래', 0);
+        INSERT INTO transactions VALUES (9, 84, '2025-10-01', 78000, 9, 84.82, '중개거래', 0);
+        -- 13: 유효 1건
+        INSERT INTO transactions VALUES (10, 13, '2026-11-05', 90000, 12, 84.92, '중개거래', 0);
+        -- 다른 구(41465): 제외돼야 함
+        INSERT INTO transactions VALUES (11, 999, '2026-11-05', 90000, 12, 84.92, '중개거래', 0);
+        """
+    )
+    con.close()
+
+    res_db = select_expansion_complexes(
+        lawd="41463", min_area=82.0, max_area=87.0, months=12, limit=10, db_path=db_path, ref_date="2026-12-08"
+    )
+    assert [r["complex_id"] for r in res_db] == [84, 13]
+    assert res_db[0]["tx_count_12m"] == 3
+    assert res_db[0]["rank"] == 1
+    assert res_db[1]["tx_count_12m"] == 1
+    assert res_db[1]["rank"] == 2
+
+    # 2) 정적 스냅샷 폴백 검증
+    snap_dir = tmp_path / "snap"
+    snap_dir.mkdir()
+    (snap_dir / "meta.json").write_text(json.dumps({"data_latest_deal_date": "2026-12-08"}), encoding="utf-8")
+    (snap_dir / "complexes.json").write_text(
+        json.dumps([
+            {"id": 1040, "name": "기흥역더퍼스트푸르지오", "dong_code": "4146310200", "address": "기흥역로", "build_year": 2018},
+            {"id": 84, "name": "블루밍구성더센트럴", "dong_code": "4146311300", "address": "연원로42번길", "build_year": 2000},
+            {"id": 13, "name": "용인기흥효성해링턴플레이스", "dong_code": "4146311100", "address": "덕영대로2077번길", "build_year": 2019},
+        ], ensure_ascii=False),
+        encoding="utf-8",
+    )
+    (snap_dir / "tx_41463.json").write_text(
+        json.dumps({
+            "1040": [[1, 1, "2026-11-01", 100000, 10, 84.92, 2, 0]],
+            "84": [
+                [2, 1, "2026-11-10", 80000, 5, 84.82, 2, 0],
+                [3, 1, "2026-11-11", 80000, 6, 84.82, 1, 0],  # 직거래 제외
+                [4, 1, "2026-11-12", 80000, 7, 84.82, 2, 1],  # 해제 제외
+            ],
+            "13": [
+                [5, 1, "2026-11-05", 90000, 12, 84.92, 2, 0],
+                [6, 1, "2026-10-05", 89000, 11, 84.92, 0, 0],
+            ],
+        }),
+        encoding="utf-8",
+    )
+    res_snap = select_expansion_complexes(
+        lawd="41463", min_area=82.0, max_area=87.0, months=12, limit=10, db_path=tmp_path / "missing.db", data_dir=snap_dir
+    )
+    assert [r["complex_id"] for r in res_snap] == [13, 84]
+    assert res_snap[0]["tx_count_12m"] == 2
+    assert res_snap[1]["tx_count_12m"] == 1
+
+
+# ── 18. config/listing_sources.json 확장 단지 예산·매핑 계약 검증 (작업 9-5) ──
+def test_listing_sources_expansion_budget_and_contract():
+    cfg_path = Path(__file__).resolve().parents[2] / "config" / "listing_sources.json"
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    sources = cfg["sources"]
+    policy = cfg["request_policy"]
+    tcfg = cfg["trade_types"]
+
+    watch_enabled = [k for k, v in sources.items() if v.get("watch") is True and v.get("enabled") is True]
+    exp_enabled = [k for k, v in sources.items() if v.get("watch") is False and v.get("enabled") is True]
+    assert set(watch_enabled) == {"1040", "17", "33", "37", "96", "36"}
+    assert 12 <= len(exp_enabled) <= 20
+
+    # 모든 활성 단지는 수동 확인된 naver_complex_no 보유
+    for cid in watch_enabled + exp_enabled:
+        assert sources[cid].get("naver_complex_no"), f"complex {cid} missing naver_complex_no"
+
+    # 최대 요청 예산 검산: (단지당 페이지 진입 1회 + sale/jeonse/monthly 페이지 수) 합계 <= max_requests_total(160)
+    total_budget = 0
+    for cid in watch_enabled + exp_enabled:
+        pages = sources[cid].get("pages") or {}
+        req_per_c = 1 + sum(
+            int(pages.get(tt, tcfg[tt]["default_pages"]))
+            for tt in ("sale", "jeonse", "monthly")
+        )
+        total_budget += req_per_c
+    assert total_budget <= int(policy["max_requests_total"])
+

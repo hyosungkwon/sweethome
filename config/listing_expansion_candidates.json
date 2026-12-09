@@ -1,0 +1,182 @@
+[
+  {
+    "complex_id": 84,
+    "complex_name": "블루밍구성더센트럴",
+    "tx_count_12m": 89,
+    "rank": 1,
+    "address": "연원로42번길",
+    "build_year": 2000,
+    "unit_area_hint": 84.82
+  },
+  {
+    "complex_id": 13,
+    "complex_name": "용인기흥효성해링턴플레이스",
+    "tx_count_12m": 70,
+    "rank": 2,
+    "address": "덕영대로2077번길",
+    "build_year": 2019,
+    "unit_area_hint": 84.92
+  },
+  {
+    "complex_id": 59,
+    "complex_name": "신동백롯데캐슬에코1단지",
+    "tx_count_12m": 66,
+    "rank": 3,
+    "address": "동백죽전대로527번길",
+    "build_year": 2013,
+    "unit_area_hint": 84.85
+  },
+  {
+    "complex_id": 99,
+    "complex_name": "죽현마을아이파크",
+    "tx_count_12m": 63,
+    "rank": 4,
+    "address": "보정로",
+    "build_year": 2004,
+    "unit_area_hint": 84.76
+  },
+  {
+    "complex_id": 7,
+    "complex_name": "기흥역롯데캐슬스카이",
+    "tx_count_12m": 61,
+    "rank": 5,
+    "address": "중부대로",
+    "build_year": 2014,
+    "unit_area_hint": 84.89
+  },
+  {
+    "complex_id": 79,
+    "complex_name": "금화마을4단지주공그린빌",
+    "tx_count_12m": 61,
+    "rank": 6,
+    "address": "금화로58번길",
+    "build_year": 2001,
+    "unit_area_hint": 84.43
+  },
+  {
+    "complex_id": 77,
+    "complex_name": "기흥파크뷰",
+    "tx_count_12m": 55,
+    "rank": 7,
+    "address": "기흥로116번길",
+    "build_year": 2004,
+    "unit_area_hint": 84.98
+  },
+  {
+    "complex_id": 94,
+    "complex_name": "파크시엘",
+    "tx_count_12m": 52,
+    "rank": 8,
+    "address": "새천년로",
+    "build_year": 2004,
+    "unit_area_hint": 84.98
+  },
+  {
+    "complex_id": 45,
+    "complex_name": "휴먼시아물푸레마을3단지",
+    "tx_count_12m": 50,
+    "rank": 9,
+    "address": "구성3로",
+    "build_year": 2008,
+    "unit_area_hint": 84.85
+  },
+  {
+    "complex_id": 30,
+    "complex_name": "신동백서해그랑블2차",
+    "tx_count_12m": 48,
+    "rank": 10,
+    "address": "언동로217번길",
+    "build_year": 2014,
+    "unit_area_hint": 84.81
+  },
+  {
+    "complex_id": 35,
+    "complex_name": "쌍용(3단지)",
+    "tx_count_12m": 47,
+    "rank": 11,
+    "address": "중부대로788번길",
+    "build_year": 2002,
+    "unit_area_hint": 84.89
+  },
+  {
+    "complex_id": 165,
+    "complex_name": "흥덕마을동원로얄듀크",
+    "tx_count_12m": 47,
+    "rank": 12,
+    "address": "흥덕중앙로105번길",
+    "build_year": 2010,
+    "unit_area_hint": 84.69
+  },
+  {
+    "complex_id": 60,
+    "complex_name": "센트럴파크원",
+    "tx_count_12m": 45,
+    "rank": 13,
+    "address": "서천서로",
+    "build_year": 2012,
+    "unit_area_hint": 84.9
+  },
+  {
+    "complex_id": 48,
+    "complex_name": "한보라더힐",
+    "tx_count_12m": 41,
+    "rank": 14,
+    "address": "한보라1로",
+    "build_year": 2008,
+    "unit_area_hint": 84.95
+  },
+  {
+    "complex_id": 119,
+    "complex_name": "강남마을한라비발디",
+    "tx_count_12m": 38,
+    "rank": 15,
+    "address": "강남동로",
+    "build_year": 2004,
+    "unit_area_hint": 84.99
+  },
+  {
+    "complex_id": 70,
+    "complex_name": "SK",
+    "tx_count_12m": 37,
+    "rank": 16,
+    "address": "예현로",
+    "build_year": 2002,
+    "unit_area_hint": 84.46
+  },
+  {
+    "complex_id": 161,
+    "complex_name": "호반써밋레이크파크",
+    "tx_count_12m": 37,
+    "rank": 17,
+    "address": "흥덕1로79번길",
+    "build_year": 2009,
+    "unit_area_hint": 84.96
+  },
+  {
+    "complex_id": 19,
+    "complex_name": "백현마을경남아너스빌",
+    "tx_count_12m": 36,
+    "rank": 18,
+    "address": "동백8로131번길",
+    "build_year": 2006,
+    "unit_area_hint": 84.98
+  },
+  {
+    "complex_id": 56,
+    "complex_name": "광교호수아델리움",
+    "tx_count_12m": 36,
+    "rank": 19,
+    "address": "흥덕2로118번길",
+    "build_year": 2010,
+    "unit_area_hint": 84.83
+  },
+  {
+    "complex_id": 82,
+    "complex_name": "흥덕우미린 레이크포레",
+    "tx_count_12m": 36,
+    "rank": 20,
+    "address": "흥덕2로118번길",
+    "build_year": 2009,
+    "unit_area_hint": 84.99
+  }
+]

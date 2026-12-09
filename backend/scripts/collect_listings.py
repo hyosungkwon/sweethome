@@ -1507,6 +1507,8 @@ def run_collect(
 
     for cid, meta in sources.items():
         cid = str(cid)
+        if not meta.get("enabled", True) and cid not in records_by_complex and cid not in rent_records_by_complex:
+            continue
         lawd = str(meta.get("lawd_cd") or "41463")
         is_watch = bool(meta.get("watch", True))
         sale_file_name = f"list_{lawd}.json" if is_watch else f"list_{lawd}_b.json"
