@@ -3,9 +3,9 @@ import { useProfile } from '../context/ProfileContext'
 import { formatPrice, getAffordability, getRegionRule } from '../constants/regionRules'
 
 const AFFORD_BADGE = {
-  ok:    { label: '매수가능', cls: 'bg-green-900/30 border-green-700/70 text-green-400' },
-  tight: { label: '빠듯',     cls: 'bg-yellow-900/30 border-yellow-700/70 text-yellow-400' },
-  no:    { label: '예산초과', cls: 'bg-gray-800 border-gray-700 text-gray-500' },
+  ok:    { label: '매수가능', cls: 'bg-green-900/30 border-green-700/70 text-green-300' },
+  tight: { label: '빠듯',     cls: 'bg-yellow-900/30 border-yellow-700/70 text-yellow-300' },
+  no:    { label: '예산초과', cls: 'bg-gray-800 border-gray-700 text-gray-300' },
 }
 
 const DISCOUNT_BADGE = {
@@ -36,12 +36,12 @@ export default function ComplexCard({ complex, onSelect, showRegion = false, pro
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 flex-wrap">
             {rule && rule.shortName !== '기타' && (
-              <span className="px-1.5 py-0.5 text-[10px] rounded bg-gray-800 border border-gray-700 text-gray-400">
+              <span className="px-1.5 py-0.5 text-xs rounded bg-gray-800 border border-gray-700 text-gray-300">
                 {rule.shortFullName}
               </span>
             )}
             {badge && (
-              <span className={`px-1.5 py-0.5 text-[10px] rounded border font-medium ${badge.cls}`}>
+              <span className={`px-1.5 py-0.5 text-xs rounded border font-medium ${badge.cls}`}>
                 {badge.label}
               </span>
             )}
@@ -51,40 +51,40 @@ export default function ComplexCard({ complex, onSelect, showRegion = false, pro
           </h3>
         </div>
         {complex.build_year && (
-          <span className="flex-shrink-0 text-xs text-gray-500 mt-0.5">
+          <span className="flex-shrink-0 text-xs text-gray-400 mt-0.5 tabular-nums">
             {complex.build_year}년
           </span>
         )}
       </div>
 
       <div className="flex items-baseline justify-between gap-2 mb-1.5">
-        <span className="text-xs text-gray-500">최근 실거래가</span>
+        <span className="text-xs text-gray-400">최근 실거래가</span>
         <div className="flex items-center gap-1.5">
           {complex.discount_badge && DISCOUNT_BADGE[complex.discount_badge] && (
-            <span className={`px-1.5 py-0.5 text-[10px] rounded border font-semibold ${DISCOUNT_BADGE[complex.discount_badge].cls}`}>
+            <span className={`px-1.5 py-0.5 text-xs rounded border font-semibold ${DISCOUNT_BADGE[complex.discount_badge].cls}`}>
               {DISCOUNT_BADGE[complex.discount_badge].label}
             </span>
           )}
-          <span className="text-base font-bold text-blue-400">
+          <span className="text-base font-bold text-blue-400 tabular-nums whitespace-nowrap">
             {formatPrice(complex.recent_price)}
           </span>
         </div>
       </div>
       {complex.discount_pct != null && complex.discount_ref_price > 0 && (
-        <p className="text-[11px] text-gray-400 text-right mb-2">
+        <p className="text-xs text-gray-400 text-right mb-2 tabular-nums">
           직전 3개월 중위 {formatPrice(complex.discount_ref_price)} 대비{' '}
-          <span className={complex.discount_pct >= 2 ? 'text-red-400 font-semibold' : complex.discount_pct <= -5 ? 'text-purple-400 font-semibold' : 'text-gray-300'}>
+          <span className={complex.discount_pct >= 2 ? 'text-red-400 font-semibold' : complex.discount_pct <= -5 ? 'text-purple-300 font-semibold' : 'text-gray-300'}>
             {complex.discount_pct > 0 ? `-${complex.discount_pct}%` : `+${Math.abs(complex.discount_pct)}%`}
           </span>
-          <span className="text-gray-600 ml-1">({complex.discount_sample_count}건)</span>
+          <span className="text-gray-400 ml-1">({complex.discount_sample_count}건)</span>
         </p>
       )}
 
-      <div className="flex items-center justify-between text-xs text-gray-500 pt-2 border-t border-gray-800/70 gap-2">
+      <div className="flex items-center justify-between text-xs text-gray-400 pt-2 border-t border-gray-800/70 gap-2 tabular-nums">
         <span>{complex.recent_date || '거래일 없음'}</span>
         <span className="flex items-center gap-2 flex-shrink-0">
           {profileMeta?.station && profileMeta?.walk_min != null ? (
-            <span className="text-blue-400/90">{profileMeta.station} {profileMeta.walk_min}분</span>
+            <span className="text-blue-400">{profileMeta.station} {profileMeta.walk_min}분</span>
           ) : null}
           {(complex.total_units || profileMeta?.units) ? (
             <span>{(complex.total_units || profileMeta.units).toLocaleString()}세대</span>
@@ -94,7 +94,7 @@ export default function ComplexCard({ complex, onSelect, showRegion = false, pro
       </div>
 
       {complex.address && (
-        <p className="mt-2 text-xs text-gray-600 truncate">{complex.address}</p>
+        <p className="mt-2 text-xs text-gray-400 truncate">{complex.address}</p>
       )}
     </div>
   )

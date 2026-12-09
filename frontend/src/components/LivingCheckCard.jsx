@@ -27,10 +27,10 @@ export function monthsUntilElemEntry(targetYear = 2028, targetMonth = 3) {
 }
 
 function gradeBadge(status) {
-  if (status === 'good') return { icon: '✅', cls: 'text-emerald-400 bg-emerald-950/30 border-emerald-800/60' }
-  if (status === 'warn') return { icon: '⚠️', cls: 'text-yellow-400 bg-yellow-950/30 border-yellow-800/60' }
-  if (status === 'bad') return { icon: '❌', cls: 'text-red-400 bg-red-950/30 border-red-800/60' }
-  return { icon: '➖', cls: 'text-gray-500 bg-gray-900 border-gray-800' }
+  if (status === 'good') return { icon: '✅', cls: 'text-emerald-300 bg-emerald-950/35' }
+  if (status === 'warn') return { icon: '⚠️', cls: 'text-yellow-300 bg-yellow-950/30' }
+  if (status === 'bad') return { icon: '❌', cls: 'text-red-300 bg-red-950/30' }
+  return { icon: '➖', cls: 'text-gray-300 bg-gray-800/50' }
 }
 
 function buildRows(profile) {
@@ -141,7 +141,7 @@ export default function LivingCheckCard({ complexId, complexName, complexProfile
       <div className="rounded-xl border border-gray-800 bg-gray-900/70 p-3 space-y-2.5 text-xs">
         <div className="flex items-center justify-between gap-2">
           <p className="font-bold text-gray-100 truncate">{complexName || complexProfile?.name || `단지 #${complexId}`}</p>
-          <span className="px-1.5 py-0.5 text-[10px] rounded bg-indigo-900/40 border border-indigo-700/60 text-indigo-300 flex-shrink-0">
+          <span className="px-1.5 py-0.5 text-xs rounded bg-indigo-900/40 border border-indigo-700/60 text-indigo-300 flex-shrink-0">
             초등입학 {elemMonths > 0 ? `D-${elemMonths}개월` : '입학완료'}
           </span>
         </div>
@@ -150,7 +150,7 @@ export default function LivingCheckCard({ complexId, complexName, complexProfile
             const b = gradeBadge(r.status)
             return (
               <div key={r.label} className="flex items-start justify-between gap-2">
-                <span className="text-gray-500 flex-shrink-0">{b.icon} {r.label}</span>
+                <span className="text-gray-400 flex-shrink-0">{b.icon} {r.label}</span>
                 <span className="text-gray-200 text-right">{r.value}</span>
               </div>
             )
@@ -159,18 +159,18 @@ export default function LivingCheckCard({ complexId, complexName, complexProfile
         {tags.length > 0 && (
           <div className="flex flex-wrap gap-1 pt-1 border-t border-gray-800">
             {tags.map(t => (
-              <span key={t} className="px-1.5 py-0.5 text-[10px] rounded bg-blue-900/30 border border-blue-800/60 text-blue-300">
+              <span key={t} className="px-1.5 py-0.5 text-xs rounded bg-blue-900/30 border border-blue-800/60 text-blue-300">
                 #{t}
               </span>
             ))}
           </div>
         )}
         {noteText ? (
-          <p className="text-[11px] text-gray-300 bg-gray-800/60 rounded p-2 whitespace-pre-line leading-relaxed">
+          <p className="text-xs text-gray-300 bg-gray-800/60 rounded p-2 whitespace-pre-line leading-relaxed">
             📝 {noteText}
           </p>
         ) : (
-          <p className="text-[11px] text-gray-600">등록된 내 메모 없음</p>
+          <p className="text-xs text-gray-400">등록된 내 메모 없음</p>
         )}
       </div>
     )
@@ -181,7 +181,7 @@ export default function LivingCheckCard({ complexId, complexName, complexProfile
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h2 className="text-sm font-semibold text-gray-200">실거주 체크카드 · 통학/출퇴근/생활권 메모</h2>
-          <p className="text-xs text-gray-500 mt-0.5">
+          <p className="text-xs text-gray-400 mt-0.5">
             공개 확인 자료(미확인은 미등록 표기)와 내 임장 메모를 함께 관리합니다 (내 정보 백업 자동 포함)
           </p>
         </div>
@@ -195,20 +195,20 @@ export default function LivingCheckCard({ complexId, complexName, complexProfile
         {rows.map(r => {
           const b = gradeBadge(r.status)
           return (
-            <div key={r.label} className={`rounded-xl p-3 border ${b.cls}`}>
+            <div key={r.label} className={`rounded-lg p-3 ${b.cls}`}>
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[11px] opacity-80">{r.label}</span>
+                <span className="text-xs">{r.label}</span>
                 <span className="text-xs">{b.icon}</span>
               </div>
               <p className="text-xs sm:text-sm font-semibold text-gray-100 mt-1">{r.value}</p>
-              {r.sub && <p className="text-[10px] text-gray-400 mt-0.5 leading-snug">{r.sub}</p>}
+              {r.sub && <p className="text-xs text-gray-300 mt-0.5 leading-snug">{r.sub}</p>}
             </div>
           )
         })}
       </div>
 
       {complexProfile?.note && (
-        <p className="text-xs text-gray-400 bg-gray-900/60 border border-gray-800 rounded-lg px-3 py-2">
+        <p className="text-xs text-gray-300 pt-2 border-t border-gray-800">
           ℹ️ {complexProfile.note}
         </p>
       )}
@@ -217,7 +217,7 @@ export default function LivingCheckCard({ complexId, complexName, complexProfile
       <div className="pt-3 border-t border-gray-800 space-y-2.5">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <span className="text-xs font-medium text-gray-300">내 임장·생활권 메모</span>
-          {updatedAt && <span className="text-[11px] text-gray-500">최근 수정: {updatedAt}</span>}
+          {updatedAt && <span className="text-xs text-gray-400">최근 수정: {updatedAt}</span>}
         </div>
         <div className="flex items-center gap-1.5 flex-wrap">
           {NOTE_TAGS.map(t => {
@@ -227,10 +227,10 @@ export default function LivingCheckCard({ complexId, complexName, complexProfile
                 key={t}
                 type="button"
                 onClick={() => toggleTag(t)}
-                className={`px-2 py-1 text-[11px] rounded-md border transition-colors ${
+                className={`min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 text-xs rounded-md border transition-colors ${
                   active
-                    ? 'bg-blue-600/30 border-blue-500 text-blue-300'
-                    : 'bg-gray-900 border-gray-700 text-gray-400 hover:text-gray-200'
+                    ? 'bg-blue-600/30 border-blue-500 text-blue-200'
+                    : 'bg-gray-900 border-gray-700 text-gray-300 hover:text-white'
                 }`}
               >
                 #{t}
@@ -243,14 +243,14 @@ export default function LivingCheckCard({ complexId, complexName, complexProfile
           value={noteText}
           onChange={e => setNoteText(e.target.value)}
           placeholder="예: 구갈초 통학로 횡단보도 1회, 오후 5시 도로 소음 양호, 지하주차장 엘리베이터 직결..."
-          className="w-full px-3 py-2 text-xs bg-gray-800/80 border border-gray-700 rounded-lg text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500"
+          className="w-full px-3 py-2 text-xs bg-gray-800/80 border border-gray-700 rounded-lg text-gray-100 placeholder-gray-400 focus:outline-none focus:border-blue-500"
         />
         <div className="flex items-center justify-end gap-2">
           {savedFlash && <span className="text-xs text-emerald-400">✓ 저장됨</span>}
           <button
             type="button"
             onClick={handleSaveNote}
-            className="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors"
+            className="min-h-[44px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors"
           >
             메모 저장
           </button>

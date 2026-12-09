@@ -141,11 +141,11 @@ function CandidatePickerModal({ onSelect, onClose }) {
               value={query}
               onChange={e => setQuery(e.target.value)}
               placeholder="단지명 검색 (예: 기흥역, 푸르지오, 분당, 수지...)"
-              className="w-full px-3 py-2 text-sm bg-gray-800 border border-gray-700 rounded-lg text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500"
+              className="w-full px-3 py-2 text-sm bg-gray-800 border border-gray-700 rounded-lg text-gray-100 placeholder-gray-400 focus:outline-none focus:border-blue-500"
               autoFocus
             />
             <div className="flex-1 overflow-y-auto divide-y divide-gray-800">
-              {loading && <p className="text-xs text-gray-500 py-4 text-center">검색 중...</p>}
+              {loading && <p className="text-xs text-gray-400 py-4 text-center">검색 중...</p>}
               {!loading && results.map(c => (
                 <button
                   key={c.id}
@@ -154,9 +154,9 @@ function CandidatePickerModal({ onSelect, onClose }) {
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-gray-200 truncate">{c.name}</p>
-                    <p className="text-[11px] text-gray-500 truncate">{c.address || c.dong_code}</p>
+                    <p className="text-xs text-gray-400 truncate">{c.address || c.dong_code}</p>
                   </div>
-                  <span className="text-xs font-semibold text-blue-400 flex-shrink-0">
+                  <span className="text-xs font-semibold text-blue-400 flex-shrink-0 tabular-nums">
                     {c.recent_price ? formatPrice(c.recent_price) : '-'}
                   </span>
                 </button>
@@ -367,24 +367,24 @@ export default function CompareCost() {
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-lg sm:text-xl font-bold text-gray-100">후보 단지 총부대비용 통합 비교</h1>
-            <span className="px-2 py-0.5 text-[11px] rounded bg-blue-900/40 border border-blue-700/70 text-blue-300">
+            <span className="px-2 py-0.5 text-xs rounded bg-blue-900/40 border border-blue-700/70 text-blue-300">
               실제 세율표 · 대출 · 손익분기 통합
             </span>
           </div>
-          <p className="text-xs sm:text-sm text-gray-500 mt-1">
+          <p className="text-xs sm:text-sm text-gray-400 mt-1">
             후보 2~3개 단지의 LTV·한도캡·취득세(지방세법)·중개보수(VAT)·월 원리금·10년 총비용·손익분기를 한 표에서 비교합니다.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Link
             to="/side-compare"
-            className="px-3 py-1.5 text-xs rounded-lg border border-gray-700 text-gray-300 hover:border-blue-600 hover:text-blue-400 transition-colors"
+            className="inline-flex items-center min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs rounded-lg border border-gray-700 text-gray-300 hover:border-blue-600 hover:text-blue-400 transition-colors"
           >
             시세·점수 비교 ↗
           </Link>
           <button
             onClick={handleShareUrl}
-            className="px-3 py-1.5 text-xs rounded-lg bg-blue-600/20 border border-blue-600 text-blue-300 hover:bg-blue-600/30 transition-colors"
+            className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs rounded-lg bg-blue-600/20 border border-blue-600 text-blue-300 hover:bg-blue-600/30 transition-colors"
           >
             {copied ? '✓ 링크 복사됨' : '🔗 비교 조건 공유'}
           </button>
@@ -408,13 +408,13 @@ export default function CompareCost() {
           <NumField label="부부합산 연소득 (만원)" value={common.annual_income} step={1000} onChange={v => setCommon(p => ({ ...p, annual_income: v }))} hint={fmtMan(common.annual_income)} />
           <NumField label="대출 금리 (%)" value={common.interest_rate} step={0.1} float onChange={v => setCommon(p => ({ ...p, interest_rate: v }))} hint={`심사 ${(common.interest_rate + 3).toFixed(1)}%`} />
           <div>
-            <label className="block text-[11px] text-gray-500 mb-1">대출 기간</label>
+            <label className="block text-xs text-gray-400 mb-1">대출 기간</label>
             <div className="grid grid-cols-3 gap-1">
               {[20, 30, 40].map(yr => (
                 <button
                   key={yr}
                   onClick={() => setCommon(p => ({ ...p, loan_period: yr }))}
-                  className={`py-1.5 rounded border text-xs ${common.loan_period === yr ? 'bg-blue-600 border-blue-500 text-white' : 'bg-gray-800 border-gray-700 text-gray-400'}`}
+                  className={`min-h-[44px] sm:min-h-0 py-2 sm:py-1.5 rounded border text-xs ${common.loan_period === yr ? 'bg-blue-600 border-blue-500 text-white' : 'bg-gray-800 border-gray-700 text-gray-300'}`}
                 >
                   {yr}년
                 </button>
@@ -422,7 +422,7 @@ export default function CompareCost() {
             </div>
           </div>
           <div>
-            <label className="block text-[11px] text-gray-500 mb-1">상환 방식</label>
+            <label className="block text-xs text-gray-400 mb-1">상환 방식</label>
             <div className="grid grid-cols-2 gap-1">
               {[
                 { key: 'equal_payment', label: '원리금균등' },
@@ -431,7 +431,7 @@ export default function CompareCost() {
                 <button
                   key={opt.key}
                   onClick={() => setCommon(p => ({ ...p, repayment_type: opt.key }))}
-                  className={`py-1.5 rounded border text-[11px] ${common.repayment_type === opt.key ? 'bg-blue-600 border-blue-500 text-white' : 'bg-gray-800 border-gray-700 text-gray-400'}`}
+                  className={`min-h-[44px] sm:min-h-0 py-2 sm:py-1.5 rounded border text-xs ${common.repayment_type === opt.key ? 'bg-blue-600 border-blue-500 text-white' : 'bg-gray-800 border-gray-700 text-gray-300'}`}
                 >
                   {opt.label}
                 </button>
@@ -439,7 +439,7 @@ export default function CompareCost() {
             </div>
           </div>
           <div>
-            <label className="block text-[11px] text-gray-500 mb-1">주택 보유</label>
+            <label className="block text-xs text-gray-400 mb-1">주택 보유</label>
             <div className="grid grid-cols-2 gap-1">
               {[
                 { val: true, label: '무주택' },
@@ -448,7 +448,7 @@ export default function CompareCost() {
                 <button
                   key={String(opt.val)}
                   onClick={() => setCommon(p => ({ ...p, is_no_home: opt.val }))}
-                  className={`py-1.5 rounded border text-[11px] ${common.is_no_home === opt.val ? 'bg-blue-600 border-blue-500 text-white' : 'bg-gray-800 border-gray-700 text-gray-400'}`}
+                  className={`min-h-[44px] sm:min-h-0 py-2 sm:py-1.5 rounded border text-xs ${common.is_no_home === opt.val ? 'bg-blue-600 border-blue-500 text-white' : 'bg-gray-800 border-gray-700 text-gray-300'}`}
                 >
                   {opt.label}
                 </button>
@@ -477,22 +477,22 @@ export default function CompareCost() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className={`w-2 h-2 rounded-full ${theme.dot}`} />
-                    <span className="text-[11px] text-gray-400">후보 {idx + 1}</span>
+                    <span className="text-xs text-gray-400">후보 {idx + 1}</span>
                   </div>
                   <p className="text-sm font-bold text-gray-100 truncate mt-0.5">{c.name}</p>
-                  <p className="text-[11px] text-gray-400">{c.unit_label} (전용 {Number(c.area || 84.9).toFixed(1)}㎡)</p>
+                  <p className="text-xs text-gray-400">{c.unit_label} (전용 {Number(c.area || 84.9).toFixed(1)}㎡)</p>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
                   <button
                     onClick={() => setPickerSlot(idx)}
-                    className="px-2 py-1 text-[11px] rounded bg-gray-800 border border-gray-700 text-gray-300 hover:border-blue-500"
+                    className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2 sm:py-1 text-xs rounded bg-gray-800 border border-gray-700 text-gray-300 hover:border-blue-500"
                   >
                     변경
                   </button>
                   {candidates.length > 1 && (
                     <button
                       onClick={() => removeCandidate(idx)}
-                      className="px-1.5 py-1 text-[11px] rounded bg-gray-800 border border-gray-700 text-gray-500 hover:text-red-400"
+                      className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-2 py-2 sm:px-1.5 sm:py-1 text-xs rounded bg-gray-800 border border-gray-700 text-gray-400 hover:text-red-400"
                       aria-label="삭제"
                     >
                       ✕
@@ -510,7 +510,7 @@ export default function CompareCost() {
         {candidates.length < 3 && (
           <button
             onClick={addCandidateSlot}
-            className="rounded-xl border border-dashed border-gray-700 hover:border-blue-600 p-4 flex flex-col items-center justify-center gap-1 text-gray-500 hover:text-blue-400 transition-colors min-h-[120px]"
+            className="rounded-xl border border-dashed border-gray-700 hover:border-blue-600 p-4 flex flex-col items-center justify-center gap-1 text-gray-400 hover:text-blue-400 transition-colors min-h-[120px]"
           >
             <span className="text-xl">+</span>
             <span className="text-xs font-medium">후보 단지 추가 (최대 3개)</span>
@@ -522,15 +522,15 @@ export default function CompareCost() {
       <div className="card p-0 overflow-hidden">
         <div className="px-4 py-3 border-b border-gray-800 flex items-center justify-between flex-wrap gap-2">
           <h2 className="text-sm font-semibold text-gray-200">후보별 자금·세금·월부담·손익분기 비교표</h2>
-          <span className="text-[11px] text-gray-500">
+          <span className="text-xs text-gray-400">
             출처: 국토부 공고 제2026-883호(LTV) · 지방세법 제11조(취득세) · 공인중개사법 시행규칙 별표1(중개보수)
           </span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-xs border-collapse min-w-[600px]">
+          <table className="w-full text-xs border-collapse min-w-[600px] tabular-nums">
             <thead>
               <tr className="border-b border-gray-800 bg-gray-900/80">
-                <th className="sticky left-0 z-10 bg-gray-900 text-left px-3.5 py-3 text-gray-400 font-medium w-40 border-r border-gray-800">
+                <th className="sticky left-0 z-10 bg-gray-900 text-left px-3.5 py-3 text-gray-300 font-medium w-40 border-r border-gray-800">
                   비교 항목
                 </th>
                 {items.map((it, idx) => {
@@ -541,7 +541,7 @@ export default function CompareCost() {
                         <span className={`w-2 h-2 rounded-full ${theme.dot}`} />
                         <span>{it.name}</span>
                       </div>
-                      <p className="text-[11px] font-normal text-gray-400 mt-0.5">
+                      <p className="text-xs font-normal text-gray-400 mt-0.5">
                         {it.unit_label} {it.floor ? `· ${it.floor}층` : ''} · {fmtMan(it.price)}
                       </p>
                     </th>
@@ -553,13 +553,13 @@ export default function CompareCost() {
               <CompareRow label="LTV · 규제" items={items} render={it => (
                 <div>
                   <span className="font-semibold text-gray-200">LTV {it.sim.ltv_pct}%</span>
-                  <span className="block text-[11px] text-gray-500">{it.sim.region_name} ({it.sim.region_type})</span>
+                  <span className="block text-xs text-gray-400">{it.sim.region_name} ({it.sim.region_type})</span>
                 </div>
               )} />
               <CompareRow label="최대 대출 / 구속요인" items={items} render={it => (
                 <div>
                   <span className="font-semibold text-blue-400">{fmtMan(it.sim.max_loan)}</span>
-                  <span className="block text-[11px] text-gray-500">
+                  <span className="block text-xs text-gray-400">
                     {it.sim.binding_factor} 구속 · 한도캡 {fmtMan(it.sim.loan_cap)} · 스트레스DSR {it.sim.stress_dsr}%
                   </span>
                 </div>
@@ -570,7 +570,7 @@ export default function CompareCost() {
               <CompareRow label="취득세 (지방세법)" items={items} render={it => (
                 <div>
                   <span className="font-semibold text-orange-300">{fmtMan(it.acquisition_tax.total_tax)}</span>
-                  <span className="block text-[11px] text-gray-500">
+                  <span className="block text-xs text-gray-400">
                     {it.acquisition_tax.total_rate}% (취득 {it.acquisition_tax.base_rate}% + 교육 {it.acquisition_tax.edu_rate}% + 농특 {it.acquisition_tax.rural_rate}%)
                   </span>
                 </div>
@@ -578,7 +578,7 @@ export default function CompareCost() {
               <CompareRow label="중개보수 (VAT 10%)" items={items} render={it => (
                 <div>
                   <span className="font-medium text-gray-200">{fmtMan(it.brokerage_fee.total_fee)}</span>
-                  <span className="block text-[11px] text-gray-500">
+                  <span className="block text-xs text-gray-400">
                     요율 {it.brokerage_fee.rate}% ({fmtMan(it.brokerage_fee.fee_ex_vat)} + VAT {fmtMan(it.brokerage_fee.vat)})
                   </span>
                 </div>
@@ -592,7 +592,7 @@ export default function CompareCost() {
               <CompareRow label="총투입현금 (자기자본+부대)" highlight items={items} render={it => (
                 <div>
                   <span className="text-sm font-bold text-white">{fmtMan(it.total_cash_needed)}</span>
-                  <span className={`block text-[11px] font-medium ${it.total_cash_shortfall > 0 ? 'text-red-400' : 'text-green-400'}`}>
+                  <span className={`block text-xs font-medium ${it.total_cash_shortfall > 0 ? 'text-red-400' : 'text-green-400'}`}>
                     {it.total_cash_shortfall > 0
                       ? `보유현금 대비 ${fmtMan(it.total_cash_shortfall)} 부족`
                       : `보유현금 대비 ${fmtMan(common.cash - it.total_cash_needed)} 여유`}
@@ -602,7 +602,7 @@ export default function CompareCost() {
               <CompareRow label={`월 원리금 (${common.repayment_type === 'equal_principal' ? '원금균등 첫달' : '원리금균등'})`} highlight items={items} render={it => (
                 <div>
                   <span className="text-sm font-bold text-blue-300">{fmtMan(it.monthly_payment)}</span>
-                  <span className="block text-[11px] text-gray-500">
+                  <span className="block text-xs text-gray-400">
                     초기 이자 {fmtMan(it.first_month_interest)} · 현재 월세 대비 {it.monthly_payment - common.monthly_rent >= 0 ? '+' : ''}{(it.monthly_payment - common.monthly_rent).toFixed(1)}만
                   </span>
                 </div>
@@ -610,7 +610,7 @@ export default function CompareCost() {
               <CompareRow label="10년 총비용 (원리금+부대)" items={items} render={it => (
                 <div>
                   <span className="font-semibold text-gray-200">{fmtMan(it.total_cost_10y)}</span>
-                  <span className="block text-[11px] text-gray-500">
+                  <span className="block text-xs text-gray-400">
                     월세 10년 순비용({fmtMan(result.common.hold_10y_pretax)}) 대비{' '}
                     <span className={it.diff_vs_hold_10y_pretax <= 0 ? 'text-green-400' : 'text-orange-400'}>
                       {it.diff_vs_hold_10y_pretax >= 0 ? '+' : ''}{fmtMan(it.diff_vs_hold_10y_pretax)}
@@ -621,7 +621,7 @@ export default function CompareCost() {
               <CompareRow label={`${common.hold_years}년 손익분기 집값`} items={items} render={it => (
                 <div>
                   <span className="font-semibold text-emerald-300">{fmtMan(it.hold_vs_buy.primary.breakeven_pretax)}</span>
-                  <span className="block text-[11px] text-gray-500">
+                  <span className="block text-xs text-gray-400">
                     필요 상승 +{it.hold_vs_buy.primary.required_rise_pct_pretax}% (부대 제외 {fmtMan(it.hold_vs_buy.primary.breakeven_pretax_ex_acq)})
                   </span>
                 </div>
@@ -630,11 +630,11 @@ export default function CompareCost() {
                 it.pred_12m ? (
                   <div>
                     <span className="font-semibold text-orange-300">{fmtMan(it.pred_12m)}</span>
-                    <span className={`block text-[11px] ${it.pred_12m >= it.price ? 'text-green-400' : 'text-red-400'}`}>
+                    <span className={`block text-xs ${it.pred_12m >= it.price ? 'text-green-400' : 'text-red-400'}`}>
                       검토가 대비 {it.pred_12m >= it.price ? '+' : ''}{(((it.pred_12m - it.price) / it.price) * 100).toFixed(1)}%
                     </span>
                   </div>
-                ) : <span className="text-gray-600">미조회</span>
+                ) : <span className="text-gray-400">미조회</span>
               )} />
             </tbody>
           </table>
@@ -646,7 +646,7 @@ export default function CompareCost() {
         <div className="card space-y-3">
           <div>
             <h2 className="text-sm font-semibold text-gray-200">금리 × 보유기간 손익분기 집값 민감도 (취득·중개 포함, 세전)</h2>
-            <p className="text-xs text-gray-500 mt-0.5">
+            <p className="text-xs text-gray-400 mt-0.5">
               각 후보 단지별 금리 4.5% / 5.1% / 6.0% 및 보유 1·2·3년 기준 손익분기 매매가입니다.
             </p>
           </div>
@@ -654,23 +654,26 @@ export default function CompareCost() {
             {items.map((it, idx) => {
               const theme = COL_THEMES[idx % COL_THEMES.length]
               return (
-                <div key={idx} className={`rounded-xl border ${theme.border} bg-gray-900/60 p-3`}>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className={`text-xs font-bold ${theme.text} truncate`}>{it.name}</span>
-                    <span className="text-[11px] text-gray-400">{fmtMan(it.price)}</span>
+                <div key={idx} className="rounded-lg bg-gray-800/45 p-3">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className={`inline-flex items-center gap-1.5 text-xs font-bold ${theme.text} truncate`}>
+                      <span className={`w-2 h-2 rounded-full flex-shrink-0 ${theme.dot}`} />
+                      <span className="truncate">{it.name}</span>
+                    </span>
+                    <span className="text-xs text-gray-400 tabular-nums flex-shrink-0">{fmtMan(it.price)}</span>
                   </div>
-                  <table className="w-full text-[11px]">
+                  <table className="w-full text-xs tabular-nums">
                     <thead>
-                      <tr className="text-gray-500 border-b border-gray-800">
-                        <th className="text-left pb-1.5">금리</th>
-                        <th className="text-right pb-1.5">1년</th>
-                        <th className="text-right pb-1.5">2년</th>
-                        <th className="text-right pb-1.5">3년</th>
+                      <tr className="text-gray-400 border-b border-gray-700/70">
+                        <th className="text-left pb-1.5 font-medium">금리</th>
+                        <th className="text-right pb-1.5 font-medium">1년</th>
+                        <th className="text-right pb-1.5 font-medium">2년</th>
+                        <th className="text-right pb-1.5 font-medium">3년</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-800/50">
+                    <tbody className="divide-y divide-gray-700/50">
                       {(it.hold_vs_buy?.sensitivity || []).map(row => (
-                        <tr key={row.loan_rate} className={Math.abs(row.loan_rate - common.interest_rate) < 0.01 ? 'bg-gray-800/50 font-semibold' : ''}>
+                        <tr key={row.loan_rate} className={Math.abs(row.loan_rate - common.interest_rate) < 0.01 ? 'bg-gray-800 font-semibold' : ''}>
                           <td className="py-1.5 text-gray-300">{row.loan_rate.toFixed(1)}%</td>
                           <td className="py-1.5 text-right text-gray-200">{fmtMan(row.y1.breakeven_pretax)}</td>
                           <td className="py-1.5 text-right text-gray-200">{fmtMan(row.y2.breakeven_pretax)}</td>
@@ -692,7 +695,7 @@ export default function CompareCost() {
 function CompareRow({ label, items, render, highlight = false }) {
   return (
     <tr className={highlight ? 'bg-gray-800/40' : 'hover:bg-gray-800/20'}>
-      <td className={`sticky left-0 z-10 px-3.5 py-2.5 border-r border-gray-800 font-medium ${highlight ? 'bg-gray-800/95 text-gray-100' : 'bg-gray-900/95 text-gray-400'}`}>
+      <td className={`sticky left-0 z-10 px-3.5 py-2.5 border-r border-gray-800 font-medium ${highlight ? 'bg-gray-800/95 text-gray-100' : 'bg-gray-900/95 text-gray-300'}`}>
         {label}
       </td>
       {items.map((it, idx) => (
@@ -707,7 +710,7 @@ function CompareRow({ label, items, render, highlight = false }) {
 function NumField({ label, value, onChange, step = 100, float = false, hint }) {
   return (
     <div>
-      <label className="block text-[11px] text-gray-500 mb-1 truncate">{label}</label>
+      <label className="block text-xs text-gray-400 mb-1 truncate">{label}</label>
       <input
         type="number"
         step={step}
@@ -717,9 +720,9 @@ function NumField({ label, value, onChange, step = 100, float = false, hint }) {
           if (raw === '') { onChange(0); return }
           onChange(float ? parseFloat(raw) || 0 : parseInt(raw, 10) || 0)
         }}
-        className="w-full px-2.5 py-1.5 text-xs bg-gray-800 border border-gray-700 rounded-lg text-gray-100 focus:outline-none focus:border-blue-500"
+        className="w-full px-2.5 py-1.5 text-xs bg-gray-800 border border-gray-700 rounded-lg text-gray-100 tabular-nums focus:outline-none focus:border-blue-500"
       />
-      {hint && <p className="text-[10px] text-gray-500 mt-0.5 text-right">{hint}</p>}
+      {hint && <p className="text-xs text-gray-400 mt-0.5 text-right tabular-nums">{hint}</p>}
     </div>
   )
 }

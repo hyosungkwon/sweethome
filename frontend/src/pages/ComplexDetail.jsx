@@ -23,9 +23,9 @@ import { attachTxDiscounts, computeFloorStats, getSameFloorRecent } from '../uti
 import { getComplexListings, LISTING_SOURCE_LABEL } from '../api/listings'
 
 const SENTIMENT_STYLE = {
-  호재: { border: 'border-l-green-500', badge: 'bg-green-900/40 border-green-700 text-green-400' },
-  악재: { border: 'border-l-red-500',   badge: 'bg-red-900/40 border-red-700 text-red-400' },
-  중립: { border: 'border-l-gray-600',  badge: 'bg-gray-800 border-gray-700 text-gray-400' },
+  호재: { badge: 'bg-green-900/40 border-green-700 text-green-300' },
+  악재: { badge: 'bg-red-900/40 border-red-700 text-red-300' },
+  중립: { badge: 'bg-gray-800 border-gray-700 text-gray-300' },
 }
 
 function RelatedNews({ complexId }) {
@@ -40,9 +40,9 @@ function RelatedNews({ complexId }) {
       .finally(() => setLoading(false))
   }, [complexId])
 
-  if (loading) return <p className="text-xs text-gray-600 py-2">불러오는 중...</p>
+  if (loading) return <p className="text-xs text-gray-400 py-2">불러오는 중...</p>
   if (news.length === 0) return (
-    <p className="text-xs text-gray-600 py-2">관련 뉴스가 없습니다. 뉴스 페이지에서 수집하세요.</p>
+    <p className="text-xs text-gray-400 py-2">관련 뉴스가 없습니다. 뉴스 페이지에서 수집하세요.</p>
   )
 
   return (
@@ -55,18 +55,18 @@ function RelatedNews({ complexId }) {
             href={item.url || '#'}
             target="_blank"
             rel="noopener noreferrer"
-            className={`block border-l-4 ${style.border} pl-3 py-1 hover:bg-gray-800/40 rounded-r transition-colors group`}
+            className="block px-3 py-2 rounded-lg bg-gray-800/40 hover:bg-gray-800/70 transition-colors group"
           >
             <div className="flex items-start gap-2">
               <span className={`flex-shrink-0 mt-0.5 px-1.5 py-0.5 text-xs rounded border ${style.badge}`}>
                 {item.sentiment}
               </span>
-              <p className="text-xs text-gray-300 line-clamp-2 group-hover:text-blue-300 transition-colors leading-snug">
+              <p className="text-xs text-gray-200 line-clamp-2 group-hover:text-blue-300 transition-colors leading-snug">
                 {item.title}
               </p>
             </div>
             {item.published_at && (
-              <p className="text-xs text-gray-600 mt-1 pl-[calc(1.5rem+0.375rem)]">
+              <p className="text-xs text-gray-400 mt-1">
                 {new Date(item.published_at).toLocaleDateString('ko-KR', { month: 'short', day: 'numeric' })}
               </p>
             )}
@@ -368,15 +368,15 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
           <div className="min-w-0 flex-1">
             <h1 className="text-lg sm:text-xl font-bold text-gray-100 leading-tight break-keep">{complex.name}</h1>
             {complex.address && (
-              <p className="text-xs sm:text-sm text-gray-500 mt-0.5 truncate">{complex.address}</p>
+              <p className="text-xs sm:text-sm text-gray-400 mt-0.5 truncate">{complex.address}</p>
             )}
           </div>
           <div className="flex items-center gap-1.5 flex-shrink-0">
             <button
-              className={`flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition-all ${
+              className={`flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition-all ${
                 watchlistSaved
-                  ? 'bg-yellow-600/20 border border-yellow-600 text-yellow-400'
-                  : 'bg-gray-800 border border-gray-700 text-gray-300 hover:border-yellow-600 hover:text-yellow-400'
+                  ? 'bg-yellow-600/20 border border-yellow-600 text-yellow-300'
+                  : 'bg-gray-800 border border-gray-700 text-gray-200 hover:border-yellow-600 hover:text-yellow-300'
               }`}
               onClick={() => setShowWatchlistModal(true)}
             >
@@ -387,7 +387,7 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
               {watchlistSaved ? '저장됨' : '관심'}
             </button>
             <button
-              className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-200 hover:bg-gray-800 transition-colors"
+              className="w-11 h-11 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg text-gray-300 hover:text-white hover:bg-gray-800 transition-colors"
               onClick={onClose}
               title="닫기 (Esc)"
               aria-label="닫기"
@@ -434,11 +434,11 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
               )}
             </div>
             {complexProfile.note && (
-              <p className="text-[11px] text-gray-500">{complexProfile.note}</p>
+              <p className="text-xs text-gray-400">{complexProfile.note}</p>
             )}
           </div>
         ) : (
-          <p className="text-[11px] text-gray-600 pt-1 border-t border-gray-800/60">
+          <p className="text-xs text-gray-400 pt-1 border-t border-gray-800/60">
             역세권·학군·주차 메타 미등록 (기흥역세권 6단지 우선 큐레이션 완료)
           </p>
         )}
@@ -449,10 +449,10 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
         <div className="space-y-2.5">
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap sm:overflow-visible">
             <button
-              className={`flex-shrink-0 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition-colors ${
+              className={`flex-shrink-0 min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 selectedUnitTypeId === null
                   ? 'bg-blue-600 text-white'
-                  : 'bg-gray-800 text-gray-400 hover:bg-gray-700 hover:text-gray-200'
+                  : 'bg-gray-800 text-gray-300 hover:bg-gray-700 hover:text-white'
               }`}
               onClick={() => setSelectedUnitTypeId(null)}
             >
@@ -463,15 +463,15 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
               .map(ut => (
                 <button
                   key={ut.id}
-                  className={`flex-shrink-0 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`flex-shrink-0 min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                     selectedUnitTypeId === ut.id
                       ? 'bg-blue-600 text-white'
-                      : 'bg-gray-800 text-gray-400 hover:bg-gray-700 hover:text-gray-200'
+                      : 'bg-gray-800 text-gray-300 hover:bg-gray-700 hover:text-white'
                   }`}
                   onClick={() => setSelectedUnitTypeId(ut.id)}
                 >
                   {ut.area_type ?? '-'}
-                  <span className="ml-1 opacity-70">({ut.exclusive_area?.toFixed(0)}㎡)</span>
+                  <span className="ml-1 text-xs opacity-90">({ut.exclusive_area?.toFixed(0)}㎡)</span>
                 </button>
               ))}
           </div>
@@ -515,10 +515,10 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
           {PERIODS.map(p => (
             <button
               key={p.key}
-              className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+              className={`min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1 rounded-md text-xs font-medium transition-colors ${
                 period === p.key
-                  ? 'bg-gray-700 text-gray-100'
-                  : 'text-gray-500 hover:text-gray-300'
+                  ? 'bg-gray-700 text-white'
+                  : 'text-gray-400 hover:text-gray-200'
               }`}
               onClick={() => setPeriod(p.key)}
             >
@@ -528,17 +528,17 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
           {loadingPrices && <Spinner size="sm" />}
         </div>
         <div className="flex items-center gap-2 text-xs">
-          <label className="inline-flex items-center gap-1.5 text-gray-400 cursor-pointer select-none">
+          <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 text-gray-300 cursor-pointer select-none">
             <input
               type="checkbox"
               checked={includeDirect}
               onChange={e => setIncludeDirect(e.target.checked)}
-              className="w-3.5 h-3.5 rounded border-gray-600 bg-gray-800 text-blue-500"
+              className="w-4 h-4 rounded border-gray-600 bg-gray-800 text-blue-500"
             />
             직거래 포함
           </label>
           {summary && ((summary.canceled_count || 0) > 0 || (!includeDirect && (summary.direct_count || 0) > 0)) && (
-            <span className="text-[11px] text-gray-500">
+            <span className="text-xs text-gray-400 tabular-nums">
               {[
                 summary.canceled_count > 0 ? `해제 ${summary.canceled_count}건` : null,
                 !includeDirect && summary.direct_count > 0 ? `직거래 ${summary.direct_count}건` : null,
@@ -548,7 +548,7 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
         </div>
       </div>
       {summary?.period_start && summary?.period_end && (
-        <p className="text-[11px] text-gray-500 -mt-2">
+        <p className="text-xs text-gray-400 -mt-2 tabular-nums">
           조회 구간: {summary.period_start.slice(0, 7)} ~ {summary.period_end.slice(0, 7)}
           {!includeDirect ? ' · 중개거래 기준(해제·직거래 제외)' : ' · 직거래 포함(해제 제외)'}
         </p>
@@ -575,7 +575,7 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
       {/* 전세가율 · 갭(매매−전세) 3-스탯 카드 (B-1 / 작업 2) */}
       {rentMetrics && (
         rentMetrics.insufficient_months ? (
-          <div className="px-3.5 py-2.5 rounded-xl bg-gray-900/60 border border-gray-800/80 flex items-center justify-between gap-2 text-xs text-gray-500">
+          <div className="px-3.5 py-2.5 rounded-xl bg-gray-900 border border-gray-800 flex items-center justify-between gap-2 text-xs text-gray-400">
             <span>
               전월세 수집 기간 6개월 미만({rentMetrics.coverage_months ?? 0}개월) — 전세가율·갭 미표시 (추정 금지 · 출처: 국토부 전월세 실거래)
             </span>
@@ -584,43 +584,43 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
           <div className="space-y-1.5">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div className="rounded-xl p-3.5 bg-emerald-950/20 border border-emerald-800/60">
-                <p className="text-xs text-gray-400">전세가율 (최근 3개월 중위)</p>
-                <p className="text-lg font-bold text-emerald-400 mt-0.5">
+                <p className="text-xs text-gray-300">전세가율 (최근 3개월 중위)</p>
+                <p className="text-lg font-bold text-emerald-400 mt-0.5 tabular-nums">
                   {`${rentMetrics.jeonse_ratio}%`}
                 </p>
-                <p className="text-[11px] text-gray-500 mt-0.5">
+                <p className="text-xs text-gray-400 mt-0.5 tabular-nums">
                   전세 {formatPrice(rentMetrics.jeonse_price)} ({rentMetrics.jeonse_count}건)
                 </p>
               </div>
               <div className="rounded-xl p-3.5 bg-gray-900 border border-gray-800">
-                <p className="text-xs text-gray-400">갭 (매매 중위 − 전세 중위)</p>
-                <p className="text-lg font-bold text-gray-100 mt-0.5">
+                <p className="text-xs text-gray-300">갭 (매매 중위 − 전세 중위)</p>
+                <p className="text-lg font-bold text-gray-100 mt-0.5 tabular-nums">
                   {formatPrice(rentMetrics.gap)}
                 </p>
-                <p className="text-[11px] text-gray-500 mt-0.5">
+                <p className="text-xs text-gray-400 mt-0.5 tabular-nums">
                   {rentMetrics.monthly_convert
                     ? `월세 환산보증금 ${formatPrice(rentMetrics.monthly_convert)}`
                     : `${rentMetrics.sale_price_basis || '매매 3개월 중위가'} ${formatPrice(rentMetrics.sale_price_used)} 기준`}
                 </p>
               </div>
               <div className="rounded-xl p-3.5 bg-gray-900 border border-gray-800">
-                <p className="text-xs text-gray-400">갭 매수 필요현금</p>
-                <p className="text-lg font-bold text-orange-400 mt-0.5">
+                <p className="text-xs text-gray-300">갭 매수 필요현금</p>
+                <p className="text-lg font-bold text-orange-400 mt-0.5 tabular-nums">
                   {formatPrice(rentMetrics.gap_cash)}
                 </p>
-                <p className="text-[11px] text-gray-500 mt-0.5">
+                <p className="text-xs text-gray-400 mt-0.5 tabular-nums">
                   취득세·중개보수(VAT) {formatPrice(rentMetrics.closing_cost)} 포함 (B-1 정본)
                 </p>
               </div>
             </div>
-            <p className="text-[11px] text-gray-500 px-1">
+            <p className="text-xs text-gray-400 px-1">
               출처: {rentMetrics.source || '국토부 아파트 전월세 실거래가(RTMSDataSvcAptRent)'}
               {rentMetrics.as_of ? ` · ${rentMetrics.as_of} 기준` : ''}
             </p>
           </div>
         ) : (
-          <div className="px-3.5 py-2.5 rounded-xl bg-gray-900/60 border border-gray-800/80 flex items-center justify-between gap-2 text-xs text-gray-500">
-            <span>전세 실거래 없음 — 국토부 아파트 전월세 API(RTMSDataSvcAptRent) 수집 후 전세가율·갭이 자동 표시됩니다.</span>
+          <div className="px-3.5 py-2.5 rounded-xl bg-gray-900 border border-gray-800 flex items-center justify-between gap-2 text-xs text-gray-400">
+            <span>전세 실거래 데이터 없음 — 국토부 아파트 전월세 API(RTMSDataSvcAptRent) 수집 후 전세가율·갭이 자동 표시됩니다.</span>
           </div>
         )
       )}
@@ -628,25 +628,25 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
       {/* 시세 차트 */}
       <div className="card">
         <div className="flex items-center justify-between gap-2 flex-wrap mb-4">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-gray-300">시세 추이</h2>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-sm font-semibold text-gray-200">시세 추이</h2>
             {isAggregatedChart && (
-              <span className="px-2 py-0.5 text-[11px] rounded bg-blue-900/30 border border-blue-800/60 text-blue-300">
+              <span className="px-2 py-0.5 text-xs rounded bg-blue-900/30 border border-blue-800/60 text-blue-300 tabular-nums">
                 월별 중위 + 최근 50건 ({prices.length}건 축약)
               </span>
             )}
           </div>
           {prices.length > 200 && (
-            <div className="flex items-center gap-1 text-[11px] bg-gray-900 border border-gray-800 rounded-lg p-0.5">
+            <div className="flex items-center gap-1 text-xs bg-gray-800/60 rounded-lg p-0.5">
               <button
                 onClick={() => setChartMode('auto')}
-                className={`px-2 py-1 rounded ${chartMode === 'auto' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-gray-200'}`}
+                className={`min-h-[44px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded ${chartMode === 'auto' ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white'}`}
               >
                 월별 중위
               </button>
               <button
                 onClick={() => setChartMode('all')}
-                className={`px-2 py-1 rounded ${chartMode === 'all' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-gray-200'}`}
+                className={`min-h-[44px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded tabular-nums ${chartMode === 'all' ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white'}`}
               >
                 전체 {prices.length}건
               </button>
@@ -654,20 +654,20 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
           )}
         </div>
         {loadingPrices && prices.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-12 gap-2.5 text-gray-400 text-xs">
+          <div className="flex flex-col items-center justify-center py-12 gap-2.5 text-gray-300 text-xs">
             <Spinner size="md" />
             <span>36개월 실거래 불러오는 중...</span>
           </div>
         ) : !loadingPrices && prices.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-10 text-gray-600 text-sm">
+          <div className="flex flex-col items-center justify-center py-10 text-gray-400 text-sm">
             이 기간의 거래 데이터가 없습니다.
           </div>
         ) : (
           <ResponsiveContainer width="100%" height={260}>
-            <ComposedChart data={chartWithPred} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+            <ComposedChart data={chartWithPred} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-              <XAxis dataKey="deal_date" tick={{ fill: '#6b7280', fontSize: 11 }} tickLine={false} axisLine={{ stroke: '#374151' }} interval="preserveStartEnd" />
-              <YAxis tickFormatter={v => `${(v / 10000).toFixed(0)}억`} tick={{ fill: '#6b7280', fontSize: 11 }} tickLine={false} axisLine={false} width={48} />
+              <XAxis dataKey="deal_date" tick={{ fill: '#9ca3af', fontSize: 11 }} tickLine={false} axisLine={{ stroke: '#374151' }} interval="preserveStartEnd" minTickGap={28} />
+              <YAxis tickFormatter={v => `${(v / 10000).toFixed(0)}억`} tick={{ fill: '#9ca3af', fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
               <Tooltip
                 content={<PriceTooltip />}
                 allowEscapeViewBox={{ x: false, y: true }}
@@ -703,18 +703,18 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
           </ResponsiveContainer>
         )}
         {prices.length > 0 && (
-          <div className="flex items-center gap-3 sm:gap-4 flex-wrap mt-3 text-xs text-gray-500">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+          <div className="flex items-center gap-x-3 gap-y-1 flex-wrap mt-3 text-xs text-gray-400 tabular-nums">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-500 flex-shrink-0" />
               전고점 {formatPrice(maxPrice)}
             </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-400" />
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span className="w-2.5 h-2.5 rounded-full bg-blue-400 flex-shrink-0" />
               최저가 {formatPrice(minPrice)}
             </span>
             {prediction?.pred_3m && prediction.confidence !== '불가' && (
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="w-2.5 h-2.5 rounded-full bg-orange-500 flex-shrink-0" />
                 예측 (점선)
               </span>
             )}
@@ -727,13 +727,13 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
         <div className="card space-y-4">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
-              <h2 className="text-sm font-semibold text-gray-300">층수 구간별 시세</h2>
-              <p className="text-[11px] text-gray-500 mt-0.5">
+              <h2 className="text-sm font-semibold text-gray-200">층수 구간별 시세</h2>
+              <p className="text-xs text-gray-400 mt-0.5">
                 선택 기간·평형 거래 {floorStats.total_count}건 기준 · 저/중/고층 및 상위 20% 로얄층
               </p>
             </div>
             {floorStats.floor_premium_pct != null && (
-              <span className={`px-2 py-0.5 text-xs rounded border font-medium ${
+              <span className={`px-2 py-0.5 text-xs rounded border font-medium tabular-nums ${
                 floorStats.floor_premium_pct >= 0
                   ? 'bg-orange-900/30 border-orange-700 text-orange-300'
                   : 'bg-blue-900/30 border-blue-700 text-blue-300'
@@ -748,20 +748,20 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
               const maxMed = Math.max(...floorStats.tiers.map(x => x.median_price || 0), 1)
               const barPct = t.median_price ? Math.round((t.median_price / maxMed) * 100) : 0
               return (
-                <div key={t.key} className="rounded-xl p-3 bg-gray-800/60 border border-gray-700/70 space-y-1.5">
+                <div key={t.key} className="rounded-lg p-3 bg-gray-800/50 space-y-1.5">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-medium text-gray-300 truncate">{t.label}</span>
-                    <span className="text-[10px] text-gray-500 flex-shrink-0">{t.count}건</span>
+                    <span className="text-xs font-medium text-gray-200 truncate">{t.label}</span>
+                    <span className="text-xs text-gray-400 flex-shrink-0 tabular-nums">{t.count}건</span>
                   </div>
                   {t.insufficient ? (
-                    <p className="text-xs text-gray-500 py-2">표본 부족 ({t.count}건)</p>
+                    <p className="text-xs text-gray-400 py-2">표본 부족 ({t.count}건)</p>
                   ) : (
                     <>
-                      <p className="text-base font-bold text-blue-400">{formatPrice(t.median_price)}</p>
+                      <p className="text-base font-bold text-blue-400 tabular-nums">{formatPrice(t.median_price)}</p>
                       <div className="h-1.5 bg-gray-900 rounded-full overflow-hidden">
                         <div className="h-full bg-blue-500 rounded-full" style={{ width: `${barPct}%` }} />
                       </div>
-                      <p className="text-[10px] text-gray-500">
+                      <p className="text-xs text-gray-400 tabular-nums">
                         평균 {formatPrice(t.avg_price)} · 최저 {formatPrice(t.min_price)}
                       </p>
                     </>
@@ -775,11 +775,11 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
           {uniqueFloors.length > 0 && (
             <div className="pt-3 border-t border-gray-800 space-y-2">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs font-medium text-gray-400">같은 층 최근 거래 5건 조회</span>
+                <span className="text-xs font-medium text-gray-300">같은 층 최근 거래 5건 조회</span>
                 <select
                   value={selectedFloor}
                   onChange={e => setSelectedFloor(e.target.value)}
-                  className="px-2.5 py-1 bg-gray-800 border border-gray-700 rounded-lg text-xs text-gray-200 focus:outline-none focus:border-blue-500"
+                  className="min-h-[44px] sm:min-h-0 px-2.5 py-2 sm:py-1 bg-gray-800 border border-gray-700 rounded-lg text-xs text-gray-200 focus:outline-none focus:border-blue-500"
                 >
                   <option value="">층 선택...</option>
                   {uniqueFloors.map(fl => (
@@ -789,12 +789,12 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
               </div>
               {selectedFloor && (
                 sameFloorRecent.length === 0 ? (
-                  <p className="text-xs text-gray-500">선택한 {selectedFloor}층 거래가 없습니다.</p>
+                  <p className="text-xs text-gray-400">선택한 {selectedFloor}층 거래가 없습니다.</p>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
+                    <table className="w-full text-xs tabular-nums">
                       <thead>
-                        <tr className="text-gray-500 border-b border-gray-800">
+                        <tr className="text-gray-400 border-b border-gray-800">
                           <th className="text-left pb-1.5">거래일</th>
                           <th className="text-right pb-1.5">층</th>
                           <th className="text-right pb-1.5">면적</th>
@@ -804,9 +804,9 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
                       <tbody className="divide-y divide-gray-800/50">
                         {sameFloorRecent.map((tx, i) => (
                           <tr key={i}>
-                            <td className="py-1.5 text-gray-400">{tx.deal_date}</td>
-                            <td className="py-1.5 text-right text-gray-300">{tx.floor}층</td>
-                            <td className="py-1.5 text-right text-gray-400">{tx.area != null ? `${tx.area.toFixed(1)}㎡` : '-'}</td>
+                            <td className="py-1.5 text-gray-300">{tx.deal_date}</td>
+                            <td className="py-1.5 text-right text-gray-200">{tx.floor}층</td>
+                            <td className="py-1.5 text-right text-gray-300">{tx.area != null ? `${tx.area.toFixed(1)}㎡` : '-'}</td>
                             <td className="py-1.5 text-right font-semibold text-blue-400">{formatPrice(tx.price)}</td>
                           </tr>
                         ))}
@@ -832,22 +832,22 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
 
       {/* 실거래 테이블 */}
       <div className="card">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold text-gray-300">
+        <div className="flex items-center justify-between gap-2 flex-wrap mb-4">
+          <h2 className="text-sm font-semibold text-gray-200">
             실거래 목록
             {summary?.deal_count > 0 && (
-              <span className="ml-2 text-xs text-gray-600 font-normal">총 {summary.deal_count}건</span>
+              <span className="ml-2 text-xs text-gray-400 font-normal tabular-nums">총 {summary.deal_count}건</span>
             )}
           </h2>
           {totalPages > 1 && <Pagination page={page} totalPages={totalPages} onChange={setPage} />}
         </div>
         {pageItems.length === 0 ? (
-          <p className="text-sm text-gray-600 py-6 text-center">거래 데이터가 없습니다.</p>
+          <p className="text-sm text-gray-400 py-6 text-center">거래 데이터가 없습니다.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm tabular-nums">
               <thead>
-                <tr className="text-xs text-gray-500 border-b border-gray-800">
+                <tr className="text-xs text-gray-400 border-b border-gray-800">
                   <th className="text-left pb-2 font-medium">거래일</th>
                   <th className="text-right pb-2 font-medium">층</th>
                   <th className="text-right pb-2 font-medium">전용면적</th>
@@ -858,29 +858,29 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
               <tbody className="divide-y divide-gray-800/50">
                 {pageItems.map((tx, i) => (
                   <tr key={i} className="hover:bg-gray-800/30 transition-colors">
-                    <td className="py-2 text-gray-400">
+                    <td className="py-2 text-gray-300 whitespace-nowrap">
                       <span>{tx.deal_date ?? '-'}</span>
                       {tx.deal_type === '직거래' && (
-                        <span className="ml-1.5 px-1 py-0.5 text-[10px] rounded bg-yellow-900/40 border border-yellow-700/60 text-yellow-400">
+                        <span className="ml-1.5 px-1.5 py-0.5 text-xs rounded bg-yellow-900/40 border border-yellow-700/60 text-yellow-300">
                           직거래
                         </span>
                       )}
                     </td>
-                    <td className="py-2 text-right text-gray-400">{tx.floor != null ? `${tx.floor}층` : '-'}</td>
-                    <td className="py-2 text-right text-gray-400">{tx.area != null ? `${tx.area.toFixed(1)}㎡` : '-'}</td>
-                    <td className="py-2 text-right font-semibold text-blue-400">{formatPrice(tx.price)}</td>
-                    <td className="py-2 text-right text-xs">
+                    <td className="py-2 text-right text-gray-300 whitespace-nowrap">{tx.floor != null ? `${tx.floor}층` : '-'}</td>
+                    <td className="py-2 text-right text-gray-300 whitespace-nowrap">{tx.area != null ? `${tx.area.toFixed(1)}㎡` : '-'}</td>
+                    <td className="py-2 text-right font-semibold text-blue-400 whitespace-nowrap">{formatPrice(tx.price)}</td>
+                    <td className="py-2 text-right text-xs whitespace-nowrap">
                       {tx.discount_pct != null ? (
                         <span className={
                           tx.discount_pct >= 5 ? 'text-red-400 font-semibold' :
                           tx.discount_pct >= 2 ? 'text-emerald-400' :
-                          tx.discount_pct <= -5 ? 'text-purple-400 font-semibold' : 'text-gray-500'
+                          tx.discount_pct <= -5 ? 'text-purple-300 font-semibold' : 'text-gray-400'
                         }>
                           {tx.discount_pct >= 5 ? '🔥 ' : ''}
                           {tx.discount_pct > 0 ? `-${tx.discount_pct}%` : `+${Math.abs(tx.discount_pct)}%`}
                         </span>
                       ) : (
-                        <span className="text-gray-600">-</span>
+                        <span className="text-gray-400">-</span>
                       )}
                     </td>
                   </tr>
@@ -926,8 +926,8 @@ export default function ComplexDetail() {
 function InfoItem({ label, value }) {
   return (
     <div>
-      <p className="text-xs text-gray-500 mb-0.5">{label}</p>
-      <p className="text-sm font-medium text-gray-200">{value}</p>
+      <p className="text-xs text-gray-400 mb-0.5">{label}</p>
+      <p className="text-sm font-medium text-gray-100">{value}</p>
     </div>
   )
 }
@@ -935,9 +935,9 @@ function InfoItem({ label, value }) {
 function SummaryCard({ label, value, sub, valueColor = 'text-blue-400' }) {
   return (
     <div className="card">
-      <p className="text-xs text-gray-500 mb-1">{label}</p>
-      <p className={`text-lg font-bold ${valueColor}`}>{value}</p>
-      {sub && <p className="text-xs text-gray-600 mt-0.5">{sub}</p>}
+      <p className="text-xs text-gray-400 mb-1">{label}</p>
+      <p className={`text-lg font-bold tabular-nums ${valueColor}`}>{value}</p>
+      {sub && <p className="text-xs text-gray-400 mt-0.5 tabular-nums">{sub}</p>}
     </div>
   )
 }
@@ -947,8 +947,8 @@ const LISTING_STATUS_STYLE = {
   신규: 'bg-blue-900/40 border-blue-700 text-blue-300',
   하락: 'bg-emerald-900/40 border-emerald-700 text-emerald-300',
   상승: 'bg-orange-900/40 border-orange-700 text-orange-300',
-  유지: 'bg-gray-800 border-gray-700 text-gray-400',
-  삭제: 'bg-gray-900 border-gray-800 text-gray-600',
+  유지: 'bg-gray-800 border-gray-700 text-gray-300',
+  삭제: 'bg-gray-800 border-gray-700 text-gray-300',
 }
 
 function formatSigned(manwon) {
@@ -969,14 +969,14 @@ function ListingBadges({ item }) {
   return (
     <span className="inline-flex items-center gap-1 flex-wrap">
       {item.is_bargain && (
-        <span className="px-1.5 py-0.5 text-[10px] rounded border bg-red-900/40 border-red-700 text-red-300 font-semibold">
+        <span className="px-1.5 py-0.5 text-xs rounded border bg-red-900/40 border-red-700 text-red-300 font-semibold whitespace-nowrap">
           🔥 급매
         </span>
       )}
       {item.status && (
         <span
-          className={`px-1.5 py-0.5 text-[10px] rounded border ${
-            LISTING_STATUS_STYLE[item.status] || 'bg-gray-800 border-gray-700 text-gray-400'
+          className={`px-1.5 py-0.5 text-xs rounded border whitespace-nowrap ${
+            LISTING_STATUS_STYLE[item.status] || 'bg-gray-800 border-gray-700 text-gray-300'
           }`}
         >
           {item.status === '삭제' ? '내림' : item.status}
@@ -988,27 +988,37 @@ function ListingBadges({ item }) {
 
 /** 현재 등록 매물(호가) · 실거래 대비 분석 의견 — 수집 실패면 '매물 정보 없음'만 띄운다(추정 금지). */
 function ListingBoard({ complex }) {
-  const [state, setState] = useState({ loading: true, available: false, block: null, reason: null })
+  const [state, setState] = useState({ loading: true, error: false, available: false, block: null, reason: null })
   const [bargainOnly, setBargainOnly] = useState(false)
   const [groupSameUnit, setGroupSameUnit] = useState(true)
+  const [sortBy, setSortBy] = useState('price') // 'price' | 'gap'
 
   useEffect(() => {
     let alive = true
-    setState({ loading: true, available: false, block: null, reason: null })
+    setState({ loading: true, error: false, available: false, block: null, reason: null })
     getComplexListings(complex.id, complex.dong_code)
       .then(res => {
-        if (alive) setState({ loading: false, ...res })
+        if (alive) setState({ loading: false, error: false, ...res })
       })
       .catch(() => {
-        if (alive) setState({ loading: false, available: false, block: null, reason: null })
+        if (alive) setState({ loading: false, error: true, available: false, block: null, reason: null })
       })
     return () => { alive = false }
   }, [complex.id, complex.dong_code])
 
   if (state.loading) {
     return (
-      <div className="card flex items-center gap-2 text-xs text-gray-500">
+      <div className="card flex items-center gap-2 text-xs text-gray-300">
         <Spinner size="sm" /> 등록 매물(호가) 불러오는 중...
+      </div>
+    )
+  }
+
+  if (state.error) {
+    return (
+      <div className="card space-y-1">
+        <h2 className="text-sm font-semibold text-gray-200">현재 등록 매물 · 호가 변동</h2>
+        <p className="text-xs text-red-300">매물 정보를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.</p>
       </div>
     )
   }
@@ -1017,10 +1027,10 @@ function ListingBoard({ complex }) {
   if (!state.available || !block) {
     return (
       <div className="card space-y-1">
-        <h2 className="text-sm font-semibold text-gray-300">현재 등록 매물 · 호가 변동</h2>
-        <p className="text-xs text-gray-500">매물 정보 없음 — 매일 07:00 수집(현재 수집 실패/미지원)</p>
+        <h2 className="text-sm font-semibold text-gray-200">현재 등록 매물 · 호가 변동</h2>
+        <p className="text-xs text-gray-400">매물 정보 없음 — 매일 07:00 수집(현재 수집 실패/미지원)</p>
         {state.reason && (
-          <p className="text-[11px] text-gray-600" title={state.reason}>
+          <p className="text-xs text-gray-400" title={state.reason}>
             사유: {String(state.reason).split(';')[0]}{String(state.reason).includes(';') ? ' 외' : ''}
           </p>
         )}
@@ -1052,11 +1062,14 @@ function ListingBoard({ complex }) {
     return [...map.values()]
   })()
   const visible = bargainOnly ? groupedAll.filter(l => l.is_bargain) : groupedAll
-  const sorted = [...visible].sort(
-    (a, b) =>
-      (a.status === '삭제' ? 1 : 0) - (b.status === '삭제' ? 1 : 0) ||
-      (a.asking_price || 0) - (b.asking_price || 0)
-  )
+  const sorted = [...visible].sort((a, b) => {
+    const delDiff = (a.status === '삭제' ? 1 : 0) - (b.status === '삭제' ? 1 : 0)
+    if (delDiff !== 0) return delDiff
+    if (sortBy === 'gap') {
+      return (a.gap_pct ?? 999) - (b.gap_pct ?? 999) || (a.asking_price || 0) - (b.asking_price || 0)
+    }
+    return (a.asking_price || 0) - (b.asking_price || 0)
+  })
   const prices = active.map(l => l.asking_price).filter(v => v != null)
   const askMin = prices.length ? Math.min(...prices) : null
   const askMedian = medianOf(prices)
@@ -1070,28 +1083,35 @@ function ListingBoard({ complex }) {
       <div className="flex items-start justify-between gap-2 flex-wrap">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-sm font-semibold text-gray-300">현재 등록 매물 · 호가 변동</h2>
+            <h2 className="text-sm font-semibold text-gray-200">현재 등록 매물 · 호가 변동</h2>
             {block.stale && (
               <span
-                className="px-1.5 py-0.5 text-[10px] rounded border bg-yellow-900/30 border-yellow-700/70 text-yellow-300"
+                className="px-2 py-0.5 text-xs rounded border bg-yellow-900/30 border-yellow-700/70 text-yellow-300"
                 title={block.stale_reason || '최신 수집 실패로 이전 데이터를 유지 중입니다.'}
               >
-                ⚠️ 오래된 데이터 ({block.as_of || '-'})
+                ⚠️ 오래된 호가 데이터 ({block.as_of || '-'})
               </span>
             )}
           </div>
-          <p className="text-[11px] text-gray-500 mt-0.5">
+          <p className="text-xs text-gray-400 mt-0.5">
             전용 {block.unit_area ?? 84}㎡ 매매 매물 · 중개사 등록 호가 기준
           </p>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setSortBy(s => (s === 'price' ? 'gap' : 'price'))}
+            className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 text-xs rounded-lg border bg-gray-800 border-gray-700 text-gray-200 hover:border-blue-500 transition-colors"
+          >
+            {sortBy === 'price' ? '정렬: 호가순' : '정렬: 갭순'}
+          </button>
           <button
             type="button"
             onClick={() => setGroupSameUnit(v => !v)}
-            className={`px-2 py-1 text-[11px] rounded-lg border transition-colors ${
+            className={`min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 text-xs rounded-lg border transition-colors ${
               groupSameUnit
-                ? 'bg-blue-900/30 border-blue-700 text-blue-300'
-                : 'bg-gray-900 border-gray-800 text-gray-400 hover:text-gray-200'
+                ? 'bg-blue-900/30 border-blue-700 text-blue-200'
+                : 'bg-gray-900 border-gray-700 text-gray-300 hover:text-white'
             }`}
           >
             동일 호실 묶기
@@ -1099,10 +1119,10 @@ function ListingBoard({ complex }) {
           <button
             type="button"
             onClick={() => setBargainOnly(v => !v)}
-            className={`px-2 py-1 text-[11px] rounded-lg border transition-colors ${
+            className={`min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 text-xs rounded-lg border transition-colors ${
               bargainOnly
-                ? 'bg-red-900/30 border-red-700 text-red-300'
-                : 'bg-gray-900 border-gray-800 text-gray-400 hover:text-gray-200'
+                ? 'bg-red-900/40 border-red-700 text-red-200'
+                : 'bg-gray-900 border-gray-700 text-gray-300 hover:text-white'
             }`}
           >
             🔥 급매만
@@ -1111,65 +1131,65 @@ function ListingBoard({ complex }) {
       </div>
 
       {block.stale && block.stale_reason && (
-        <p className="text-[11px] text-yellow-400/90 bg-yellow-950/20 border border-yellow-800/40 rounded-lg px-3 py-1.5">
-          ⚠️ 오래된 데이터 표시 중 — {block.stale_reason}
+        <p className="text-xs text-yellow-300 bg-yellow-950/30 rounded-lg px-3 py-2">
+          ⚠️ 오래된 호가 데이터 표시 중 — {block.stale_reason}
         </p>
       )}
 
       {/* 4스탯 */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-        <div className="rounded-xl p-3 bg-gray-800/60 border border-gray-700/70">
-          <p className="text-[11px] text-gray-400">매물 수</p>
-          <p className="text-base font-bold text-gray-100">{active.length}건</p>
-          {block.as_of && <p className="text-[10px] text-gray-500 mt-0.5">{block.as_of} 기준</p>}
+        <div className="rounded-lg p-3 bg-gray-800/50">
+          <p className="text-xs text-gray-400">매물 수</p>
+          <p className="text-base font-bold text-gray-100 tabular-nums">{active.length}건</p>
+          {block.as_of && <p className="text-xs text-gray-400 mt-0.5 tabular-nums">{block.as_of} 기준</p>}
         </div>
-        <div className="rounded-xl p-3 bg-gray-800/60 border border-gray-700/70">
-          <p className="text-[11px] text-gray-400">최저 호가</p>
-          <p className="text-base font-bold text-blue-400">{formatPrice(askMin)}</p>
-          <p className="text-[10px] text-gray-500 mt-0.5">중개사 등록 호가</p>
+        <div className="rounded-lg p-3 bg-gray-800/50">
+          <p className="text-xs text-gray-400">최저 호가</p>
+          <p className="text-base font-bold text-blue-400 tabular-nums whitespace-nowrap">{formatPrice(askMin)}</p>
+          <p className="text-xs text-gray-400 mt-0.5">중개사 등록 호가</p>
         </div>
-        <div className="rounded-xl p-3 bg-gray-800/60 border border-gray-700/70">
-          <p className="text-[11px] text-gray-400">호가 중위</p>
-          <p className="text-base font-bold text-gray-100">{formatPrice(askMedian)}</p>
-          <p className="text-[10px] text-gray-500 mt-0.5">표본 {prices.length}건</p>
+        <div className="rounded-lg p-3 bg-gray-800/50">
+          <p className="text-xs text-gray-400">호가 중위</p>
+          <p className="text-base font-bold text-gray-100 tabular-nums whitespace-nowrap">{formatPrice(askMedian)}</p>
+          <p className="text-xs text-gray-400 mt-0.5 tabular-nums">표본 {prices.length}건</p>
         </div>
-        <div className="rounded-xl p-3 bg-gray-800/60 border border-gray-700/70">
-          <p className="text-[11px] text-gray-400">실거래 3개월 중위</p>
-          <p className="text-base font-bold text-emerald-400">
+        <div className="rounded-lg p-3 bg-gray-800/50">
+          <p className="text-xs text-gray-400">실거래 3개월 중위</p>
+          <p className="text-base font-bold text-emerald-400 tabular-nums whitespace-nowrap">
             {txMedian != null ? formatPrice(txMedian) : '표본 부족'}
           </p>
-          <p className="text-[10px] text-gray-500 mt-0.5">
+          <p className="text-xs text-gray-400 mt-0.5 tabular-nums">
             {askGap != null ? `최저 호가 갭 ${askGap > 0 ? '+' : ''}${askGap}%` : `표본 ${txCount}건(3건 미만)`}
           </p>
         </div>
       </div>
 
       {/* 호가 vs 실거래 분석 의견 */}
-      <div className="rounded-xl px-3.5 py-3 bg-indigo-950/20 border border-indigo-800/50 space-y-1">
-        <p className="text-[11px] font-semibold text-indigo-300">호가 vs 실거래 분석 의견</p>
-        <p className="text-xs text-gray-200 leading-relaxed">{block.complex_opinion || '의견 없음'}</p>
-        <p className="text-[10px] text-gray-500">
+      <div className="rounded-lg px-3.5 py-3 bg-indigo-950/35 space-y-1">
+        <p className="text-xs font-semibold text-indigo-300">호가 vs 실거래 분석 의견</p>
+        <p className="text-xs text-gray-100 leading-relaxed">{block.complex_opinion || '의견 없음'}</p>
+        <p className="text-xs text-gray-400 tabular-nums">
           중위 표본 {txCount}건 · 기준일 {block.as_of || '-'} · {sourceLabel}
           {block.collected_at ? ` · 수집 ${block.collected_at}` : ''}
         </p>
       </div>
 
       {all.length === 0 ? (
-        <p className="text-xs text-gray-600 py-4 text-center">조건에 맞는 등록 매물이 없습니다.</p>
+        <p className="text-xs text-gray-400 py-4 text-center">조건에 맞는 등록 매물이 없습니다.</p>
       ) : (
         <>
           {/* 데스크톱 표 */}
           <div className="hidden sm:block overflow-x-auto">
-            <table className="w-full text-xs">
+            <table className="w-full text-xs tabular-nums">
               <thead>
-                <tr className="text-gray-500 border-b border-gray-800">
-                  <th className="text-left pb-2 font-medium">동</th>
-                  <th className="text-right pb-2 font-medium">층</th>
-                  <th className="text-right pb-2 font-medium">전용</th>
-                  <th className="text-right pb-2 font-medium">호가</th>
-                  <th className="text-right pb-2 font-medium">전일 대비</th>
-                  <th className="text-right pb-2 font-medium">실거래 중위 대비</th>
-                  <th className="text-right pb-2 font-medium">확인일</th>
+                <tr className="text-gray-400 border-b border-gray-800">
+                  <th className="text-left pb-2 font-medium w-16">동</th>
+                  <th className="text-right pb-2 font-medium w-16">층</th>
+                  <th className="text-right pb-2 font-medium w-16">전용</th>
+                  <th className="text-right pb-2 font-medium w-24">호가</th>
+                  <th className="text-right pb-2 font-medium w-28">전일 대비</th>
+                  <th className="text-right pb-2 font-medium w-24">실거래 중위 대비</th>
+                  <th className="text-right pb-2 font-medium w-24">확인일</th>
                   <th className="text-left pb-2 pl-2 font-medium">비고</th>
                 </tr>
               </thead>
@@ -1177,43 +1197,43 @@ function ListingBoard({ complex }) {
                 {sorted.map(item => (
                   <tr
                     key={item.listing_id}
-                    className={item.status === '삭제' ? 'text-gray-600' : 'hover:bg-gray-800/30 transition-colors'}
+                    className={item.status === '삭제' ? 'text-gray-400 opacity-75' : 'hover:bg-gray-800/30 transition-colors'}
                     title={item.summary_opinion || undefined}
                   >
-                    <td className="py-2">{item.dong ? `${item.dong}동` : '-'}</td>
-                    <td className="py-2 text-right">
+                    <td className="py-2 whitespace-nowrap">{item.dong ? `${item.dong}동` : '-'}</td>
+                    <td className="py-2 text-right whitespace-nowrap">
                       {listingFloorText(item)}
-                      {item.total_floor ? <span className="text-gray-600">/{item.total_floor}</span> : null}
+                      {item.total_floor ? <span className="text-gray-400">/{item.total_floor}</span> : null}
                     </td>
-                    <td className="py-2 text-right text-gray-400">
+                    <td className="py-2 text-right text-gray-300 whitespace-nowrap">
                       {item.area != null ? `${Number(item.area).toFixed(1)}㎡` : '-'}
                     </td>
-                    <td className="py-2 text-right font-semibold text-blue-400">{formatPrice(item.asking_price)}</td>
-                    <td className="py-2 text-right">
+                    <td className="py-2 text-right font-semibold text-blue-400 whitespace-nowrap">{formatPrice(item.asking_price)}</td>
+                    <td className="py-2 text-right whitespace-nowrap">
                       {item.change_amount != null ? (
-                        <span className={item.change_amount < 0 ? 'text-emerald-400' : item.change_amount > 0 ? 'text-orange-400' : 'text-gray-500'}>
+                        <span className={item.change_amount < 0 ? 'text-emerald-400' : item.change_amount > 0 ? 'text-orange-400' : 'text-gray-400'}>
                           {formatSigned(item.change_amount)}
                           {item.change_pct != null ? ` (${item.change_pct > 0 ? '+' : ''}${item.change_pct}%)` : ''}
                         </span>
                       ) : (
-                        <span className="text-gray-600">-</span>
+                        <span className="text-gray-400">-</span>
                       )}
                     </td>
-                    <td className="py-2 text-right">
+                    <td className="py-2 text-right whitespace-nowrap">
                       {item.gap_pct != null ? (
-                        <span className={item.gap_pct <= 0 ? 'text-emerald-400 font-semibold' : 'text-gray-300'}>
+                        <span className={item.gap_pct <= 0 ? 'text-emerald-400 font-semibold' : 'text-gray-200'}>
                           {item.gap_pct > 0 ? '+' : ''}{item.gap_pct}%
                         </span>
                       ) : (
-                        <span className="text-gray-600" title="실거래 3개월 표본 3건 미만">-</span>
+                        <span className="text-gray-400" title="실거래 3개월 표본 3건 미만">-</span>
                       )}
                     </td>
-                    <td className="py-2 text-right text-gray-500">{item.confirmed_date || '-'}</td>
+                    <td className="py-2 text-right text-gray-400 whitespace-nowrap">{item.confirmed_date || '-'}</td>
                     <td className="py-2 pl-2">
                       <span className="inline-flex items-center gap-1 flex-wrap">
                         <ListingBadges item={item} />
                         {(item.realtor_count || 0) > 1 && (
-                          <span className="text-[10px] text-gray-500">중개사 {item.realtor_count}</span>
+                          <span className="text-xs text-gray-400">중개사 {item.realtor_count}</span>
                         )}
                       </span>
                     </td>
@@ -1223,31 +1243,41 @@ function ListingBoard({ complex }) {
             </table>
           </div>
 
-          {/* 모바일 카드형 */}
+          {/* 모바일 2줄 카드형 (가로 스크롤 없음 · tabular-nums · 가격/갭 잘림 방지) */}
           <ul className="sm:hidden divide-y divide-gray-800/60">
             {sorted.map(item => (
-              <li key={item.listing_id} className="py-2.5 space-y-1">
+              <li key={item.listing_id} className="py-3 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className={`text-xs font-medium ${item.status === '삭제' ? 'text-gray-600' : 'text-gray-300'}`}>
+                  <span className={`text-xs font-medium min-w-0 truncate ${item.status === '삭제' ? 'text-gray-400 line-through' : 'text-gray-200'}`}>
                     {item.dong ? `${item.dong}동 ` : ''}{listingFloorText(item)}
-                    <span className="text-gray-500"> · {item.area != null ? `${Number(item.area).toFixed(0)}㎡` : '-'}</span>
+                    <span className="text-gray-400"> · {item.area != null ? `${Number(item.area).toFixed(0)}㎡` : '-'}</span>
                     {(item.realtor_count || 0) > 1 && (
-                      <span className="text-[10px] text-gray-500"> · 중개사 {item.realtor_count}</span>
+                      <span className="text-gray-400"> · 중개사 {item.realtor_count}</span>
                     )}
                   </span>
-                  <ListingBadges item={item} />
+                  <div className="flex-shrink-0">
+                    <ListingBadges item={item} />
+                  </div>
                 </div>
-                <div className="flex items-end justify-between gap-2">
-                  <span className="text-sm font-bold text-blue-400">{formatPrice(item.asking_price)}</span>
-                  <span className="text-[11px] text-gray-500">
-                    {item.change_amount != null
-                      ? `${formatSigned(item.change_amount)}${item.change_pct != null ? ` (${item.change_pct > 0 ? '+' : ''}${item.change_pct}%)` : ''}`
-                      : '전일 정보 없음'}
-                    {item.gap_pct != null ? ` · 중위 대비 ${item.gap_pct > 0 ? '+' : ''}${item.gap_pct}%` : ''}
+                <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                  <span className="text-sm font-bold text-blue-400 whitespace-nowrap flex-shrink-0">
+                    {formatPrice(item.asking_price)}
                   </span>
+                  <div className="flex items-center justify-end gap-1.5 flex-wrap text-xs text-right">
+                    <span className={item.change_amount < 0 ? 'text-emerald-400' : item.change_amount > 0 ? 'text-orange-400' : 'text-gray-400'}>
+                      {item.change_amount != null
+                        ? `${formatSigned(item.change_amount)}${item.change_pct != null ? ` (${item.change_pct > 0 ? '+' : ''}${item.change_pct}%)` : ''}`
+                        : '변동 없음'}
+                    </span>
+                    {item.gap_pct != null && (
+                      <span className={`whitespace-nowrap font-medium ${item.gap_pct <= 0 ? 'text-emerald-400' : 'text-gray-300'}`}>
+                        · 중위 {item.gap_pct > 0 ? '+' : ''}{item.gap_pct}%
+                      </span>
+                    )}
+                  </div>
                 </div>
                 {item.status === '삭제' && (
-                  <p className="text-[10px] text-gray-600">목록에서 내려감(계약 여부와 무관)</p>
+                  <p className="text-xs text-gray-400">목록에서 내려감(계약 여부와 무관)</p>
                 )}
               </li>
             ))}
@@ -1321,12 +1351,12 @@ function PriceTooltip({ active, payload }) {
 
 function Pagination({ page, totalPages, onChange }) {
   return (
-    <div className="flex items-center gap-1">
-      <button className="px-2 py-1 text-xs text-gray-400 hover:text-gray-200 disabled:opacity-30" disabled={page === 1} onClick={() => onChange(page - 1)}>‹</button>
+    <div className="flex items-center gap-1 flex-wrap">
+      <button className="min-w-[44px] min-h-[44px] sm:min-w-[28px] sm:min-h-[28px] px-2 py-1 text-xs text-gray-300 hover:text-white disabled:opacity-30" disabled={page === 1} onClick={() => onChange(page - 1)} aria-label="이전 페이지">‹</button>
       {Array.from({ length: Math.min(totalPages, 7) }, (_, i) => i + 1).map(p => (
         <button
           key={p}
-          className={`w-7 h-7 text-xs rounded-md transition-colors ${p === page ? 'bg-blue-600 text-white' : 'text-gray-400 hover:bg-gray-800 hover:text-gray-200'}`}
+          className={`min-w-[44px] min-h-[44px] sm:min-w-[28px] sm:min-h-[28px] text-xs rounded-md transition-colors tabular-nums ${p === page ? 'bg-blue-600 text-white' : 'text-gray-300 hover:bg-gray-800 hover:text-white'}`}
           onClick={() => onChange(p)}
         >
           {p}
@@ -1334,11 +1364,11 @@ function Pagination({ page, totalPages, onChange }) {
       ))}
       {totalPages > 7 && page < totalPages && (
         <>
-          <span className="text-gray-600 text-xs">…</span>
-          <button className="w-7 h-7 text-xs text-gray-400 hover:bg-gray-800 rounded-md" onClick={() => onChange(totalPages)}>{totalPages}</button>
+          <span className="text-gray-400 text-xs">…</span>
+          <button className="min-w-[44px] min-h-[44px] sm:min-w-[28px] sm:min-h-[28px] text-xs text-gray-300 hover:bg-gray-800 rounded-md tabular-nums" onClick={() => onChange(totalPages)}>{totalPages}</button>
         </>
       )}
-      <button className="px-2 py-1 text-xs text-gray-400 hover:text-gray-200 disabled:opacity-30" disabled={page === totalPages} onClick={() => onChange(page + 1)}>›</button>
+      <button className="min-w-[44px] min-h-[44px] sm:min-w-[28px] sm:min-h-[28px] px-2 py-1 text-xs text-gray-300 hover:text-white disabled:opacity-30" disabled={page === totalPages} onClick={() => onChange(page + 1)} aria-label="다음 페이지">›</button>
     </div>
   )
 }
@@ -1437,29 +1467,31 @@ function PredictionSection({ prediction, predRunning, onRun, currentPrice }) {
 
       {/* 3개월 / 6개월 / 12개월 */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
-        {[
-          { label: '3개월 후', mid: prediction.pred_3m, low: prediction.pred_3m_low, high: prediction.pred_3m_high },
-          { label: '6개월 후', mid: prediction.pred_6m, low: prediction.pred_6m_low, high: prediction.pred_6m_high },
-          { label: '12개월 후', mid: prediction.pred_12m, low: prediction.pred_12m_low, high: prediction.pred_12m_high },
-        ].map(({ label, mid, low, high }) => {
-          const p = pct(mid)
-          return (
-            <div key={label} className="card py-2.5 px-3">
-              <p className="text-xs text-gray-500 mb-1">{label}</p>
-              <p className="text-sm font-bold text-orange-400">{fmt(mid)}</p>
-              {p && (
-                <p className={`text-xs ${parseFloat(p) >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                  {parseFloat(p) >= 0 ? '+' : ''}{p}%
-                </p>
-              )}
-              {low && high && (
-                <p className="text-xs text-gray-600 mt-1">
-                  {fmt(low)} ~ {fmt(high)}
-                </p>
-              )}
-            </div>
-          )
-        })}
+        {
+          [
+            { label: '3개월 후', mid: prediction.pred_3m, low: prediction.pred_3m_low, high: prediction.pred_3m_high },
+            { label: '6개월 후', mid: prediction.pred_6m, low: prediction.pred_6m_low, high: prediction.pred_6m_high },
+            { label: '12개월 후', mid: prediction.pred_12m, low: prediction.pred_12m_low, high: prediction.pred_12m_high },
+          ].map(({ label, mid, low, high }) => {
+            const p = pct(mid)
+            return (
+              <div key={label} className="rounded-lg py-2.5 px-3 bg-gray-800/50 tabular-nums">
+                <p className="text-xs text-gray-400 mb-1">{label}</p>
+                <p className="text-sm font-bold text-orange-400">{fmt(mid)}</p>
+                {p && (
+                  <p className={`text-xs ${parseFloat(p) >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                    {parseFloat(p) >= 0 ? '+' : ''}{p}%
+                  </p>
+                )}
+                {low && high && (
+                  <p className="text-xs text-gray-400 mt-1">
+                    {fmt(low)} ~ {fmt(high)}
+                  </p>
+                )}
+              </div>
+            )
+          })
+        }
       </div>
     </div>
   )

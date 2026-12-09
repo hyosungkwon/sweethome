@@ -191,7 +191,7 @@ function Sidebar({ collectStatus }) {
           <BrandMark />
           <div>
             <p className="text-sm font-bold text-gray-100">SweetHome</p>
-            <p className="text-xs text-gray-500">부동산 AI 분석</p>
+            <p className="text-xs text-gray-400">부동산 AI 분석</p>
           </div>
         </div>
       </div>
@@ -226,7 +226,7 @@ function Sidebar({ collectStatus }) {
             `flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs transition-colors ${
               isActive
                 ? 'bg-blue-600/20 text-blue-400 font-medium'
-                : 'text-gray-500 hover:text-gray-300 hover:bg-gray-800'
+                : 'text-gray-400 hover:text-gray-200 hover:bg-gray-800'
             }`
           }
         >
@@ -236,16 +236,16 @@ function Sidebar({ collectStatus }) {
           </svg>
           사용 매뉴얼
         </NavLink>
-        <p className="text-xs text-gray-600">
+        <p className="text-xs text-gray-400">
           {APP_VERSION} · {IS_STATIC_MODE ? 'Live Demo' : 'Local API'}
         </p>
         {collectStatus?.last_collected_at ? (
-          <p className="text-xs text-gray-600 leading-snug">
+          <p className="text-xs text-gray-400 leading-snug">
             마지막 수집<br />
-            <span className="text-gray-500">{collectStatus.last_collected_at}</span>
+            <span className="text-gray-300 tabular-nums">{collectStatus.last_collected_at}</span>
           </p>
         ) : (
-          <p className="text-xs text-gray-700">수집 이력 없음</p>
+          <p className="text-xs text-gray-400">수집 이력 없음</p>
         )}
       </div>
     </aside>
@@ -319,10 +319,10 @@ function MobileMoreSheet({ open, onClose, collectStatus }) {
             </svg>
             사용 매뉴얼 & 안내
           </span>
-          <span className="text-gray-500">›</span>
+          <span className="text-gray-400">›</span>
         </button>
 
-        <div className="flex items-center justify-between px-1 text-xs text-gray-500">
+        <div className="flex items-center justify-between px-1 text-xs text-gray-400">
           <span>SweetHome {APP_VERSION} · {IS_STATIC_MODE ? 'Live Demo' : 'Local API'}</span>
           {collectStatus?.last_collected_at && (
             <span>갱신 {collectStatus.last_collected_at.slice(0, 10)}</span>
@@ -352,8 +352,8 @@ function MobileBottomNav({ onOpenMore }) {
               to={item.to}
               end={item.to === '/' || item.to === '/explorer'}
               className={({ isActive }) =>
-                `flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition-colors ${
-                  isActive || isCalcGroup ? 'text-blue-400' : 'text-gray-500 active:text-gray-300'
+                `flex flex-col items-center justify-center gap-0.5 py-2 min-h-[44px] text-xs font-medium transition-colors ${
+                  isActive || isCalcGroup ? 'text-blue-400' : 'text-gray-400 active:text-gray-200'
                 }`
               }
             >
@@ -365,8 +365,8 @@ function MobileBottomNav({ onOpenMore }) {
         <button
           type="button"
           onClick={onOpenMore}
-          className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition-colors ${
-            isMoreActive ? 'text-blue-400' : 'text-gray-500 active:text-gray-300'
+          className={`flex flex-col items-center justify-center gap-0.5 py-2 min-h-[44px] text-xs font-medium transition-colors ${
+            isMoreActive ? 'text-blue-400' : 'text-gray-400 active:text-gray-200'
           }`}
         >
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -386,10 +386,10 @@ function ProfileButton() {
   return (
     <button
       onClick={openProfileModal}
-      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border transition-colors flex-shrink-0 ${
+      className={`flex items-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg text-xs border transition-colors flex-shrink-0 ${
         hasProfile
-          ? 'border-blue-700 text-blue-400 bg-blue-900/20 hover:bg-blue-900/40'
-          : 'border-gray-700 text-gray-400 bg-gray-800 hover:bg-gray-700'
+          ? 'border-blue-700 text-blue-300 bg-blue-900/20 hover:bg-blue-900/40'
+          : 'border-gray-700 text-gray-300 bg-gray-800 hover:bg-gray-700'
       }`}
     >
       <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -420,17 +420,17 @@ function AppShell() {
 
       <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
         {/* 상단 헤더 */}
-        <header className="flex-shrink-0 h-[52px] sm:h-12 border-b border-gray-800 bg-gray-900/90 backdrop-blur-md flex items-center justify-between gap-2 px-3.5 lg:px-5">
+        <header className="flex-shrink-0 min-h-[56px] sm:min-h-[48px] border-b border-gray-800 bg-gray-900/90 backdrop-blur-md flex items-center justify-between gap-2 px-3.5 py-1.5 lg:px-5">
           {/* 모바일: 로고 */}
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="flex lg:hidden items-center gap-2 min-w-0 text-left"
+            className="flex lg:hidden items-center gap-2 min-w-0 min-h-[44px] text-left"
           >
             <BrandMark />
             <div className="min-w-0">
               <p className="text-sm font-bold text-gray-100 leading-none">SweetHome</p>
-              <p className="text-[11px] text-gray-500 mt-0.5 truncate">
+              <p className="text-xs text-gray-400 mt-0.5 truncate">
                 {IS_STATIC_MODE
                   ? `스냅샷 · ${collectStatus?.last_collected_at?.slice(0, 10) || '성남·용인'}`
                   : 'Local API'}
@@ -441,7 +441,7 @@ function AppShell() {
           {/* 데스크톱: 상태 표시 */}
           <div className="hidden lg:flex items-center gap-2 min-w-0">
             {IS_STATIC_MODE && (
-              <span className="text-xs text-gray-500 truncate">
+              <span className="text-xs text-gray-400 truncate">
                 <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 align-middle ${
                   (collectStatus?.data_stale_days ?? 0) > 30 ? 'bg-red-400' : 'bg-green-400'
                 }`} />

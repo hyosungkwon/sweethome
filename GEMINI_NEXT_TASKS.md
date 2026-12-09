@@ -75,18 +75,24 @@
 
 ---
 
-## 🛠 작업 8. `npx impeccable detect`로 UI 다듬기 — 모바일 표·차트 가독성 (2026-12-08 신규 · P1)
+## 🛠 작업 8. `npx impeccable detect`로 UI 다듬기 — 모바일 표·차트 가독성 (2026-12-08 신규 · P1 · **✅ 완료 `v1.22.0`**)
 
 **무엇** — `impeccable`은 AI가 만든 UI의 상투 패턴(보라·파랑 그라디언트, 글자 그라디언트, 둥근 아이콘 타일, 카드 속 카드, 전부 가운데 정렬)과 품질·접근성 문제(대비 부족, 10px 본문, 좁은 패딩, 터치 타깃 44px 미만, 넘치는 글자)를 **결정적 62규칙**으로 잡는 CLI다. LLM 호출이 없어 사용량을 쓰지 않는다. Node **18.19+** 필요(빌드에 이미 쓰고 있으므로 충족).
 
-**① baseline 먼저 기록(코드 수정 전)**
-```bash
-cd frontend && npm run dev        # http://localhost:5173
-npx impeccable detect frontend/src/
-npx impeccable detect --viewport 390x844 http://localhost:5173
-npx impeccable detect --viewport 1280x800 http://localhost:5173
-```
-- 종료 코드: `0` 위반 없음 · `2` primary finding 있음 · `1` 스캔 실패(이건 고쳐야 한다). **규칙 id별 건수를 이 문서에 붙인다.**
+**① baseline & 개선 후 실측 (`impeccable 4.13.2`, 2026-12-09)**
+
+| 대상 | 수정 전 (baseline) | 규칙 ID별 건수 (baseline primary) | 수정 후 |
+|---|---|---|---|
+| `frontend/src/` (정적) | exit `2` (primary **3**) | `gray-on-color`: 3 (`index.css:29`, `Explorer.jsx:661`, `Simulator.jsx:190`) | exit **`0`** (primary **0**) |
+| `/` (`390x844`) | exit `2` (primary **51**) | `low-contrast`: 5, `tiny-text`: 2, `undersized-ui-text`: 41, `side-tab`: 3 | exit **`0`** (primary **0**) |
+| `/` (`1280x800`) | exit `2` (primary **50**) | `low-contrast`: 4, `tiny-text`: 2, `undersized-ui-text`: 41, `side-tab`: 3 | exit **`0`** (primary **0**) |
+| `/#/complex/1040` (`390x844`) | exit `2` (primary **81**) | `low-contrast`: 9, `tiny-text`: 21, `undersized-ui-text`: 47, `side-tab`: 1, `nested-cards`: 3 | exit **`0`** (primary **0**) |
+| `/#/analysis` (`390x844`) | exit `2` (primary **5**) | `low-contrast`: 4, `undersized-ui-text`: 1 | exit **`0`** (primary **0**) |
+| `/#/simulator` (`390x844`) | exit `2` (primary **5**) | `low-contrast`: 5 | exit **`0`** (primary **0**) |
+| `/#/compare-cost` (`390x844`) | exit `2` (primary **23**) | `low-contrast`: 7, `tiny-text`: 4, `undersized-ui-text`: 11, `nested-cards`: 1 | exit **`0`** (primary **0**) |
+
+- 390px 가로 넘침(`scrollWidth - innerWidth`): 5개 라우트 전부 **0px** · 페이지 콘솔/런타임 에러 **0건** · `/#/complex/1040` Recharts 차트 `324×260px`(≥180px) · 축 틱 최소 `11px` 확인.
+- 개선 전/후 스크린샷(390px): `docs/screenshots/task8/{home,complex-1040,analysis}-390-{before,after}.png`
 
 **② 고칠 화면(측정 대상 라우트)** — `/`(대시보드 · 기흥 6단지 호가 보드) · `/complex/1040`(호가표 · 동일 호실 묶기) · `/analysis`(Recharts 차트) · `/simulator`(LTV·한도캡·스트레스 DSR 계산기) · `/compare-cost`
 
@@ -104,10 +110,10 @@ npx impeccable detect --viewport 1280x800 http://localhost:5173
 - **UI를 고치면서 계산식을 건드리지 않는다** — LTV·한도캡·취득세·중개보수 정본은 `simulator.py` / `regionRules.js` 하나다.
 
 **수용 기준**
-- [ ] `npx impeccable detect frontend/src/` exit `0`(또는 예외마다 사유 기록)
-- [ ] `--viewport 390x844` URL 스캔: 대비·터치 타깃 위반 0 · 주요 5개 라우트 390px 가로 넘침 0
-- [ ] `pytest -v backend/tests/` 전건 통과 · `cd frontend && npm run build` 성공
-- [ ] `/` · `/complex/1040` · `/analysis` 개선 전/후 스크린샷(390px) 3장 경로를 커밋 메시지에 남긴다
+- [x] `npx impeccable detect frontend/src/` exit `0` (예외 등록 0건)
+- [x] `--viewport 390x844` URL 스캔: 대비·터치 타깃 위반 0 · 주요 5개 라우트 390px 가로 넘침 0
+- [x] `pytest -v backend/tests/` 전건 통과 · `cd frontend && npm run build` 성공
+- [x] `/` · `/complex/1040` · `/analysis` 개선 전/후 스크린샷(390px) 3장 경로를 커밋 메시지에 남긴다
 
 ---
 

@@ -13,7 +13,7 @@ from services.region_rules import SEED_REGIONS
 
 load_dotenv()
 
-app = FastAPI(title="SweetHome API", version="1.21.3")
+app = FastAPI(title="SweetHome API", version="1.22.0")
 
 app.add_middleware(
     CORSMiddleware,

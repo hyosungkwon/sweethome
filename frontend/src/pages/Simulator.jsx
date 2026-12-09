@@ -13,9 +13,9 @@ const TYPE_COLOR = {
 function ResultCard({ label, value, sub, highlight }) {
   return (
     <div className={`rounded-xl p-3.5 sm:p-4 border ${highlight ? 'bg-blue-900/20 border-blue-700' : 'bg-gray-800/60 border-gray-700'}`}>
-      <p className="text-xs text-gray-500 mb-1">{label}</p>
-      <p className={`text-base sm:text-lg font-bold ${highlight ? 'text-blue-400' : 'text-gray-100'}`}>{value}</p>
-      {sub && <p className="text-xs text-gray-500 mt-0.5">{sub}</p>}
+      <p className="text-xs text-gray-400 mb-1">{label}</p>
+      <p className={`text-base sm:text-lg font-bold tabular-nums ${highlight ? 'text-blue-400' : 'text-gray-100'}`}>{value}</p>
+      {sub && <p className="text-xs text-gray-400 mt-0.5">{sub}</p>}
     </div>
   )
 }
@@ -72,31 +72,31 @@ export default function Simulator() {
       <div className="grid grid-cols-2 gap-1 p-1 bg-gray-900 border border-gray-800 rounded-xl sm:max-w-xs">
         <Link
           to="/calculator"
-          className="text-center py-2 sm:py-1.5 text-xs font-medium rounded-lg text-gray-400 hover:text-gray-200 transition-colors"
+          className="flex items-center justify-center min-h-[44px] sm:min-h-0 py-2 sm:py-1.5 text-xs font-medium rounded-lg text-gray-300 hover:text-white transition-colors"
         >
           예산 역산 계산기
         </Link>
-        <span className="text-center py-2 sm:py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white">
+        <span className="flex items-center justify-center min-h-[44px] sm:min-h-0 py-2 sm:py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white">
           대출 시뮬레이터
         </span>
       </div>
 
       <div>
         <h1 className="text-lg sm:text-xl font-bold text-gray-100">대출 시뮬레이터</h1>
-        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+        <p className="text-xs sm:text-sm text-gray-400 mt-0.5">
           LTV · 수도권 스트레스 DSR(+{STRESS_DSR_ADD_RATE.toFixed(1)}%p) · 시가별 대출한도 캡 기준 최대 대출 가능액 계산
         </p>
       </div>
 
       {!hasProfile && (
         <div className="flex items-center justify-between gap-3 px-4 py-3 bg-yellow-900/20 border border-yellow-700 rounded-xl">
-          <p className="text-xs sm:text-sm text-yellow-400">
+          <p className="text-xs sm:text-sm text-yellow-300">
             연소득과 보유 현금을 먼저 입력해 주세요.
           </p>
           <button
             type="button"
             onClick={openProfileModal}
-            className="flex-shrink-0 px-3 py-1.5 bg-yellow-600 hover:bg-yellow-500 text-gray-950 font-semibold text-xs rounded-lg"
+            className="flex-shrink-0 min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 bg-yellow-500 hover:bg-yellow-400 text-gray-950 font-semibold text-xs rounded-lg"
           >
             내 정보 입력
           </button>
@@ -134,7 +134,7 @@ export default function Simulator() {
               setPriceInput(String(eok))
             }}
           />
-          <div className="flex justify-between text-xs text-gray-500 mt-1">
+          <div className="flex justify-between text-xs text-gray-400 mt-1 tabular-nums">
             <span>1억</span>
             <span className="text-blue-400 font-semibold">{formatPrice(propertyPrice)}</span>
             <span>30억</span>
@@ -150,14 +150,14 @@ export default function Simulator() {
                 type="button"
                 key={info.code}
                 onClick={() => setRegionCode(info.code)}
-                className={`px-3 py-2.5 rounded-lg text-sm border transition-colors text-left ${
+                className={`min-h-[48px] px-3 py-2.5 rounded-lg text-sm border transition-colors text-left ${
                   regionCode === info.code
-                    ? 'bg-blue-600 border-blue-600 text-white'
-                    : 'bg-gray-800 border-gray-700 text-gray-300 hover:border-gray-500'
+                    ? 'bg-blue-700 border-blue-500 text-white'
+                    : 'bg-gray-800 border-gray-700 text-gray-200 hover:border-gray-500'
                 }`}
               >
                 <p className="font-medium leading-tight text-xs sm:text-sm">{info.name}</p>
-                <p className={`text-xs mt-0.5 ${regionCode === info.code ? 'text-blue-200' : 'text-gray-500'}`}>
+                <p className={`text-xs mt-0.5 tabular-nums ${regionCode === info.code ? 'text-blue-100' : 'text-gray-400'}`}>
                   {info.type} · LTV {profile.is_no_home ? info.ltvNoHome : info.ltv1Home}%
                 </p>
               </button>
@@ -169,16 +169,16 @@ export default function Simulator() {
         {hasProfile && (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-2 border-t border-gray-800">
             <div>
-              <p className="text-xs text-gray-500">자기자본</p>
-              <p className="text-sm text-gray-200 font-medium">{formatPrice(profile.cash)}</p>
+              <p className="text-xs text-gray-400">자기자본</p>
+              <p className="text-sm text-gray-200 font-medium tabular-nums">{formatPrice(profile.cash)}</p>
             </div>
             <div>
-              <p className="text-xs text-gray-500">연소득</p>
-              <p className="text-sm text-gray-200 font-medium">{formatPrice(profile.annual_income)}</p>
+              <p className="text-xs text-gray-400">연소득</p>
+              <p className="text-sm text-gray-200 font-medium tabular-nums">{formatPrice(profile.annual_income)}</p>
             </div>
             <div className="col-span-2 sm:col-span-1">
-              <p className="text-xs text-gray-500">대출 조건</p>
-              <p className="text-sm text-gray-200">{profile.interest_rate}% · {profile.loan_period}년 · {profile.is_no_home ? '무주택' : '1주택'}</p>
+              <p className="text-xs text-gray-400">대출 조건</p>
+              <p className="text-sm text-gray-200 tabular-nums">{profile.interest_rate}% · {profile.loan_period}년 · {profile.is_no_home ? '무주택' : '1주택'}</p>
             </div>
           </div>
         )}
@@ -187,7 +187,7 @@ export default function Simulator() {
           type="button"
           onClick={calculate}
           disabled={!hasProfile || loading}
-          className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700 disabled:text-gray-500 text-white font-medium rounded-xl transition-colors"
+          className="w-full min-h-[44px] py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium rounded-xl transition-colors"
         >
           {loading ? '계산 중...' : '계산하기'}
         </button>
@@ -273,7 +273,7 @@ export default function Simulator() {
             />
           </div>
 
-          <div className="text-xs text-gray-600 px-1">
+          <div className="text-xs text-gray-400 px-1">
             ※ 실제 대출 심사 결과와 다를 수 있습니다. 금리·규제는 변동될 수 있으며 참고용으로만 활용하세요.
           </div>
         </div>

@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.21.0)
+## 주요 기능 (v1.22.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -137,6 +137,10 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.22.0** (작업 8 — `npx impeccable detect` 기반 UI 품질·접근성 · 모바일 표·차트 가독성 전면 개선):
+  - **정적·브라우저 스캔 전 라우트 primary 0건 달성 (`index.css`, `App.jsx`, `Dashboard.jsx`, `ComplexDetail.jsx`, `Analysis.jsx`, `Simulator.jsx`, `CompareCost.jsx`, `Explorer.jsx`, `LivingCheckCard.jsx`, `ComplexCard.jsx`)**: `npx impeccable detect` 기준선(`frontend/src/` 3건 · 390px 5개 라우트 총 165건 · 1280px `/` 50건)의 `gray-on-color`·`low-contrast`·`undersized-ui-text`·`tiny-text`·`side-tab`·`nested-cards` 위반을 예외 추가 없이 전건 **0건(exit 0)**으로 해소했습니다.
+  - **모바일 호가표·차트·터치 타깃 최적화**: 390px에서 가로 넘침 0px 유지, 호가표 2줄 카드형 + `tabular-nums`·`whitespace-nowrap` 및 정렬(`호가순`/`갭순`) 토글 추가, Recharts X/Y축 틱 11px·`#9ca3af`·`minTickGap={28}`·높이 260px·범례 줄깨짐 방지, 필터칩·정렬·탭바 44px 터치 타깃, 매물 로딩/오류/미수집/오래됨 상태 문구 구분. 계산식(`simulator.py`/`regionRules.js`)은 변경하지 않았습니다.
 
 - **v1.21.3** (작업 7 — 24시간 PC 07:05 호가 스케줄러 수정·등록 · Actions 스케줄 지연 표기 · KST 시각 정합):
   - **PC 호가 수집 러너 PowerShell 5.1 오류 수정 & 재시도 보강 (`scripts/run_listings_pc.ps1`, `scripts/register_listings_task.ps1`)**: Windows PowerShell 5.1에서 `$ErrorActionPreference = "Stop"`과 `git pull/push ... 2>&1` 조합 시 git의 정상 stderr 출력(`From https://...`)이 `NativeCommandError`로 스크립트를 즉시 중단시키던 치명 버그를 `Invoke-Native` 헬퍼로 수정했습니다. 24시간 메인 PC에 `SweetHome_Daily_Listings_0705`(매일 07:05, `WakeToRun=True`, 실패 시 15분 뒤 1회 재시도 `-RestartCount 1 -RestartInterval 15m`)를 등록하고 실수집·푸시 1회를 완료했습니다.

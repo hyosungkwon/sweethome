@@ -27,16 +27,16 @@ function ProgressBar({ pct, color = 'bg-blue-500' }) {
           style={{ width: `${clamped}%` }}
         />
       </div>
-      <span className="text-xs text-gray-400 w-10 text-right flex-shrink-0">{pct}%</span>
+      <span className="text-xs text-gray-300 w-10 text-right flex-shrink-0 tabular-nums">{pct}%</span>
     </div>
   )
 }
 
 function StatusBadge({ pct }) {
-  if (pct >= 100) return <span className="px-2 py-0.5 text-xs rounded-full bg-green-900/40 border border-green-700 text-green-400">완료</span>
-  if (pct >= 50)  return <span className="px-2 py-0.5 text-xs rounded-full bg-blue-900/40 border border-blue-700 text-blue-400">진행중</span>
-  if (pct > 0)    return <span className="px-2 py-0.5 text-xs rounded-full bg-yellow-900/40 border border-yellow-700 text-yellow-400">일부</span>
-  return <span className="px-2 py-0.5 text-xs rounded-full bg-gray-800 border border-gray-700 text-gray-500">미수집</span>
+  if (pct >= 100) return <span className="px-2 py-0.5 text-xs rounded-full bg-green-900/40 border border-green-700 text-green-300">완료</span>
+  if (pct >= 50)  return <span className="px-2 py-0.5 text-xs rounded-full bg-blue-900/40 border border-blue-700 text-blue-300">진행중</span>
+  if (pct > 0)    return <span className="px-2 py-0.5 text-xs rounded-full bg-yellow-900/40 border border-yellow-700 text-yellow-300">일부</span>
+  return <span className="px-2 py-0.5 text-xs rounded-full bg-gray-800 border border-gray-700 text-gray-300">미수집</span>
 }
 
 export default function Analysis() {
@@ -73,17 +73,17 @@ export default function Analysis() {
   return (
     <div className="space-y-6 max-w-4xl">
       {/* 헤더 */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-bold text-gray-100">데이터 수집 현황</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
+          <p className="text-sm text-gray-400 mt-0.5">
             6개구 {EXPECTED_MONTHS}개월(3년) 백필 진행률 · Prophet 예측 가능 단지 확인
           </p>
         </div>
         <button
           onClick={load}
           disabled={loading}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-gray-700 text-gray-400 hover:border-blue-600 hover:text-blue-400 disabled:opacity-40 transition-colors"
+          className="flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs rounded-lg border border-gray-700 text-gray-300 hover:border-blue-600 hover:text-blue-400 disabled:opacity-40 transition-colors flex-shrink-0"
         >
           {loading
             ? <svg className="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
@@ -145,11 +145,11 @@ export default function Analysis() {
               style={{ width: `${Math.min(100, status.percentage)}%` }}
             />
           </div>
-          <p className="text-xs text-gray-500 mt-2">
+          <p className="text-xs text-gray-400 mt-2">
             {status.total_months_collected}개월 완료 / {status.total_months_expected}개월 목표
             ({status.districts.length}개 구 × 완료 월 기준 · 당월 신고 대기 별도)
             {(status.canceled_count > 0 || status.direct_deal_count > 0) && (
-              <span className="ml-2 text-gray-400">
+              <span className="ml-2 text-gray-300 tabular-nums">
                 · 해제 {status.canceled_count?.toLocaleString() || 0}건 · 직거래 {status.direct_deal_count?.toLocaleString() || 0}건
               </span>
             )}
@@ -161,17 +161,17 @@ export default function Analysis() {
           )}
           {status.prediction_coverage?.by_district && (
             <div className="mt-3 pt-3 border-t border-gray-800">
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
                 <span className="text-xs font-medium text-gray-300">구별 AI 예측 커버리지 (유효 12건+ · 3개월+ 자격 조합)</span>
-                <span className="text-xs font-semibold text-green-400">
+                <span className="text-xs font-semibold text-green-400 tabular-nums">
                   {status.prediction_coverage.predicted?.toLocaleString()}/{status.prediction_coverage.eligible?.toLocaleString()} ({status.prediction_coverage.pct}%)
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
                 {Object.entries(status.prediction_coverage.by_district).map(([code, info]) => (
-                  <div key={code} className="rounded-lg bg-gray-900/70 border border-gray-800 px-2.5 py-1.5">
-                    <p className="text-[11px] text-gray-400 truncate">{info.name}</p>
-                    <p className="text-xs font-semibold text-gray-200 mt-0.5">
+                  <div key={code} className="rounded-lg bg-gray-800/50 px-2.5 py-2">
+                    <p className="text-xs text-gray-400 truncate">{info.name}</p>
+                    <p className="text-xs font-semibold text-gray-200 mt-0.5 tabular-nums">
                       {info.predicted}/{info.eligible}{' '}
                       <span className={info.pct >= 100 ? 'text-green-400' : 'text-orange-400'}>({info.pct}%)</span>
                     </p>
@@ -200,7 +200,7 @@ export default function Analysis() {
                 <div className="flex items-center justify-between sm:block sm:col-span-3">
                   <div>
                     <p className="text-xs font-medium text-gray-200">{d.name}</p>
-                    <p className="text-[11px] text-gray-500 font-mono">{d.lawd_cd}</p>
+                    <p className="text-xs text-gray-400 font-mono">{d.lawd_cd}</p>
                   </div>
                   <div className="sm:hidden">
                     <StatusBadge pct={d.percentage} />
@@ -209,15 +209,15 @@ export default function Analysis() {
                 <div className="sm:col-span-5">
                   <ProgressBar pct={d.percentage} />
                 </div>
-                <div className="flex items-center justify-between text-xs text-gray-400 sm:contents">
+                <div className="flex items-center justify-between text-xs text-gray-300 sm:contents tabular-nums">
                   <div className="sm:col-span-2 sm:text-center">
-                    <p className="text-xs text-gray-400">{d.months_collected}<span className="text-gray-600">/{d.months_expected}개월</span></p>
+                    <p className="text-xs text-gray-300">{d.months_collected}<span className="text-gray-400">/{d.months_expected}개월</span></p>
                     {d.current_month_pending && (
-                      <p className="text-[10px] text-gray-500 mt-0.5">이번 달 신고 대기</p>
+                      <p className="text-xs text-gray-400 mt-0.5">이번 달 신고 대기</p>
                     )}
                   </div>
                   <div className="sm:col-span-1 sm:text-right">
-                    <p className="text-xs text-gray-400">{d.tx_count.toLocaleString()}건</p>
+                    <p className="text-xs text-gray-300">{d.tx_count.toLocaleString()}건</p>
                   </div>
                 </div>
                 <div className="hidden sm:flex sm:col-span-1 justify-end">
@@ -227,7 +227,7 @@ export default function Analysis() {
             ))}
           </div>
         ) : (
-          <p className="text-sm text-gray-600 py-4 text-center">데이터를 불러올 수 없습니다.</p>
+          <p className="text-sm text-gray-400 py-4 text-center">데이터를 불러올 수 없습니다.</p>
         )}
       </div>
 
@@ -263,14 +263,14 @@ export default function Analysis() {
 
       {/* 거래 건수 상위 단지 */}
       <div className="card">
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center justify-between gap-2 mb-3">
           <div>
             <h2 className="text-sm font-semibold text-gray-300">거래 건수 상위 단지 (평형 기준)</h2>
-            <p className="text-xs text-gray-600 mt-0.5">12건 이상 = Prophet 예측 가능</p>
+            <p className="text-xs text-gray-400 mt-0.5">12건 이상 = Prophet 예측 가능</p>
           </div>
           <button
             onClick={loadTxStats}
-            className="text-xs px-3 py-1.5 rounded-lg border border-gray-700 text-gray-400 hover:border-blue-600 hover:text-blue-400 transition-colors"
+            className="text-xs min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg border border-gray-700 text-gray-300 hover:border-blue-600 hover:text-blue-400 transition-colors flex-shrink-0"
           >
             {showTxStats ? '접기' : '목록 보기'}
           </button>
@@ -280,7 +280,7 @@ export default function Analysis() {
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="text-gray-600 border-b border-gray-800">
+                <tr className="text-gray-400 border-b border-gray-800">
                   <th className="text-left pb-2 font-medium">#</th>
                   <th className="text-left pb-2 font-medium">단지명</th>
                   <th className="text-left pb-2 font-medium">평형</th>
@@ -291,14 +291,14 @@ export default function Analysis() {
               <tbody className="divide-y divide-gray-800/50">
                 {txStats.map((row, i) => (
                   <tr key={`${row.complex_id}-${row.unit_type_id}`} className="hover:bg-gray-800/30">
-                    <td className="py-2 text-gray-600">{i + 1}</td>
-                    <td className="py-2 text-gray-300 max-w-[180px] truncate">{row.complex_name}</td>
-                    <td className="py-2 text-gray-400">{row.unit_type_label}</td>
-                    <td className="py-2 text-right font-medium text-blue-400">{row.tx_count}건</td>
+                    <td className="py-2 text-gray-400 tabular-nums">{i + 1}</td>
+                    <td className="py-2 text-gray-200 max-w-[180px] truncate">{row.complex_name}</td>
+                    <td className="py-2 text-gray-300">{row.unit_type_label}</td>
+                    <td className="py-2 text-right font-medium text-blue-400 tabular-nums">{row.tx_count}건</td>
                     <td className="py-2 text-center">
                       {row.eligible
                         ? <span className="text-green-400">✓</span>
-                        : <span className="text-gray-600">✗</span>
+                        : <span className="text-gray-400">✗</span>
                       }
                     </td>
                   </tr>
@@ -311,11 +311,11 @@ export default function Analysis() {
         {!showTxStats && status && (
           <div className="flex items-center gap-6 py-2">
             <div className="text-center">
-              <p className="text-2xl font-bold text-orange-400">{status.eligible_for_prediction}</p>
-              <p className="text-xs text-gray-600">예측 가능</p>
+              <p className="text-2xl font-bold text-orange-400 tabular-nums">{status.eligible_for_prediction}</p>
+              <p className="text-xs text-gray-400">예측 가능</p>
             </div>
             <div className="flex-1 h-px bg-gray-800" />
-            <p className="text-xs text-gray-600">목록 보기 버튼으로 상세 확인</p>
+            <p className="text-xs text-gray-400">목록 보기 버튼으로 상세 확인</p>
           </div>
         )}
       </div>
@@ -326,9 +326,9 @@ export default function Analysis() {
 function SummaryCard({ label, value, sub, color = 'text-gray-100' }) {
   return (
     <div className="card">
-      <p className="text-xs text-gray-500 mb-1">{label}</p>
-      <p className={`text-lg font-bold ${color}`}>{value}</p>
-      {sub && <p className="text-xs text-gray-600 mt-0.5 leading-snug">{sub}</p>}
+      <p className="text-xs text-gray-400 mb-1">{label}</p>
+      <p className={`text-lg font-bold tabular-nums ${color}`}>{value}</p>
+      {sub && <p className="text-xs text-gray-400 mt-0.5 leading-snug">{sub}</p>}
     </div>
   )
 }
