@@ -53,7 +53,7 @@ jobs:
         run: |
           node --input-type=module -e "
             import { simulateLoan, calcHoldVsBuy, calcAcquisitionTax, calcBrokerageFee, calcTotalCostCompare } from './frontend/src/constants/regionRules.js';
-            import { computeRentMetrics, cutoffDateStr, filterTxs } from './frontend/src/utils/marketAnalytics.js';
+            import { computeRentMetrics, cutoffDateStr, filterTxs, getScheduleDelayInfo } from './frontend/src/utils/marketAnalytics.js';
             const sim = simulateLoan({ property_price: 97000, cash: 45000, annual_income: 20000, existing_monthly: 0, is_no_home: true, interest_rate: 5.1, loan_period: 30, region_code: '41463' });
             if (sim.ltv_pct !== 40 || sim.max_loan !== 38800 || sim.required_cash !== 58200) throw new Error('LTV parity fail');
             const hvb = calcHoldVsBuy({ property_price: 97000, cash: 45000, loan_rate: 5.1, deposit_rate: 3.5, monthly_rent: 170, rent_deposit: 10000, years: 2, acq_tax_rate: 3.8 });
@@ -70,6 +70,10 @@ jobs:
             const brk = calcBrokerageFee(97000, true);
             const cc = calcTotalCostCompare({ candidates: [{ complex_id: 1040, price: 97000, area: 84.92, region_code: '41463' }], cash: 45000, annual_income: 20000, is_no_home: true, interest_rate: 5.1, loan_period: 30 }).items[0];
             if (acq.total_tax !== 3395 || brk.total_fee !== 533.5 || cc.monthly_payment !== 210.7 || cc.sim.required_cash !== 58200) throw new Error('B-1 CompareCost parity fail');
+            if (getScheduleDelayInfo('2026-12-08 07:05')?.isDelayed !== false) throw new Error('Delay should be false at 07:05');
+            if (getScheduleDelayInfo('2026-12-08 08:00')?.isDelayed !== false) throw new Error('Delay should be false at 08:00');
+            const dLate = getScheduleDelayInfo('2026-12-08 16:24');
+            if (!dLate?.isDelayed || dLate.label !== '예정 07:00 → 실제 16:24 (지연)') throw new Error('Delay label fail at 16:24');
             console.log('ALL JS PARITY CHECKS PASSED');
           "
 

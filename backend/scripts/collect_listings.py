@@ -37,8 +37,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+
+KST = timezone(timedelta(hours=9))
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
@@ -99,7 +101,7 @@ def _write_json(path: Path, data) -> Path:
 
 
 def _today(now: datetime | None = None) -> str:
-    return (now or datetime.now()).strftime("%Y-%m-%d")
+    return (now or datetime.now(KST)).strftime("%Y-%m-%d")
 
 
 def _days_between(a: str | None, b: str | None) -> int | None:
@@ -710,7 +712,7 @@ def run_collect(
     playwright_headless: bool = True,
 ) -> dict:
     """매물 수집 파이프라인 본체. 어떤 경우에도 예외를 밖으로 던지지 않고 결과 dict를 돌려준다."""
-    now = now or datetime.now()
+    now = now or datetime.now(KST)
     today = _today(now)
     generated_at = now.strftime("%Y-%m-%d %H:%M")
     config = _load_json(config_path) or {}
@@ -986,7 +988,7 @@ def build_listing_alerts(
             if str(cid).isdigit()
         }
 
-    listing_now_str = now_str or datetime.now().strftime("%Y-%m-%d %H:%M")
+    listing_now_str = now_str or datetime.now(KST).strftime("%Y-%m-%d %H:%M")
     next_alert_id = start_id
     out: list[dict] = []
     list_cache: dict[str, dict] = {}
@@ -1072,7 +1074,7 @@ def sync_listing_alerts(out_dir: Path, *, watch_targets_path: Path | None = None
         if (it.get("alert_type") or "") in ("LISTING_BARGAIN", "LISTING_PRICE_CUT") and it.get("sent_at")
     }
 
-    ts_now = now_str or datetime.now().strftime("%Y-%m-%d %H:%M")
+    ts_now = now_str or datetime.now(KST).strftime("%Y-%m-%d %H:%M")
     listing_items = build_listing_alerts(
         out_dir,
         watch_targets_path=watch_targets_path,

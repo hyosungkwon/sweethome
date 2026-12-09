@@ -62,13 +62,41 @@ SAMPLE_ALERTS = {
 
 def test_message_formatting():
     msg = build_consolidated_message(SAMPLE_ALERTS["items"], generated_at="2026-12-04 07:05")
-    assert "[웹·07:00]" in msg
+    first_line = msg.splitlines()[0]
+    assert "[웹·07:00] 생성 07:05" in first_line
+    assert msg.count("07:05") == 1
     assert "기흥역더퍼스트푸르지오 84㎡ 9.50억" in msg
     assert "(11-20, 23층)" in msg
     assert "목표 9.5억 도달" in msg
     assert "직전 3개월 중위 대비 -4.2%" in msg
     assert "https://hyosungkwon.github.io/sweethome/#/complex/1040" in msg
     assert "힐스테이트기흥 84㎡ 10.21억" in msg
+
+
+def test_delayed_generated_time_shown_once_on_first_line():
+    """작업 7-2: 지연 실행 시각(16:24)이 첫 줄 `[웹·07:00]` 뒤에 1회만 표기된다(중복 시각 없음)."""
+    mixed_items = [
+        *SAMPLE_ALERTS["items"],
+        {
+            "id": 99,
+            "listing_id": "L-DELAY-1",
+            "complex_id": 1040,
+            "complex_name": "기흥역더퍼스트푸르지오",
+            "unit_type_label": "84",
+            "alert_type": "LISTING_BARGAIN",
+            "dong": "102",
+            "floor": 8,
+            "price": 97000,
+            "status": "하락",
+            "is_bargain": True,
+            "gap_pct": -5.6,
+        },
+    ]
+    msg = build_consolidated_message(mixed_items, generated_at="2026-12-08 16:24")
+    first_line = msg.splitlines()[0]
+    assert "[웹·07:00] 생성 16:24" in first_line
+    assert "(2026-12-08)" in first_line
+    assert msg.count("16:24") == 1
 
 
 def test_dedup_prevents_double_send_and_prunes_after_7_days(tmp_path, monkeypatch):

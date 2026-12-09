@@ -27,7 +27,8 @@ $action = New-ScheduledTaskAction `
 
 $trigger = New-ScheduledTaskTrigger -Daily -At $Time
 
-# 작업 6-1: 절전 모드 해제하여 실행(-WakeToRun) · 네트워크 사용 가능 시 실행 · 지연 시 즉시 보정 실행(-StartWhenAvailable)
+# 작업 6-1 · 7-1: 절전 모드 해제하여 실행(-WakeToRun) · 네트워크 사용 가능 시 실행 · 지연 시 즉시 보정 실행(-StartWhenAvailable)
+# 네트워크가 순간 불안정해 실패하면 15분 뒤 1회 자동 재시도(-RestartCount 1 -RestartInterval 15m).
 # 참고: Git Credential Manager(manager)는 Interactive 세션(화면 잠금 상태 포함)의 DPAPI 자격증명을 사용하므로
 # 24시간 상시 로그인 PC에서는 기본값 Interactive를 권장한다(로그오프 실행이 필요하면 SSH 키 구성 후 -LogonType S4U 사용).
 $settings = New-ScheduledTaskSettingsSet `
@@ -36,6 +37,8 @@ $settings = New-ScheduledTaskSettingsSet `
     -StartWhenAvailable `
     -WakeToRun `
     -RunOnlyIfNetworkAvailable `
+    -RestartCount 1 `
+    -RestartInterval (New-TimeSpan -Minutes 15) `
     -MultipleInstances IgnoreNew `
     -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
 

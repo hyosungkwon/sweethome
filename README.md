@@ -138,6 +138,10 @@ sweethome/
 
 ## 변경 이력
 
+- **v1.21.3** (작업 7 — 24시간 PC 07:05 호가 스케줄러 수정·등록 · Actions 스케줄 지연 표기 · KST 시각 정합):
+  - **PC 호가 수집 러너 PowerShell 5.1 오류 수정 & 재시도 보강 (`scripts/run_listings_pc.ps1`, `scripts/register_listings_task.ps1`)**: Windows PowerShell 5.1에서 `$ErrorActionPreference = "Stop"`과 `git pull/push ... 2>&1` 조합 시 git의 정상 stderr 출력(`From https://...`)이 `NativeCommandError`로 스크립트를 즉시 중단시키던 치명 버그를 `Invoke-Native` 헬퍼로 수정했습니다. 24시간 메인 PC에 `SweetHome_Daily_Listings_0705`(매일 07:05, `WakeToRun=True`, 실패 시 15분 뒤 1회 재시도 `-RestartCount 1 -RestartInterval 15m`)를 등록하고 실수집·푸시 1회를 완료했습니다.
+  - **07:00 스케줄 지연 정직 표기 & KST 정합 (`Dashboard.jsx`, `marketAnalytics.js`, `staticClient.js`, `notify_alerts.py`, `export_static.py`, `collect_listings.py`, `.github/workflows/update-snapshot.yml`)**: `meta.json`의 `exported_at`과 예정 시각(07:00) 차이가 60분을 초과하면 대시보드 상단 신선도 줄에 `예정 07:00 → 실제 HH:MM (지연)` 배지를 자동 표시(07:00~08:00 범위는 자동 미표시)하고, 텔레그램 알림 첫 줄에 `[웹·07:00] 생성 HH:MM`을 1회만 표시합니다. `export_static.py`·`collect_listings.py`·`update-snapshot.yml`에 KST(`Asia/Seoul`) 기준 시각을 명시해 GitHub Actions UTC 기록으로 인한 9시간 오차를 제거했습니다.
+
 - **v1.21.2** (버그 수정 — 매물 층 구간 표기(`저/37층`·`중/38층`·`고/46층`)를 총층으로 오인):
   - **층수 파서 (`backend/scripts/collect_listings.py`)**: 네이버 `해당층/총층`이 `저/37층`·`중(13~24층) / 37층`·`고/38층`처럼 층 구간으로 올 때 뒤 숫자(총층)를 `floor`로 저장해 단지 상세·텔레그램에 `102동 37층`이 뜨던 오류를 수정했습니다. 구간 표기는 `floor: null` + `floor_label: "저층"/"중층"/"고층"`로 저장하고, `8/37층`·`37/37층` 같은 실제 층 표기는 기존처럼 `floor` 숫자로 구분합니다. 괄호 안 구간 안내 숫자(`저(1~12층)`)도 층으로 오인하지 않습니다.
   - **표시·알림 (`backend/services/listing_analysis.py`, `backend/scripts/notify_alerts.py`, `frontend/src/pages/ComplexDetail.jsx`)**: 매물 문장·텔레그램 본문·단지 상세 표/모바일에 `102동 저층`처럼 구간명을 표시하고 `null층`/총층 오표기가 나오지 않게 했습니다. 동일 호실 묶기·중복 방지 키도 `floor_label`을 포함해 저층·중층 매물이 한 줄로 합쳐지지 않습니다.

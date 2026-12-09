@@ -588,6 +588,7 @@ export const staticApi = {
       staleDays = Math.max(0, Math.floor(diffMs / 86400000))
     }
     return {
+      exported_at: meta.exported_at || null,
       last_collected_at: meta.last_collected_at || meta.exported_at,
       last_dong_code: meta.last_dong_code,
       data_latest_deal_date: meta.data_latest_deal_date || null,

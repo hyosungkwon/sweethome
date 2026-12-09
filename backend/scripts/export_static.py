@@ -13,8 +13,10 @@ import json
 import os
 import sys
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+
+KST = timezone(timedelta(hours=9))
 
 BACKEND_DIR = Path(__file__).parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
@@ -654,7 +656,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             print(f"[Export] listings_index.json 경고: {e}")
 
         meta = {
-            "exported_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "exported_at": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
             "data_source": data_source,
             "last_collected_at": backfill_status["last_run_at"],
             "last_dong_code": last_log.dong_code if last_log else None,
@@ -690,7 +692,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             try:
                 targets = json.loads(watch_targets_path.read_text(encoding="utf-8"))
                 alert_id = 1
-                now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+                now_str = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
                 cut_52w = (date.today() - timedelta(days=365)).isoformat()
                 for tgt in targets:
                     cid = int(tgt.get("complex_id", 0))
@@ -861,7 +863,7 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             "volume_matrix": volume_matrix,
         })
         total_bytes += _write_json(out_dir / "alerts.json", {
-            "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "generated_at": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
             "items": serverless_alerts,
         })
         total_bytes += _write_json(out_dir / "news.json", {

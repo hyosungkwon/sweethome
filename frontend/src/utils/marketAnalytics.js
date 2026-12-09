@@ -322,3 +322,31 @@ export function computeRentMetrics(salePrice, rentRows, refDate = null, windowDa
     recent_rents,
   }
 }
+
+/**
+ * meta.json exported_at("YYYY-MM-DD HH:MM" 또는 ISO)과 예정 시각(기본 07:00) 차이를 계산한다(작업 7-2).
+ * - exported_at의 HH:MM 값을 그대로 사용하며 임의 시간대 보정·추정을 하지 않는다.
+ * - 07:00~08:00 범위(차이 0~60분)이거나 07:00 이전이면 isDelayed=false.
+ * - 60분 초과(actualMin - scheduledMin > 60)면 isDelayed=true 및 "예정 07:00 → 실제 HH:MM (지연)" 반환.
+ */
+export function getScheduleDelayInfo(exportedAt, scheduledHour = 7, scheduledMinute = 0) {
+  if (!exportedAt || typeof exportedAt !== 'string') return null
+  const m = exportedAt.trim().match(/(?:^|\s|T)(\d{2}):(\d{2})/)
+  if (!m) return null
+  const hh = Number(m[1])
+  const mm = Number(m[2])
+  if (Number.isNaN(hh) || Number.isNaN(mm) || hh > 23 || mm > 59) return null
+  const scheduledTotal = scheduledHour * 60 + scheduledMinute
+  const actualTotal = hh * 60 + mm
+  const diffMinutes = actualTotal - scheduledTotal
+  const scheduledText = `${String(scheduledHour).padStart(2, '0')}:${String(scheduledMinute).padStart(2, '0')}`
+  const actualText = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+  const isDelayed = diffMinutes > 60
+  return {
+    scheduledText,
+    actualText,
+    diffMinutes,
+    isDelayed,
+    label: isDelayed ? `예정 ${scheduledText} → 실제 ${actualText} (지연)` : null,
+  }
+}

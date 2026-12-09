@@ -17,6 +17,7 @@ import argparse
 import html
 import json
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -302,6 +303,16 @@ def format_signed_manwon(diff) -> str:
     return f"{int(round(diff)):+,}만"
 
 
+def _split_generated_at(generated_at: str | None) -> tuple[str, str]:
+    """'2026-12-08 16:24' 또는 ISO 문자열에서 (YYYY-MM-DD, HH:MM)을 분리한다."""
+    if not generated_at:
+        return "", ""
+    s = str(generated_at).strip()
+    date_m = re.search(r"(\d{4}-\d{2}-\d{2})", s)
+    time_m = re.search(r"(?:^|\s|T)(\d{2}:\d{2})", s)
+    return (date_m.group(1) if date_m else ""), (time_m.group(1) if time_m else "")
+
+
 def build_consolidated_message(
     items: list[dict],
     generated_at: str | None = None,
@@ -310,7 +321,8 @@ def build_consolidated_message(
     """신규 알림 항목을 1통의 텔레그램 HTML 요약 메시지로 통합한다.
 
     실거래 알림과 매물(호가) 알림을 나누고, 매물은 한 통에 최대 MAX_LISTING_ITEMS건까지만
-    본문에 넣는다(나마지는 요약 1줄 + 라이브 링크 — 노이즈 상한).
+    본문에 넣는다(나머지는 요약 1줄 + 라이브 링크 — 노이즈 상한).
+    첫 줄에는 `[웹·07:00]` 태그 뒤에 실제 생성 시각(`생성 HH:MM`)을 1회만 표기한다(작업 7-2).
     """
     tx_items = [it for it in items if (it.get("alert_type") or "") not in LISTING_TYPES]
     listing_items = [it for it in items if (it.get("alert_type") or "") in LISTING_TYPES]
@@ -328,8 +340,10 @@ def build_consolidated_message(
             if it.get("discount_pct") is not None and grouped[gkey].get("discount_pct") is None:
                 grouped[gkey]["discount_pct"] = it["discount_pct"]
 
-    header_time = f" ({generated_at})" if generated_at else ""
-    lines = [f"🏠 <b>[웹·07:00] SweetHome 실거래 알림{html.escape(header_time)}</b>"]
+    day, gen_hhmm = _split_generated_at(generated_at)
+    gen_tag = f" 생성 {gen_hhmm}" if gen_hhmm else ""
+    day_suffix = f" ({day})" if day else (f" ({generated_at})" if generated_at and not gen_hhmm else "")
+    lines = [f"🏠 <b>[웹·07:00]{html.escape(gen_tag)} SweetHome 실거래 알림{html.escape(day_suffix)}</b>"]
     if tx_items:
         lines.append(f"신규 포착 <b>{len(grouped)}건</b> (조건 {len(tx_items)}개 충족)")
         lines.append("")

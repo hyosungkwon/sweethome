@@ -6,6 +6,7 @@ import ComplexDetailModal from '../components/ComplexDetailModal'
 import { formatPrice, getProfileMaxBudget, getRegionRule, NEWS_HIGHLIGHT_MIN_IMPACT, REGION_RULE_LIST } from '../constants/regionRules'
 import { SAVED_FILTER_KEY } from './Explorer'
 import { getListingsIndex, LISTING_SOURCE_LABEL } from '../api/listings'
+import { getScheduleDelayInfo } from '../utils/marketAnalytics'
 
 // ─── 원형 점수 게이지 ──────────────────────────────────────────────────────────
 function ScoreGauge({ score, size = 68 }) {
@@ -473,6 +474,10 @@ export default function Dashboard() {
   const hasProfile = profile.annual_income > 0
   const maxBudget = useMemo(() => getProfileMaxBudget(profile), [profile])
   const budgetSuitable = topItems.filter(i => ['ok', 'tight'].includes(i.score?.affordability)).length
+  const scheduleDelay = useMemo(
+    () => getScheduleDelayInfo(collectStatus?.exported_at),
+    [collectStatus?.exported_at]
+  )
   const savedFilter = useMemo(() => {
     try {
       return JSON.parse(localStorage.getItem(SAVED_FILTER_KEY) || 'null')
@@ -508,6 +513,11 @@ export default function Dashboard() {
                       <span className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded border ${badgeCls}`}>
                         데이터 기준 {collectStatus.data_latest_deal_date} · {d}일 전
                       </span>
+                      {scheduleDelay?.isDelayed && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded border bg-amber-900/30 border-amber-700/80 text-amber-300 tabular-nums">
+                          {scheduleDelay.label}
+                        </span>
+                      )}
                       {d > 30 && (
                         <a
                           href="https://github.com/hyosungkwon/sweethome/actions/workflows/update-snapshot.yml"
