@@ -65,10 +65,10 @@ function Invoke-Native {
 Set-Location $RepoRoot
 Write-Log "=== SweetHome PC Playwright 호가 수집 시작 (DryRun=$DryRun, NoPush=$NoPush) ==="
 
-# 1. 작업 트리 오염 방지: 매물 스냅샷 4개 파일 외 수정 사항이 있으면 pull/push 충돌을 피하기 위해 중단
+# 1. 작업 트리 오염 방지: 매물 스냅샷 파일 외 수정 사항이 있으면 pull/push 충돌을 피하기 위해 중단
 $statusRes = Invoke-Native "git" @("status", "--porcelain")
 $dirty = $statusRes.Output | Where-Object {
-    $_ -and ($_ -notmatch 'frontend/public/data/(list_41463|listings_index|meta|alerts)\.json$')
+    $_ -and ($_ -notmatch 'frontend/public/data/(list_41463|list_41463_b|list_41463_rent|listings_index|meta|alerts)\.json$')
 }
 if ($dirty -and -not $DryRun -and -not $NoPush) {
     Write-Log "경고: 매물 스냅샷 외 미커밋 변경 사항이 있어 자동 git pull/push를 중단합니다."
@@ -87,10 +87,11 @@ if (-not $DryRun) {
     }
 }
 
-# 3. Playwright(Chromium)로 기흥역세권 6단지 84㎡ 네이버 호가 수집
+# 3. Playwright(Chromium)로 기흥역세권 6단지 84㎡ 네이버 매매·전세·월세 호가 동시 수집
 $pyArgs = @(
     "backend/scripts/collect_listings_playwright.py",
     "--out", "frontend/public/data",
+    "--trade-types", "sale,jeonse,monthly",
     "--sync-meta"
 )
 if ($DryRun) { $pyArgs += "--dry-run" }
@@ -112,13 +113,16 @@ if ($DryRun -or $NoPush) {
     exit 0
 }
 
-# 4. 매물 스냅샷 4개 파일만 선택 스테이징 (민감정보·로컬 파일 커밋 원천 차단)
-$targetFiles = @(
+# 4. 매물 스냅샷 파일만 선택 스테이징 (민감정보·로컬 파일 커밋 원천 차단)
+$candidateFiles = @(
     "frontend/public/data/list_41463.json",
+    "frontend/public/data/list_41463_b.json",
+    "frontend/public/data/list_41463_rent.json",
     "frontend/public/data/listings_index.json",
     "frontend/public/data/meta.json",
     "frontend/public/data/alerts.json"
 )
+$targetFiles = @($candidateFiles | Where-Object { Test-Path (Join-Path $RepoRoot $_) })
 $addRes = Invoke-Native "git" (@("add", "--") + $targetFiles)
 if ($addRes.ExitCode -ne 0) {
     Write-Log "오류: git add 실패(exit=$($addRes.ExitCode)): $($addRes.Output -join ' | ')"

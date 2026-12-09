@@ -20,7 +20,7 @@ import { useProfile } from '../context/ProfileContext'
 import WatchlistModal from '../components/WatchlistModal'
 import LivingCheckCard from '../components/LivingCheckCard'
 import { attachTxDiscounts, computeFloorStats, getSameFloorRecent } from '../utils/marketAnalytics'
-import { getComplexListings, LISTING_SOURCE_LABEL } from '../api/listings'
+import { getComplexListings, getComplexRentListings, LISTING_SOURCE_LABEL } from '../api/listings'
 
 const SENTIMENT_STYLE = {
   호재: { badge: 'bg-green-900/40 border-green-700 text-green-300' },
@@ -117,6 +117,7 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
   const [summary, setSummary] = useState(null)
   const [floorStats, setFloorStats] = useState(null)
   const [rentMetrics, setRentMetrics] = useState(null)
+  const [totalRentsMeta, setTotalRentsMeta] = useState(0)
   const [selectedFloor, setSelectedFloor] = useState('')
   const [chartMode, setChartMode] = useState('auto') // 'auto'(200건+ 월별 중위 축약) | 'all'(전체 점)
   const [page, setPage] = useState(1)
@@ -141,6 +142,9 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
     api.getComplexProfiles()
       .then(all => setComplexProfile(all?.[String(complexId)] || null))
       .catch(() => setComplexProfile(null))
+    api.getCollectStatus()
+      .then(st => setTotalRentsMeta(Number(st?.total_rents ?? 0)))
+      .catch(() => setTotalRentsMeta(0))
   }, [complexId])
 
   useEffect(() => {
@@ -572,28 +576,32 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
       {/* 현재 등록 매물 · 호가 변동 (작업 5) — 실거래 요약 카드 바로 아래 */}
       <ListingBoard complex={complex} />
 
-      {/* 전세가율 · 갭(매매−전세) 3-스탯 카드 (B-1 / 작업 2) */}
+      {/* 전월세 호가 (작업 9-4) — 호가 기준 전세가율·갭 (실거래 전세와 분리) */}
+      <RentBoard complex={complex} totalRentsMeta={totalRentsMeta} />
+
+      {/* 전월세 실거래: 전세가율 · 갭(매매−전세) 3-스탯 카드 (B-1 / 작업 2) */}
       {rentMetrics && (
         rentMetrics.insufficient_months ? (
           <div className="px-3.5 py-2.5 rounded-xl bg-gray-900 border border-gray-800 flex items-center justify-between gap-2 text-xs text-gray-400">
             <span>
-              전월세 수집 기간 6개월 미만({rentMetrics.coverage_months ?? 0}개월) — 전세가율·갭 미표시 (추정 금지 · 출처: 국토부 전월세 실거래)
+              전월세 실거래: 수집 기간 6개월 미만({rentMetrics.coverage_months ?? 0}개월) — 전세가율·갭 미표시 (추정 금지 · 출처: 국토부 전월세 실거래)
             </span>
           </div>
         ) : rentMetrics.jeonse_price != null && rentMetrics.jeonse_ratio != null ? (
           <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-gray-300 px-1">전월세 실거래</p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div className="rounded-xl p-3.5 bg-emerald-950/20 border border-emerald-800/60">
-                <p className="text-xs text-gray-300">전세가율 (최근 3개월 중위)</p>
+                <p className="text-xs text-emerald-200">전세가율 (실거래 · 최근 3개월 중위)</p>
                 <p className="text-lg font-bold text-emerald-400 mt-0.5 tabular-nums">
                   {`${rentMetrics.jeonse_ratio}%`}
                 </p>
-                <p className="text-xs text-gray-400 mt-0.5 tabular-nums">
+                <p className="text-xs text-emerald-200/80 mt-0.5 tabular-nums">
                   전세 {formatPrice(rentMetrics.jeonse_price)} ({rentMetrics.jeonse_count}건)
                 </p>
               </div>
               <div className="rounded-xl p-3.5 bg-gray-900 border border-gray-800">
-                <p className="text-xs text-gray-300">갭 (매매 중위 − 전세 중위)</p>
+                <p className="text-xs text-gray-300">갭 (실거래 매매 중위 − 전세 중위)</p>
                 <p className="text-lg font-bold text-gray-100 mt-0.5 tabular-nums">
                   {formatPrice(rentMetrics.gap)}
                 </p>
@@ -604,7 +612,7 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
                 </p>
               </div>
               <div className="rounded-xl p-3.5 bg-gray-900 border border-gray-800">
-                <p className="text-xs text-gray-300">갭 매수 필요현금</p>
+                <p className="text-xs text-gray-300">갭 매수 필요현금 (실거래 기준)</p>
                 <p className="text-lg font-bold text-orange-400 mt-0.5 tabular-nums">
                   {formatPrice(rentMetrics.gap_cash)}
                 </p>
@@ -620,7 +628,7 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
           </div>
         ) : (
           <div className="px-3.5 py-2.5 rounded-xl bg-gray-900 border border-gray-800 flex items-center justify-between gap-2 text-xs text-gray-400">
-            <span>전세 실거래 데이터 없음 — 국토부 아파트 전월세 API(RTMSDataSvcAptRent) 수집 후 전세가율·갭이 자동 표시됩니다.</span>
+            <span>전월세 실거래 데이터 없음 — 국토부 아파트 전월세 API(RTMSDataSvcAptRent) 수집 후 실거래 전세가율·갭이 자동 표시됩니다.</span>
           </div>
         )
       )}
@@ -1279,6 +1287,376 @@ function ListingBoard({ complex }) {
                 {item.status === '삭제' && (
                   <p className="text-xs text-gray-400">목록에서 내려감(계약 여부와 무관)</p>
                 )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  )
+}
+
+// ─── 전월세 호가 섹션 (작업 9-4) — 실거래 전세와 분리 ─────────────────────────
+function RentListingBadge({ item, isMonthly }) {
+  if (!item?.status) return null
+  const isDepositCut = (item.change_amount ?? 0) < 0
+  const isRentCut = isMonthly && (item.rent_change_amount ?? 0) < 0
+  const label =
+    item.status === '삭제'
+      ? '내림'
+      : item.status === '하락'
+        ? isDepositCut
+          ? '보증금 인하'
+          : isRentCut
+            ? '월세 인하'
+            : '하락'
+        : item.status
+  return (
+    <span
+      className={`px-1.5 py-0.5 text-xs rounded border whitespace-nowrap ${
+        LISTING_STATUS_STYLE[item.status] || 'bg-gray-800 border-gray-700 text-gray-300'
+      }`}
+    >
+      {label}
+    </span>
+  )
+}
+
+function RentBoard({ complex, totalRentsMeta = 0 }) {
+  const [state, setState] = useState({
+    loading: true,
+    error: false,
+    available: false,
+    block: null,
+    indexEntry: null,
+    reason: null,
+    as_of: null,
+  })
+  const [tab, setTab] = useState('jeonse') // 'jeonse' | 'monthly'
+
+  useEffect(() => {
+    let alive = true
+    setState({
+      loading: true,
+      error: false,
+      available: false,
+      block: null,
+      indexEntry: null,
+      reason: null,
+      as_of: null,
+    })
+    getComplexRentListings(complex.id, complex.dong_code)
+      .then(res => {
+        if (alive) setState({ loading: false, error: false, ...res })
+      })
+      .catch(() => {
+        if (alive) {
+          setState({
+            loading: false,
+            error: true,
+            available: false,
+            block: null,
+            indexEntry: null,
+            reason: null,
+            as_of: null,
+          })
+        }
+      })
+    return () => { alive = false }
+  }, [complex.id, complex.dong_code])
+
+  if (state.loading) {
+    return (
+      <div className="card flex items-center gap-2 text-xs text-gray-300">
+        <Spinner size="sm" /> 전월세 호가 불러오는 중...
+      </div>
+    )
+  }
+
+  if (state.error) {
+    return (
+      <div className="card space-y-1">
+        <h2 className="text-sm font-semibold text-gray-200">전월세 호가</h2>
+        <p className="text-xs text-red-300">전월세 호가 정보를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.</p>
+      </div>
+    )
+  }
+
+  const block = state.block
+  if (!state.available || !block) {
+    return (
+      <div className="card space-y-1">
+        <h2 className="text-sm font-semibold text-gray-200">전월세 호가</h2>
+        <p className="text-xs text-gray-400">전월세 호가 없음 — 매일 07:05 수집(현재 수집 실패/미지원)</p>
+        {totalRentsMeta === 0 && (
+          <p className="text-xs text-gray-400">실거래 전세 데이터 없음(활용신청 대기) — 호가만 표시</p>
+        )}
+      </div>
+    )
+  }
+
+  const isMonthly = tab === 'monthly'
+  const jBlock = block.jeonse || null
+  const mBlock = block.monthly || null
+  const curBlock = isMonthly ? mBlock : jBlock
+  const rawList = curBlock?.listings || []
+  const sorted = [...rawList].sort((a, b) => {
+    const delDiff = (a.status === '삭제' ? 1 : 0) - (b.status === '삭제' ? 1 : 0)
+    if (delDiff !== 0) return delDiff
+    return (a.deposit || 0) - (b.deposit || 0) || (a.monthly_rent || 0) - (b.monthly_rent || 0)
+  })
+
+  const asOf = curBlock?.as_of || block.as_of || state.as_of || '-'
+  const jCount = jBlock?.count ?? 0
+  const mCount = mBlock?.count ?? 0
+  const idx = state.indexEntry || {}
+  const ratioAsking = idx.jeonse_ratio_asking_pct ?? null
+  const gapAsking = idx.gap_asking_manwon ?? null
+  const saleMed = idx.rent_basis?.sale_median_asking ?? idx.median_asking ?? null
+  const footnote = `표본 ${isMonthly ? mCount : jCount}건 · 호가 기준 · ${asOf}`
+
+  return (
+    <div className="card space-y-4">
+      <div className="flex items-start justify-between gap-2 flex-wrap">
+        <div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-sm font-semibold text-gray-200">전월세 호가</h2>
+            {curBlock?.stale && (
+              <span
+                className="px-2 py-0.5 text-xs rounded border bg-yellow-900/30 border-yellow-700/70 text-yellow-300"
+                title={curBlock.stale_reason || '최신 수집 실패로 이전 데이터를 유지 중입니다.'}
+              >
+                ⚠️ 오래된 호가 ({asOf})
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-gray-400 mt-0.5">
+            전용 {block.unit_area ?? 84}㎡ 중개사 등록 호가 기준 · 실거래 전세와 별도
+          </p>
+        </div>
+
+        {/* 전세 / 월세 토글 (로컬 상태 · 모바일 44px 터치 타깃) */}
+        <div className="inline-flex items-center gap-1 bg-gray-800/70 rounded-lg p-0.5">
+          <button
+            type="button"
+            onClick={() => setTab('jeonse')}
+            className={`min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-3 sm:py-1 text-xs font-medium rounded-md transition-colors tabular-nums ${
+              !isMonthly ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white'
+            }`}
+          >
+            전세 ({jCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('monthly')}
+            className={`min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-3 sm:py-1 text-xs font-medium rounded-md transition-colors tabular-nums ${
+              isMonthly ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white'
+            }`}
+          >
+            월세 ({mCount})
+          </button>
+        </div>
+      </div>
+
+      {totalRentsMeta === 0 && (
+        <p className="text-xs text-gray-400">
+          실거래 전세 데이터 없음(활용신청 대기) — 호가만 표시
+        </p>
+      )}
+
+      {curBlock?.stale && curBlock?.stale_reason && (
+        <p className="text-xs text-yellow-300 bg-yellow-950/30 rounded-lg px-3 py-2">
+          ⚠️ 오래된 전월세 호가 표시 중 — {curBlock.stale_reason}
+        </p>
+      )}
+
+      {/* 4스탯 */}
+      {!isMonthly ? (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+          <div className="rounded-lg p-3 bg-gray-800/50">
+            <p className="text-xs text-gray-400">전세 최저 보증금</p>
+            <p className="text-base font-bold text-blue-400 tabular-nums whitespace-nowrap">
+              {jBlock?.min_deposit != null ? formatPrice(jBlock.min_deposit) : '—'}
+            </p>
+            <p className="text-xs text-gray-400 mt-0.5 tabular-nums">{footnote}</p>
+          </div>
+          <div className="rounded-lg p-3 bg-gray-800/50">
+            <p className="text-xs text-gray-400">전세 중위</p>
+            <p className="text-base font-bold text-gray-100 tabular-nums whitespace-nowrap">
+              {jBlock?.median_deposit != null ? formatPrice(jBlock.median_deposit) : '—'}
+            </p>
+            <p className="text-xs text-gray-400 mt-0.5 tabular-nums">{footnote}</p>
+          </div>
+          <div className="rounded-lg p-3 bg-gray-800/50">
+            <p className="text-xs text-gray-400">전세가율(호가)</p>
+            <p className="text-base font-bold text-emerald-400 tabular-nums whitespace-nowrap">
+              {ratioAsking != null ? `${ratioAsking}%` : '표본 부족'}
+            </p>
+            <p className="text-xs text-gray-400 mt-0.5 tabular-nums">
+              {ratioAsking != null
+                ? footnote
+                : jCount < 3
+                  ? `전세 표본 ${jCount}건(3건 미만) · 호가 기준`
+                  : `매매 표본 ${idx.count ?? 0}건(3건 미만) · 호가 기준`}
+            </p>
+          </div>
+          <div className="rounded-lg p-3 bg-gray-800/50">
+            <p className="text-xs text-gray-400">갭(호가)</p>
+            <p className="text-base font-bold text-orange-400 tabular-nums whitespace-nowrap">
+              {gapAsking != null ? formatPrice(gapAsking) : '표본 부족'}
+            </p>
+            <p className="text-xs text-gray-400 mt-0.5 tabular-nums">
+              {gapAsking != null && saleMed != null
+                ? `매매 중위 ${formatPrice(saleMed)} − 전세 중위 · 호가 기준`
+                : `매매·전세 각 3건 이상 필요 · 호가 기준`}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+          <div className="rounded-lg p-3 bg-gray-800/50">
+            <p className="text-xs text-gray-400">최저 보증금</p>
+            <p className="text-base font-bold text-blue-400 tabular-nums whitespace-nowrap">
+              {mBlock?.min_deposit != null ? formatPrice(mBlock.min_deposit) : '—'}
+            </p>
+            <p className="text-xs text-gray-400 mt-0.5 tabular-nums">{footnote}</p>
+          </div>
+          <div className="rounded-lg p-3 bg-gray-800/50">
+            <p className="text-xs text-gray-400">중위 보증금</p>
+            <p className="text-base font-bold text-gray-100 tabular-nums whitespace-nowrap">
+              {mBlock?.median_deposit != null ? formatPrice(mBlock.median_deposit) : '—'}
+            </p>
+            <p className="text-xs text-gray-400 mt-0.5 tabular-nums">{footnote}</p>
+          </div>
+          <div className="rounded-lg p-3 bg-gray-800/50">
+            <p className="text-xs text-gray-400">최저 월세</p>
+            <p className="text-base font-bold text-emerald-400 tabular-nums whitespace-nowrap">
+              {mBlock?.min_monthly_rent != null ? `${mBlock.min_monthly_rent.toLocaleString()}만` : '—'}
+            </p>
+            <p className="text-xs text-gray-400 mt-0.5 tabular-nums">{footnote}</p>
+          </div>
+          <div className="rounded-lg p-3 bg-gray-800/50">
+            <p className="text-xs text-gray-400">중위 월세</p>
+            <p className="text-base font-bold text-orange-400 tabular-nums whitespace-nowrap">
+              {mBlock?.median_monthly_rent != null ? `${mBlock.median_monthly_rent.toLocaleString()}만` : '—'}
+            </p>
+            <p className="text-xs text-gray-400 mt-0.5 tabular-nums">{footnote}</p>
+          </div>
+        </div>
+      )}
+
+      {sorted.length === 0 ? (
+        <p className="text-xs text-gray-400 py-4 text-center">
+          현재 등록된 {isMonthly ? '월세' : '전세'} 호가가 없습니다.
+        </p>
+      ) : (
+        <>
+          {/* 데스크톱 표 */}
+          <div className="hidden sm:block overflow-x-auto">
+            <table className="w-full text-xs tabular-nums">
+              <thead>
+                <tr className="text-gray-400 border-b border-gray-800">
+                  <th className="text-left pb-2 font-medium w-16">동</th>
+                  <th className="text-right pb-2 font-medium w-16">층</th>
+                  <th className="text-right pb-2 font-medium w-16">전용</th>
+                  <th className="text-right pb-2 font-medium w-24">보증금</th>
+                  {isMonthly && <th className="text-right pb-2 font-medium w-20">월세</th>}
+                  <th className="text-right pb-2 font-medium w-28">전일 대비</th>
+                  <th className="text-right pb-2 font-medium w-24">확인일</th>
+                  <th className="text-left pb-2 pl-2 font-medium">배지</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-800/50">
+                {sorted.map(item => (
+                  <tr
+                    key={item.listing_id}
+                    className={item.status === '삭제' ? 'text-gray-400 opacity-75' : 'hover:bg-gray-800/30 transition-colors'}
+                  >
+                    <td className="py-2 whitespace-nowrap">{item.dong ? `${item.dong}동` : '-'}</td>
+                    <td className="py-2 text-right whitespace-nowrap">
+                      {listingFloorText(item)}
+                      {item.total_floor ? <span className="text-gray-400">/{item.total_floor}</span> : null}
+                    </td>
+                    <td className="py-2 text-right text-gray-300 whitespace-nowrap">
+                      {item.area != null ? `${Number(item.area).toFixed(1)}㎡` : '-'}
+                    </td>
+                    <td className="py-2 text-right font-semibold text-blue-400 whitespace-nowrap">
+                      {formatPrice(item.deposit)}
+                    </td>
+                    {isMonthly && (
+                      <td className="py-2 text-right font-semibold text-emerald-400 whitespace-nowrap">
+                        {item.monthly_rent != null ? `${item.monthly_rent.toLocaleString()}만` : '-'}
+                      </td>
+                    )}
+                    <td className="py-2 text-right whitespace-nowrap">
+                      {item.change_amount != null && item.change_amount !== 0 ? (
+                        <span className={item.change_amount < 0 ? 'text-emerald-400' : 'text-orange-400'}>
+                          {formatSigned(item.change_amount)}
+                          {item.change_pct != null ? ` (${item.change_pct > 0 ? '+' : ''}${item.change_pct}%)` : ''}
+                        </span>
+                      ) : isMonthly && item.rent_change_amount != null && item.rent_change_amount !== 0 ? (
+                        <span className={item.rent_change_amount < 0 ? 'text-emerald-400' : 'text-orange-400'}>
+                          월세 {formatSigned(item.rent_change_amount)}
+                        </span>
+                      ) : (
+                        <span className="text-gray-400">-</span>
+                      )}
+                    </td>
+                    <td className="py-2 text-right text-gray-400 whitespace-nowrap">{item.confirmed_date || '-'}</td>
+                    <td className="py-2 pl-2">
+                      <span className="inline-flex items-center gap-1 flex-wrap">
+                        <RentListingBadge item={item} isMonthly={isMonthly} />
+                        {(item.realtor_count || 0) > 1 && (
+                          <span className="text-xs text-gray-400">중개사 {item.realtor_count}</span>
+                        )}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* 모바일 2줄 카드형 (가로 스크롤 없음 · 44px 터치 · tabular-nums) */}
+          <ul className="sm:hidden divide-y divide-gray-800/60">
+            {sorted.map(item => (
+              <li key={item.listing_id} className="py-3 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`text-xs font-medium min-w-0 truncate ${item.status === '삭제' ? 'text-gray-400 line-through' : 'text-gray-200'}`}>
+                    {item.dong ? `${item.dong}동 ` : ''}{listingFloorText(item)}
+                    <span className="text-gray-400"> · {item.area != null ? `${Number(item.area).toFixed(0)}㎡` : '-'}</span>
+                    {item.confirmed_date && (
+                      <span className="text-gray-400"> · {item.confirmed_date.slice(5)}</span>
+                    )}
+                  </span>
+                  <div className="flex-shrink-0">
+                    <RentListingBadge item={item} isMonthly={isMonthly} />
+                  </div>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                  <span className="text-sm font-bold text-blue-400 whitespace-nowrap flex-shrink-0">
+                    {formatPrice(item.deposit)}
+                    {isMonthly && (
+                      <span className="text-emerald-400 font-semibold">
+                        {' / '}{item.monthly_rent != null ? `${item.monthly_rent.toLocaleString()}만` : '-'}
+                      </span>
+                    )}
+                  </span>
+                  <div className="flex items-center justify-end gap-1.5 flex-wrap text-xs text-right">
+                    {item.change_amount != null && item.change_amount !== 0 ? (
+                      <span className={item.change_amount < 0 ? 'text-emerald-400' : 'text-orange-400'}>
+                        {formatSigned(item.change_amount)}
+                        {item.change_pct != null ? ` (${item.change_pct > 0 ? '+' : ''}${item.change_pct}%)` : ''}
+                      </span>
+                    ) : isMonthly && item.rent_change_amount != null && item.rent_change_amount !== 0 ? (
+                      <span className={item.rent_change_amount < 0 ? 'text-emerald-400' : 'text-orange-400'}>
+                        월세 {formatSigned(item.rent_change_amount)}
+                      </span>
+                    ) : (
+                      <span className="text-gray-400">변동 없음</span>
+                    )}
+                  </div>
+                </div>
               </li>
             ))}
           </ul>

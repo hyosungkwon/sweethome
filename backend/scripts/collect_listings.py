@@ -76,12 +76,57 @@ MANUAL_FILE_CANDIDATES = (
     DEFAULT_OUT / "listings_manual.json",
 )
 NAVER_ARTICLE_URL = "https://new.land.naver.com/api/articles/complex/{no}"
+DEFAULT_TRADE_TYPES_CFG = {
+    "sale": {"naver": "A1", "label": "매매", "default_pages": 2},
+    "jeonse": {"naver": "B1", "label": "전세", "default_pages": 1},
+    "monthly": {"naver": "B2", "label": "월세", "default_pages": 1},
+}
+ALL_TRADE_TYPES = ("sale", "jeonse", "monthly")
+RENT_TRADE_TYPES = ("jeonse", "monthly")
+RENT_MIN_SAMPLES = 3
+LIST_FILE_MAX_BYTES = 250 * 1024
+INDEX_FILE_MAX_BYTES = 60 * 1024
+
 SOURCE_LABEL = {
     "naver": "naver_land",
     "playwright": "naver_land_browser",
     "manual": "manual_file",
     "hogangnono": "hogangnono",
 }
+
+
+def parse_trade_types(raw) -> list[str]:
+    """'sale,jeonse,monthly' 또는 리스트 → 유효한 거래 유형 목록."""
+    if raw is None:
+        return list(ALL_TRADE_TYPES)
+    if isinstance(raw, str):
+        parts = [p.strip().lower() for p in raw.split(",") if p.strip()]
+    else:
+        parts = [str(p).strip().lower() for p in raw if str(p).strip()]
+    out: list[str] = []
+    for p in parts:
+        if p in DEFAULT_TRADE_TYPES_CFG and p not in out:
+            out.append(p)
+    return out or list(ALL_TRADE_TYPES)
+
+
+def _is_block_error(err: str | None) -> bool:
+    """403/429/캡차/차단 응답 여부 — 우회 금지, 연속 차단 시 즉시 중단 판정용."""
+    if not err:
+        return False
+    low = str(err).lower()
+    return any(tok in low for tok in ("http 429", "http 403", "429", "403", "captcha", "캡차", "차단", "자동입력"))
+
+
+def _resolve_complex_pages(meta: dict, trade_type: str, trade_types_cfg: dict, policy: dict) -> int:
+    pages_map = meta.get("pages") if isinstance(meta.get("pages"), dict) else {}
+    if trade_type in pages_map and pages_map[trade_type] is not None:
+        val = int(pages_map[trade_type])
+    else:
+        tcfg = trade_types_cfg.get(trade_type) or DEFAULT_TRADE_TYPES_CFG.get(trade_type) or {}
+        val = int(tcfg.get("default_pages") or policy.get("max_pages_per_complex") or 2)
+    cap = int(policy.get("max_pages_per_complex") or 3)
+    return max(1, min(val, cap))
 
 
 # ── 공통 유틸 ────────────────────────────────────────────────────────────────
@@ -195,15 +240,28 @@ def parse_area(text) -> float | None:
     return _num(text)
 
 
-def fallback_listing_id(complex_id: int, dong: str | None, floor, area, asking_price: int,
-                        floor_label: str | None = None) -> str:
+def fallback_listing_id(
+    complex_id: int,
+    dong: str | None,
+    floor,
+    area,
+    asking_price: int,
+    floor_label: str | None = None,
+    trade_type: str = "sale",
+    monthly_rent: int = 0,
+) -> str:
     """수집원이 매물 고유 ID를 주지 않을 때만 쓰는 대체 키.
 
     주의: 가격이 키에 포함되므로 호가가 바뀌면 키가 바뀐다(같은 매물이 '신규'로 중복 집계될 수 있음).
-    그래서 merge 단계에서 (동, 층, 전용면적) 2차 매칭으로 prev_asking_price·status를 복원한다.
+    그래서 merge 단계에서 (동, 층, 전용면적) 2차 매칭으로 prev_*·status를 복원한다.
+    전월세(jeonse/monthly)는 매매와 같은 동·층·면적·금액이 겹칠 수 있으므로 trade_type을 해시에 반드시 포함한다.
     """
     floor_key = floor if floor is not None else (floor_label or "")
-    basis = f"{complex_id}:{dong or ''}:{floor_key}:{float(area or 0):.1f}:{asking_price}"
+    if trade_type and trade_type != "sale":
+        extra = f":{int(monthly_rent or 0)}" if trade_type == "monthly" else ""
+        basis = f"{trade_type}:{complex_id}:{dong or ''}:{floor_key}:{float(area or 0):.1f}:{asking_price}{extra}"
+    else:
+        basis = f"{complex_id}:{dong or ''}:{floor_key}:{float(area or 0):.1f}:{asking_price}"
     return hashlib.sha1(basis.encode("utf-8")).hexdigest()[:12]
 
 
@@ -217,10 +275,19 @@ def normalize_record(
     lo: float = AREA_MIN_DEFAULT,
     hi: float = AREA_MAX_DEFAULT,
     default_area: float | None = None,
+    trade_type: str = "sale",
 ) -> dict | None:
-    """수집원·수동 파일의 서로 다른 키 이름을 하나의 레코드로 정규화한다. 실패는 None."""
+    """수집원·수동 파일의 서로 다른 키 이름을 하나의 레코드로 정규화한다. 실패는 None.
+
+    - trade_type='sale': 기존 매매 스키마 그대로(asking_price 사용, diff 0 보장).
+    - trade_type='jeonse'/'monthly': deposit + monthly_rent 사용(asking_price 미포함).
+    """
     if not isinstance(raw, dict):
         return None
+    tt = str(trade_type or "sale").strip().lower()
+    if tt not in DEFAULT_TRADE_TYPES_CFG:
+        tt = "sale"
+
     dong_raw = raw.get("dong") or raw.get("aptDong") or raw.get("building_name") or raw.get("buildingName")
     dong = str(dong_raw).strip() if dong_raw else None
     if dong and dong.endswith("동") and len(dong) > 1:
@@ -245,18 +312,6 @@ def normalize_record(
     if area is None or not area_in_range(area, lo, hi):
         return None
 
-    asking = parse_price_manwon(
-        raw.get("asking_price") if raw.get("asking_price") is not None else (
-            raw.get("dealOrWarrantPrc") if raw.get("dealOrWarrantPrc") is not None else raw.get("price")
-        )
-    )
-    if not asking or asking <= 0:
-        return None
-
-    listing_id = str(raw.get("listing_id") or raw.get("articleNo") or raw.get("id") or "").strip()
-    if not listing_id:
-        listing_id = fallback_listing_id(complex_id, dong, floor, area, asking, floor_label)
-
     confirmed_raw = raw.get("confirmed_date") or raw.get("confirmed_date_ymd") or raw.get("articleConfirmYmd")
     confirmed_str = str(confirmed_raw).strip() if confirmed_raw else ""
     if re.match(r"^\d{8}$", confirmed_str):
@@ -273,63 +328,159 @@ def normalize_record(
     else:
         realtor_count = int(_num(realtor_count)) if _num(realtor_count) is not None else None
 
+    if tt == "sale":
+        asking = parse_price_manwon(
+            raw.get("asking_price") if raw.get("asking_price") is not None else (
+                raw.get("dealOrWarrantPrc") if raw.get("dealOrWarrantPrc") is not None else raw.get("price")
+            )
+        )
+        if not asking or asking <= 0:
+            return None
+
+        listing_id = str(raw.get("listing_id") or raw.get("articleNo") or raw.get("id") or "").strip()
+        if not listing_id:
+            listing_id = fallback_listing_id(complex_id, dong, floor, area, asking, floor_label, trade_type="sale")
+
+        return {
+            "listing_id": listing_id,
+            "complex_id": complex_id,
+            "complex_name": complex_name,
+            "dong": str(dong).strip() if dong else None,
+            "floor": floor,
+            "floor_label": floor_label,
+            "total_floor": total_floor,
+            "area": round(float(area), 2),
+            "area_label": str(raw.get("area_label") or area_label(area, lo, hi)),
+            "asking_price": int(asking),
+            "confirmed_date": confirmed,
+            "realtor_count": realtor_count,
+            "source": source,
+        }
+
+    # 전세(B1) / 월세(B2): deposit + monthly_rent 만 사용 (asking_price 금지)
+    deposit_raw = (
+        raw.get("deposit") if raw.get("deposit") is not None else (
+            raw.get("dealOrWarrantPrc") if raw.get("dealOrWarrantPrc") is not None else (
+                raw.get("warrantPrice") if raw.get("warrantPrice") is not None else raw.get("price")
+            )
+        )
+    )
+    deposit = parse_price_manwon(deposit_raw)
+    if not deposit or deposit <= 0:
+        return None
+
+    if tt == "jeonse":
+        monthly_rent = 0
+    else:
+        mr_raw = (
+            raw.get("monthly_rent") if raw.get("monthly_rent") is not None else (
+                raw.get("rentPrc") if raw.get("rentPrc") is not None else raw.get("monthlyRent")
+            )
+        )
+        mr_val = parse_price_manwon(mr_raw)
+        monthly_rent = int(mr_val) if (mr_val is not None and mr_val >= 0) else 0
+
+    listing_id = str(raw.get("listing_id") or raw.get("articleNo") or raw.get("id") or "").strip()
+    if not listing_id:
+        listing_id = fallback_listing_id(
+            complex_id, dong, floor, area, deposit, floor_label, trade_type=tt, monthly_rent=monthly_rent
+        )
+
     return {
         "listing_id": listing_id,
         "complex_id": complex_id,
         "complex_name": complex_name,
+        "trade_type": tt,
         "dong": str(dong).strip() if dong else None,
         "floor": floor,
         "floor_label": floor_label,
         "total_floor": total_floor,
         "area": round(float(area), 2),
         "area_label": str(raw.get("area_label") or area_label(area, lo, hi)),
-        "asking_price": int(asking),
+        "deposit": int(deposit),
+        "monthly_rent": int(monthly_rent),
         "confirmed_date": confirmed,
         "realtor_count": realtor_count,
         "source": source,
     }
 
 
-def parse_naver_articles(payload: dict, *, complex_id: int, complex_name: str, lo, hi) -> list[dict]:
+def parse_naver_articles(
+    payload: dict,
+    *,
+    complex_id: int,
+    complex_name: str,
+    lo,
+    hi,
+    trade_type: str = "sale",
+) -> list[dict]:
     """네이버 부동산 ``articleList`` 응답 → 정규화 레코드. 알 수 없는 필드는 조용히 건너뛴다."""
+    expected_code = (DEFAULT_TRADE_TYPES_CFG.get(trade_type) or {}).get("naver")
     out: list[dict] = []
     for art in (payload or {}).get("articleList") or []:
-        rec = normalize_record(art, complex_id=complex_id, complex_name=complex_name, source="naver", lo=lo, hi=hi)
+        if not isinstance(art, dict):
+            continue
+        api_tt = str(art.get("tradeTypeCode") or "").strip().upper()
+        if expected_code and api_tt and api_tt != expected_code:
+            continue
+        rec = normalize_record(
+            art,
+            complex_id=complex_id,
+            complex_name=complex_name,
+            source="naver",
+            lo=lo,
+            hi=hi,
+            trade_type=trade_type,
+        )
         if rec:
             out.append(rec)
     return out
 
 
-def normalize_manual_file(data, config: dict) -> dict[int, list[dict]]:
-    """``listings_manual.json`` → {complex_id: [레코드…]}.
+def normalize_manual_file_by_type(data, config: dict) -> dict[str, dict[str, list[dict]]]:
+    """``listings_manual.json`` → {cid_str: {'sale': [...], 'jeonse': [...], 'monthly': [...]}}.
 
     허용 형식
     A) {"source": "...", "collected_at": "...", "complexes": {"1040": [ {매물}, … ]}}
     B) {"complexes": {"1040": {"listings": [ … ]}}}
-    C) [ {"complex_id": 1040, "dong": "102", "floor": 8, "area": 84.92, "asking_price": 97000}, … ]
+    C) {"complexes": {"1040": {"sale": [...], "jeonse": [...], "monthly": [...]}}}
+    D) [ {"complex_id": 1040, "trade_type": "jeonse", "deposit": 70000, ...}, … ]
     """
     lo = float(config.get("area_min", AREA_MIN_DEFAULT))
     hi = float(config.get("area_max", AREA_MAX_DEFAULT))
     sources = config.get("sources") or {}
-    grouped: dict[int, list[dict]] = {}
+    grouped: dict[str, dict[str, list[dict]]] = {}
 
-    def add(cid, raw):
+    def _infer_tt(raw: dict, explicit: str | None = None) -> str:
+        if explicit in DEFAULT_TRADE_TYPES_CFG:
+            return explicit
+        val = str(raw.get("trade_type") or "").strip().lower()
+        if val in DEFAULT_TRADE_TYPES_CFG:
+            return val
+        if raw.get("deposit") is not None and raw.get("asking_price") is None:
+            return "monthly" if (raw.get("monthly_rent") or raw.get("rentPrc") or 0) else "jeonse"
+        return "sale"
+
+    def add(cid, raw, explicit_tt: str | None = None):
         try:
-            cid = int(cid)
+            cid_int = int(cid)
         except (TypeError, ValueError):
             return
-        meta = sources.get(str(cid)) or {}
+        cid_str = str(cid_int)
+        meta = sources.get(cid_str) or {}
+        tt = _infer_tt(raw, explicit_tt)
         rec = normalize_record(
             raw,
-            complex_id=cid,
+            complex_id=cid_int,
             complex_name=meta.get("complex_name") or raw.get("complex_name") or "?",
             source="manual",
             lo=lo,
             hi=hi,
             default_area=meta.get("unit_area_hint"),
+            trade_type=tt,
         )
         if rec:
-            grouped.setdefault(cid, []).append(rec)
+            grouped.setdefault(cid_str, {}).setdefault(tt, []).append(rec)
 
     if isinstance(data, list):
         for raw in data:
@@ -340,11 +491,34 @@ def normalize_manual_file(data, config: dict) -> dict[int, list[dict]]:
     complexes = (data or {}).get("complexes") or {}
     if isinstance(complexes, dict):
         for cid, value in complexes.items():
-            items = value.get("listings") if isinstance(value, dict) else value
-            for raw in items or []:
-                if isinstance(raw, dict):
-                    add(cid, raw)
+            if isinstance(value, dict) and any(k in value for k in ALL_TRADE_TYPES):
+                for tt in ALL_TRADE_TYPES:
+                    sub = value.get(tt)
+                    if sub is None:
+                        continue
+                    items = sub.get("listings") if isinstance(sub, dict) else sub
+                    if isinstance(items, list):
+                        # 명시된 빈 리스트([])도 수집됨으로 보존한다(전세 0건 구분).
+                        try:
+                            cid_str = str(int(cid))
+                            grouped.setdefault(cid_str, {}).setdefault(tt, [])
+                        except (TypeError, ValueError):
+                            pass
+                        for raw in items:
+                            if isinstance(raw, dict):
+                                add(cid, raw, explicit_tt=tt)
+            else:
+                items = value.get("listings") if isinstance(value, dict) else value
+                for raw in items or []:
+                    if isinstance(raw, dict):
+                        add(cid, raw)
     return grouped
+
+
+def normalize_manual_file(data, config: dict) -> dict[int, list[dict]]:
+    """하위 호환 래퍼 — ``listings_manual.json`` 의 매매(sale) 레코드만 {complex_id: [레코드…]} 반환."""
+    by_type = normalize_manual_file_by_type(data, config)
+    return {int(cid): buckets["sale"] for cid, buckets in by_type.items() if buckets.get("sale")}
 
 
 # ── 수집원 ──────────────────────────────────────────────────────────────────
@@ -374,6 +548,8 @@ def fetch_naver_complex(
     lo: float,
     hi: float,
     sleep=time.sleep,
+    trade_type: str = "sale",
+    max_pages: int | None = None,
 ) -> tuple[list[dict], str | None, int]:
     """네이버 부동산 매물 목록 수집. 실패는 (빈 목록, 사유, 사용한 요청 수)로 돌려주고 예외를 올리지 않는다."""
     headers = {
@@ -381,20 +557,21 @@ def fetch_naver_complex(
         "Referer": policy.get("referer") or "https://new.land.naver.com/",
         "Accept": "application/json, text/plain, */*",
     }
-    max_pages = int(policy.get("max_pages_per_complex") or 3)
+    pages_limit = int(max_pages if max_pages is not None else (policy.get("max_pages_per_complex") or 3))
     delay = float(policy.get("delay_seconds") or 2.5)
     retries = int(policy.get("retries") or 3)
     backoffs = policy.get("retry_backoff_seconds") or [5, 15, 45]
+    trade_code = (DEFAULT_TRADE_TYPES_CFG.get(trade_type) or {}).get("naver", "A1")
     records: list[dict] = []
     last_err: str | None = None
     requests_made = 0
 
-    for page in range(1, max_pages + 1):
+    for page in range(1, pages_limit + 1):
         query = urllib.parse.urlencode({
             "realEstateType": "APT",
-            "tradeType": "A1",  # 매매
-            "areaMin": f"{lo}",
-            "areaMax": f"{hi}",
+            "tradeType": trade_code,
+            "areaMin": "0",
+            "areaMax": "900000000",
             "page": page,
             "sameAddressGroup": "false",
             "order": "priceAsc",
@@ -409,7 +586,10 @@ def fetch_naver_complex(
                 break
             except urllib.error.HTTPError as e:
                 last_err = f"HTTP {e.code}"
-                if e.code in (403, 429, 500, 502, 503, 504) and attempt < retries - 1:
+                if e.code in (403, 429):
+                    # 403/429 차단 시 우회·재시도 폭주 없이 즉시 중단
+                    break
+                if e.code in (500, 502, 503, 504) and attempt < retries - 1:
                     sleep(float(backoffs[min(attempt, len(backoffs) - 1)]))
                     continue
                 break
@@ -427,7 +607,9 @@ def fetch_naver_complex(
         if api_name and not _name_matches(api_name, complex_name):
             return [], f"단지명 불일치(응답 '{api_name}' ≠ 설정 '{complex_name}') — 매핑 확인 필요", requests_made
 
-        page_records = parse_naver_articles(payload, complex_id=complex_id, complex_name=complex_name, lo=lo, hi=hi)
+        page_records = parse_naver_articles(
+            payload, complex_id=complex_id, complex_name=complex_name, lo=lo, hi=hi, trade_type=trade_type
+        )
         records.extend(page_records)
         has_more = bool(payload.get("isMoreData")) or str(payload.get("moreDataYn") or "") == "Y"
         if not has_more or not page_records:
@@ -439,20 +621,34 @@ def fetch_naver_complex(
 
 # ── 병합(상태·이력) ──────────────────────────────────────────────────────────
 def load_previous(out_dir: Path, lawd_codes: list[str]) -> tuple[dict[str, dict], dict[str, dict]]:
-    """어제 스냅샷 → (단지별 매물 맵, 단지별 인덱스)."""
+    """어제 매매 스냅샷(list_<lawd>.json + list_<lawd>_b.json) → (단지별 매물 맵, 단지별 인덱스)."""
     prev_listings: dict[str, dict] = {}
     for lawd in sorted(set(lawd_codes)):
-        data = _load_json(Path(out_dir) / f"list_{lawd}.json")
-        if not isinstance(data, dict) or not data.get("available"):
-            continue
-        for _cid, block in (data.get("complexes") or {}).items():
-            for item in block.get("listings") or []:
-                lid = item.get("listing_id")
-                if lid:
-                    prev_listings[str(lid)] = item
+        for fname in (f"list_{lawd}.json", f"list_{lawd}_b.json"):
+            data = _load_json(Path(out_dir) / fname)
+            if not isinstance(data, dict) or not data.get("available"):
+                continue
+            for _cid, block in (data.get("complexes") or {}).items():
+                for item in block.get("listings") or []:
+                    lid = item.get("listing_id")
+                    if lid:
+                        prev_listings[str(lid)] = item
     idx = _load_json(Path(out_dir) / "listings_index.json")
     prev_index = (idx.get("complexes") or {}) if isinstance(idx, dict) and idx.get("available") else {}
     return prev_listings, prev_index
+
+
+def load_previous_rent(out_dir: Path, lawd_codes: list[str]) -> dict[str, dict]:
+    """어제 전월세 스냅샷(list_<lawd>_rent.json) → {cid_str: complex_rent_block}."""
+    prev_rent: dict[str, dict] = {}
+    for lawd in sorted(set(lawd_codes)):
+        data = _load_json(Path(out_dir) / f"list_{lawd}_rent.json")
+        if not isinstance(data, dict) or not data.get("available"):
+            continue
+        for cid, block in (data.get("complexes") or {}).items():
+            if isinstance(block, dict):
+                prev_rent[str(cid)] = block
+    return prev_rent
 
 
 def merge_complex(cid: str, records: list[dict], prev_listings: dict[str, dict], today: str) -> tuple[list[dict], int]:
@@ -501,6 +697,7 @@ def merge_complex(cid: str, records: list[dict], prev_listings: dict[str, dict],
             status = STATUS_FLAT
         if prev is not None:
             matched_ids.add(str(prev.get("listing_id")))
+        matched_ids.add(lid)
         first_seen = (prev or {}).get("first_seen") or today
         merged.append({
             **rec,
@@ -550,6 +747,305 @@ def merge_complex(cid: str, records: list[dict], prev_listings: dict[str, dict],
 
     merged.sort(key=lambda x: (x.get("asking_price") or 0, str(x.get("dong") or ""), x.get("floor") or 0))
     return merged, newly_removed
+
+
+def merge_rent_complex(
+    cid: str,
+    trade_type: str,
+    records: list[dict],
+    prev_trade_block: dict | None,
+    today: str,
+) -> tuple[list[dict], int]:
+    """오늘 전세/월세 수집분 + 어제 스냅샷 블록 → 상태·이력이 붙은 배열과 '오늘 새로 사라진' 건수.
+
+    - change_pct는 보증금 기준.
+    - 월세만 바뀐 경우 rent_change_amount·rent_change_pct를 추가로 넣고 status는 하락/상승으로만 표기.
+    - status="삭제"는 7일 뒤 배열에서 제거('계약됨'으로 단정하지 않는다).
+    """
+    prev_items = (prev_trade_block or {}).get("listings") or []
+    prev_for_type = {str(it["listing_id"]): it for it in prev_items if isinstance(it, dict) and it.get("listing_id")}
+    prev_by_shape: dict[tuple, dict] = {}
+    for it in prev_for_type.values():
+        if it.get("status") == STATUS_REMOVED:
+            continue
+        shape = (
+            str(it.get("dong") or ""),
+            it.get("floor"),
+            it.get("floor_label") if it.get("floor") is None else "",
+            round(float(it.get("area") or 0), 1),
+        )
+        prev_by_shape.setdefault(shape, it)
+
+    merged: list[dict] = []
+    matched_ids: set[str] = set()
+    for rec in records:
+        lid = str(rec["listing_id"])
+        prev = prev_for_type.get(lid)
+        if prev is not None and prev.get("status") == STATUS_REMOVED:
+            prev = None
+        if prev is None:
+            shape = (
+                str(rec.get("dong") or ""),
+                rec.get("floor"),
+                rec.get("floor_label") if rec.get("floor") is None else "",
+                round(float(rec.get("area") or 0), 1),
+            )
+            candidate = prev_by_shape.get(shape)
+            if candidate is not None and str(candidate.get("listing_id")) not in matched_ids:
+                prev = candidate
+
+        deposit = int(rec["deposit"])
+        monthly_rent = int(rec.get("monthly_rent") or 0) if trade_type == "monthly" else 0
+        prev_deposit = int(prev["deposit"]) if prev and prev.get("deposit") else None
+        prev_monthly_rent = (
+            int(prev["monthly_rent"])
+            if (trade_type == "monthly" and prev is not None and prev.get("monthly_rent") is not None)
+            else None
+        )
+
+        dep_diff = (deposit - prev_deposit) if prev_deposit is not None else None
+        dep_pct = change_pct(prev_deposit, deposit)
+        rent_diff = (
+            (monthly_rent - prev_monthly_rent)
+            if (trade_type == "monthly" and prev_monthly_rent is not None)
+            else None
+        )
+        rent_pct = change_pct(prev_monthly_rent, monthly_rent) if (trade_type == "monthly" and prev_monthly_rent) else None
+
+        if prev is None:
+            status = STATUS_NEW
+        elif dep_diff is not None and dep_diff < 0:
+            status = STATUS_DOWN
+        elif dep_diff is not None and dep_diff > 0:
+            status = STATUS_UP
+        elif trade_type == "monthly" and rent_diff is not None and rent_diff < 0:
+            status = STATUS_DOWN
+        elif trade_type == "monthly" and rent_diff is not None and rent_diff > 0:
+            status = STATUS_UP
+        else:
+            status = STATUS_FLAT
+
+        if prev is not None:
+            matched_ids.add(str(prev.get("listing_id")))
+        matched_ids.add(lid)
+        first_seen = (prev or {}).get("first_seen") or today
+        entry = {
+            "listing_id": lid,
+            "trade_type": trade_type,
+            "dong": rec.get("dong"),
+            "floor": rec.get("floor"),
+            "floor_label": rec.get("floor_label"),
+            "total_floor": rec.get("total_floor"),
+            "area": rec.get("area"),
+            "area_label": rec.get("area_label"),
+            "deposit": deposit,
+            "monthly_rent": monthly_rent,
+            "prev_deposit": prev_deposit,
+            "change_amount": dep_diff,
+            "change_pct": dep_pct,
+            "status": status,
+            "first_seen": first_seen,
+            "last_seen": today,
+            "days_on_market": _days_between(first_seen, today),
+            "confirmed_date": rec.get("confirmed_date"),
+            "realtor_count": rec.get("realtor_count"),
+        }
+        if trade_type == "monthly" and rent_diff is not None and rent_diff != 0:
+            entry["prev_monthly_rent"] = prev_monthly_rent
+            entry["rent_change_amount"] = rent_diff
+            entry["rent_change_pct"] = rent_pct
+        merged.append(entry)
+
+    newly_removed = 0
+    for lid, prev in prev_for_type.items():
+        if lid in matched_ids:
+            continue
+        last_seen = prev.get("last_seen") or today
+        if prev.get("status") == STATUS_REMOVED:
+            if (_days_between(last_seen, today) or 0) > REMOVED_RETENTION_DAYS:
+                continue
+        else:
+            newly_removed += 1
+        rem_entry = {
+            "listing_id": lid,
+            "trade_type": trade_type,
+            "dong": prev.get("dong"),
+            "floor": prev.get("floor"),
+            "floor_label": prev.get("floor_label"),
+            "total_floor": prev.get("total_floor"),
+            "area": prev.get("area"),
+            "area_label": prev.get("area_label"),
+            "deposit": prev.get("deposit"),
+            "monthly_rent": int(prev.get("monthly_rent") or 0) if trade_type == "monthly" else 0,
+            "prev_deposit": prev.get("prev_deposit"),
+            "change_amount": prev.get("change_amount"),
+            "change_pct": prev.get("change_pct"),
+            "status": STATUS_REMOVED,
+            "first_seen": prev.get("first_seen"),
+            "last_seen": last_seen,
+            "days_on_market": _days_between(prev.get("first_seen"), last_seen),
+            "confirmed_date": prev.get("confirmed_date"),
+            "realtor_count": prev.get("realtor_count"),
+        }
+        if trade_type == "monthly" and prev.get("rent_change_amount") is not None:
+            rem_entry["prev_monthly_rent"] = prev.get("prev_monthly_rent")
+            rem_entry["rent_change_amount"] = prev.get("rent_change_amount")
+            rem_entry["rent_change_pct"] = prev.get("rent_change_pct")
+        merged.append(rem_entry)
+
+    merged.sort(
+        key=lambda x: (
+            x.get("deposit") or 0,
+            x.get("monthly_rent") or 0,
+            str(x.get("dong") or ""),
+            x.get("floor") or 0,
+        )
+    )
+    return merged, newly_removed
+
+
+def build_rent_trade_block(
+    trade_type: str,
+    listings: list[dict],
+    newly_removed: int,
+    prev_rent_index_sub: dict | None,
+    *,
+    today: str,
+    stale: bool,
+    stale_reason: str | None = None,
+) -> tuple[dict, dict]:
+    """단일 전세/월세 거래 유형 → (list_<lawd>_rent.json 서브 블록, listings_index.rent 서브 블록)."""
+    active = [x for x in listings if x.get("status") != STATUS_REMOVED]
+    deposits = [int(x["deposit"]) for x in active if x.get("deposit")]
+    min_dep = min(deposits) if deposits else None
+    med_dep = median_int(deposits) if deposits else None
+    prev_min_dep = (prev_rent_index_sub or {}).get("min_deposit")
+    prev_count = (prev_rent_index_sub or {}).get("count")
+    new_count = sum(1 for x in active if x.get("status") == STATUS_NEW)
+    cut_count = sum(1 for x in active if (x.get("change_amount") or 0) < 0)
+
+    file_block: dict = {
+        "count": len(active),
+        "min_deposit": min_dep,
+        "median_deposit": med_dep,
+    }
+    idx_block: dict = {
+        "count": len(active),
+        "min_deposit": min_dep,
+        "median_deposit": med_dep,
+        "prev_min_deposit": prev_min_dep,
+        "prev_count": prev_count,
+        "new_count": new_count,
+        "cut_count": cut_count,
+        "removed_count": newly_removed,
+    }
+    if trade_type == "monthly":
+        rents = [int(x["monthly_rent"]) for x in active if x.get("monthly_rent") is not None and x.get("monthly_rent") > 0]
+        min_mr = min(rents) if rents else None
+        med_mr = median_int(rents) if rents else None
+        prev_min_mr = (prev_rent_index_sub or {}).get("min_monthly_rent")
+        rent_cut_count = sum(1 for x in active if (x.get("rent_change_amount") or 0) < 0)
+        file_block["min_monthly_rent"] = min_mr
+        file_block["median_monthly_rent"] = med_mr
+        idx_block["min_monthly_rent"] = min_mr
+        idx_block["median_monthly_rent"] = med_mr
+        idx_block["prev_min_monthly_rent"] = prev_min_mr
+        idx_block["rent_cut_count"] = rent_cut_count
+
+    file_block["stale"] = bool(stale)
+    if stale and stale_reason:
+        file_block["stale_reason"] = stale_reason
+    file_block["as_of"] = today
+    file_block["listings"] = listings
+
+    idx_block["stale"] = bool(stale)
+    if stale and stale_reason:
+        idx_block["stale_reason"] = stale_reason
+    idx_block["as_of"] = today
+    return file_block, idx_block
+
+
+def compute_asking_jeonse_metrics(
+    sale_count: int | None,
+    sale_median: int | None,
+    jeonse_count: int | None,
+    jeonse_median: int | None,
+    *,
+    as_of: str | None = None,
+    source: str | None = None,
+) -> tuple[float | None, int | None, dict]:
+    """호가 기준 전세가율·갭 계산 — 매매·전세 모두 표본 3건 미만이면 None(추정 금지).
+
+    실거래 전세가율(jeonse_ratio)·갭(gap)과 절대 섞지 않는다.
+    """
+    sc = int(sale_count or 0)
+    jc = int(jeonse_count or 0)
+    if sc >= RENT_MIN_SAMPLES and jc >= RENT_MIN_SAMPLES and sale_median and sale_median > 0 and jeonse_median and jeonse_median > 0:
+        ratio = round(jeonse_median / sale_median * 100, 1)
+        gap = int(sale_median - jeonse_median)
+    else:
+        ratio = None
+        gap = None
+    basis = {
+        "sale_median_asking": sale_median,
+        "jeonse_median_deposit": jeonse_median,
+        "as_of": as_of,
+        "source": source,
+    }
+    return ratio, gap, basis
+
+
+def _serialized_bytes(data) -> int:
+    return len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+
+def _enforce_rent_file_cap(payload: dict, max_bytes: int = LIST_FILE_MAX_BYTES) -> dict:
+    """list_<lawd>_rent.json 파일 크기 250KB 상한 보장 — 초과 시 삭제 이력부터 축약."""
+    if _serialized_bytes(payload) <= max_bytes:
+        return payload
+    complexes = payload.get("complexes") or {}
+    # 1단계: STATUS_REMOVED 항목 제거
+    for cblock in complexes.values():
+        if not isinstance(cblock, dict):
+            continue
+        for tt in RENT_TRADE_TYPES:
+            sub = cblock.get(tt)
+            if isinstance(sub, dict) and isinstance(sub.get("listings"), list):
+                sub["listings"] = [x for x in sub["listings"] if x.get("status") != STATUS_REMOVED]
+    if _serialized_bytes(payload) <= max_bytes:
+        return payload
+    # 2단계: 단지×유형당 매물 배열 상한 단계적 축소 (집계 count/min/median 유지)
+    for cap in (30, 20, 15, 10):
+        for cblock in complexes.values():
+            if not isinstance(cblock, dict):
+                continue
+            for tt in RENT_TRADE_TYPES:
+                sub = cblock.get(tt)
+                if isinstance(sub, dict) and isinstance(sub.get("listings"), list) and len(sub["listings"]) > cap:
+                    sub["listings"] = sub["listings"][:cap]
+        if _serialized_bytes(payload) <= max_bytes:
+            return payload
+    return payload
+
+
+def _enforce_index_file_cap(payload: dict, max_bytes: int = INDEX_FILE_MAX_BYTES) -> dict:
+    """listings_index.json 60KB 상한 보장 — 초과 시 rent 블록을 rent_summary로 축약."""
+    if _serialized_bytes(payload) <= max_bytes:
+        return payload
+    for cblock in (payload.get("complexes") or {}).values():
+        if not isinstance(cblock, dict) or "rent" not in cblock:
+            continue
+        r = cblock.pop("rent") or {}
+        j = r.get("jeonse") or {}
+        m = r.get("monthly") or {}
+        cblock["rent_summary"] = {
+            "jeonse_count": j.get("count"),
+            "jeonse_min": j.get("min_deposit"),
+            "jeonse_median": j.get("median_deposit"),
+            "monthly_count": m.get("count"),
+            "monthly_min_rent": m.get("min_monthly_rent"),
+        }
+    return payload
 
 
 # ── 실거래 중위가 로딩 ───────────────────────────────────────────────────────
@@ -710,21 +1206,29 @@ def run_collect(
     now: datetime | None = None,
     sleep=time.sleep,
     playwright_headless: bool = True,
+    trade_types: str | list[str] | tuple[str, ...] = ALL_TRADE_TYPES,
 ) -> dict:
-    """매물 수집 파이프라인 본체. 어떤 경우에도 예외를 밖으로 던지지 않고 결과 dict를 돌려준다."""
+    """매물 수집 파이프라인 본체(매매·전세·월세). 어떤 경우에도 예외를 밖으로 던지지 않고 결과 dict를 돌려준다."""
     now = now or datetime.now(KST)
     today = _today(now)
     generated_at = now.strftime("%Y-%m-%d %H:%M")
+    active_trade_types = parse_trade_types(trade_types)
+    want_sale = "sale" in active_trade_types
+    want_rent_types = [t for t in RENT_TRADE_TYPES if t in active_trade_types]
+
     config = _load_json(config_path) or {}
     lo = float(config.get("area_min", AREA_MIN_DEFAULT))
     hi = float(config.get("area_max", AREA_MAX_DEFAULT))
     unit_area = int(_num(config.get("unit_area_label")) or 84)
     policy = config.get("request_policy") or {}
+    trade_types_cfg = {**DEFAULT_TRADE_TYPES_CFG, **(config.get("trade_types") or {})}
+    consecutive_block_abort = int(policy.get("consecutive_block_abort") or 3)
     all_sources = config.get("sources") or {}
-    sources = {k: v for k, v in all_sources.items() if not only_complex or str(k) == str(only_complex)}
+    sources = {str(k): v for k, v in all_sources.items() if not only_complex or str(k) == str(only_complex)}
     lawd_codes = sorted({str(v.get("lawd_cd") or "41463") for v in all_sources.values()}) or ["41463"]
 
     prev_listings, prev_index = load_previous(out_dir, lawd_codes)
+    prev_rent_by_complex = load_previous_rent(out_dir, lawd_codes)
     watch_targets = {
         int(t.get("complex_id", 0)): t
         for t in (_load_json(REPO_ROOT / "watch_targets.json") or [])
@@ -735,13 +1239,20 @@ def run_collect(
     collected_at = None
     source_label = SOURCE_LABEL.get(source)
     records_by_complex: dict[str, list[dict]] = {}
+    rent_records_by_complex: dict[str, dict[str, list[dict]]] = {}
     failures: dict[str, str] = {}
     skipped: dict[str, str] = {}
+    rent_failures: dict[str, dict[str, str]] = {}
+    rent_skipped: dict[str, dict[str, str]] = {}
     requests_made = 0
+    partial = False
+    blocked_at: str | None = None
 
     if source == "none":
         for cid in sources:
             failures[str(cid)] = "source=none (수집 실패 경로 검증)"
+            for rt in want_rent_types:
+                rent_failures.setdefault(str(cid), {})[rt] = "source=none (수집 실패 경로 검증)"
         source_label = None
 
     elif source in ("manual", "auto"):
@@ -750,183 +1261,524 @@ def run_collect(
             path = next((p for p in MANUAL_FILE_CANDIDATES if Path(p).exists()), None)
         data = _load_json(path) if path else None
         if isinstance(data, (dict, list)):
-            records_by_complex = {str(k): v for k, v in normalize_manual_file(data, config).items()}
+            by_type = normalize_manual_file_by_type(data, config)
             collected_at = str((data.get("collected_at") if isinstance(data, dict) else None) or generated_at)
+            any_found = False
             for cid in sources:
-                if str(cid) not in records_by_complex:
-                    skipped[str(cid)] = f"수동 파일에 매물 없음({Path(path).name})"
-            if records_by_complex:
+                buckets = by_type.get(str(cid)) or {}
+                if want_sale:
+                    if buckets.get("sale"):
+                        records_by_complex[str(cid)] = buckets["sale"]
+                        any_found = True
+                    else:
+                        skipped[str(cid)] = f"수동 파일에 매물 없음({Path(path).name})"
+                for rt in want_rent_types:
+                    if rt in buckets:
+                        rent_records_by_complex.setdefault(str(cid), {})[rt] = buckets[rt]
+                        any_found = True
+            if any_found:
                 source_label = SOURCE_LABEL["manual"]
         elif source == "manual":
             for cid in sources:
                 failures[str(cid)] = f"listings_manual.json 없음/형식 오류({path})"
+                for rt in want_rent_types:
+                    rent_failures.setdefault(str(cid), {})[rt] = f"listings_manual.json 없음/형식 오류({path})"
 
-    if source == "playwright" and not records_by_complex:
+    if source == "playwright" and not records_by_complex and not rent_records_by_complex:
         from scripts.collect_listings_playwright import fetch_naver_complexes_playwright
 
-        pw_recs, pw_fail, pw_skip, pw_used = fetch_naver_complexes_playwright(
+        pw_res = fetch_naver_complexes_playwright(
             sources,
             policy=policy,
             lo=lo,
             hi=hi,
             headless=playwright_headless,
             sleep=sleep,
+            trade_types=active_trade_types,
+            trade_types_cfg=trade_types_cfg,
         )
-        requests_made += pw_used
-        failures.update(pw_fail)
-        skipped.update(pw_skip)
-        if pw_recs:
-            records_by_complex.update(pw_recs)
+        # 하위 호환: 4-튜플(구버전 모킹) 또는 dict(작업 9) 모두 수용
+        if isinstance(pw_res, dict):
+            requests_made += int(pw_res.get("requests") or 0)
+            partial = bool(pw_res.get("partial"))
+            blocked_at = pw_res.get("blocked_at")
+            for cid, tmap in (pw_res.get("records") or {}).items():
+                if not isinstance(tmap, dict):
+                    continue
+                if "sale" in tmap:
+                    records_by_complex[str(cid)] = tmap["sale"]
+                for rt in want_rent_types:
+                    if rt in tmap:
+                        rent_records_by_complex.setdefault(str(cid), {})[rt] = tmap[rt]
+            for cid, tmap in (pw_res.get("failures") or {}).items():
+                if isinstance(tmap, dict):
+                    if "sale" in tmap:
+                        failures[str(cid)] = tmap["sale"]
+                    for rt in want_rent_types:
+                        if rt in tmap:
+                            rent_failures.setdefault(str(cid), {})[rt] = tmap[rt]
+                elif tmap:
+                    failures[str(cid)] = str(tmap)
+            for cid, tmap in (pw_res.get("skipped") or {}).items():
+                if isinstance(tmap, dict):
+                    if "sale" in tmap:
+                        skipped[str(cid)] = tmap["sale"]
+                    for rt in want_rent_types:
+                        if rt in tmap:
+                            rent_skipped.setdefault(str(cid), {})[rt] = tmap[rt]
+                elif tmap:
+                    skipped[str(cid)] = str(tmap)
+        else:
+            pw_recs, pw_fail, pw_skip, pw_used = pw_res
+            requests_made += pw_used
+            failures.update(pw_fail)
+            skipped.update(pw_skip)
+            if pw_recs:
+                records_by_complex.update(pw_recs)
+
+        if records_by_complex or rent_records_by_complex:
             collected_at = generated_at
             source_label = SOURCE_LABEL["playwright"]
 
-    if source in ("naver", "hogangnono", "auto") and not records_by_complex:
-        deadline = time.monotonic() + float(policy.get("max_seconds_total") or 300)
+    if source in ("naver", "hogangnono", "auto") and not records_by_complex and not rent_records_by_complex:
+        deadline = time.monotonic() + float(policy.get("max_seconds_total") or 900)
+        max_requests = int(policy.get("max_requests_total") or 160)
         if source == "hogangnono":
             for cid in sources:
                 failures[str(cid)] = "hogangnono 수집은 A단계 미구현(1순위 3일 연속 실패 단지에만 도입)"
         else:
+            consecutive_blocks = 0
+            aborted = False
             for cid, meta in sources.items():
+                cid_str = str(cid)
+                if aborted:
+                    msg = f"연속 차단 중단({consecutive_block_abort}회, blocked_at={blocked_at}) — 요청 생략"
+                    if want_sale:
+                        skipped[cid_str] = msg
+                    for rt in want_rent_types:
+                        rent_skipped.setdefault(cid_str, {})[rt] = msg
+                    continue
                 if not meta.get("enabled", True):
-                    skipped[str(cid)] = "config에서 enabled=false"
+                    if want_sale:
+                        skipped[cid_str] = "config에서 enabled=false"
+                    for rt in want_rent_types:
+                        rent_skipped.setdefault(cid_str, {})[rt] = "config에서 enabled=false"
                     continue
                 complex_no = meta.get("naver_complex_no")
                 if not complex_no:
-                    skipped[str(cid)] = "네이버 단지번호 미입력(config 큐레이션 전)"
+                    if want_sale:
+                        skipped[cid_str] = "네이버 단지번호 미입력(config 큐레이션 전)"
+                    for rt in want_rent_types:
+                        rent_skipped.setdefault(cid_str, {})[rt] = "네이버 단지번호 미입력(config 큐레이션 전)"
                     continue
-                if requests_made >= int(policy.get("max_requests_total") or 60):
-                    skipped[str(cid)] = "요청 상한(60회) 도달 — 다음 실행으로 미룸"
+                if requests_made >= max_requests:
+                    msg = f"요청 상한({max_requests}회) 도달 — 다음 실행으로 미룸"
+                    if want_sale:
+                        skipped[cid_str] = msg
+                    for rt in want_rent_types:
+                        rent_skipped.setdefault(cid_str, {})[rt] = msg
                     continue
                 if time.monotonic() > deadline:
-                    # 07:00 파이프라인이 매물 수집에 매달리지 않도록 전체 시간 상한을 둔다.
-                    skipped[str(cid)] = "수집 시간 상한 도달 — 다음 실행으로 미룸"
+                    msg = "수집 시간 상한 도달 — 다음 실행으로 미룸"
+                    if want_sale:
+                        skipped[cid_str] = msg
+                    for rt in want_rent_types:
+                        rent_skipped.setdefault(cid_str, {})[rt] = msg
                     continue
-                recs, err, used = fetch_naver_complex(
-                    complex_no,
-                    complex_id=int(cid),
-                    complex_name=meta.get("complex_name") or "?",
-                    policy=policy, lo=lo, hi=hi, sleep=sleep,
-                )
-                requests_made += used
-                if err:
-                    failures[str(cid)] = err
-                elif not recs:
-                    # 200인데 84㎡ 매매 매물이 0건 → 응답 스키마가 바뀌었거나 평형 필터가 어긋난 경우가 많다.
-                    # 빈 결과로 이전 데이터를 지우지 않고, 그 단지만 어제 데이터 유지 + 사유 기록.
-                    skipped[str(cid)] = "매물 0건(응답 스키마/면적 필터 확인 필요) — 이전 데이터 유지"
-                else:
-                    records_by_complex[str(cid)] = recs
-                    collected_at = generated_at
-            if records_by_complex:
+
+                complex_blocked = False
+                complex_ok = False
+                for tt in active_trade_types:
+                    if requests_made >= max_requests:
+                        msg = f"요청 상한({max_requests}회) 도달 — 다음 실행으로 미룸"
+                        if tt == "sale":
+                            skipped[cid_str] = msg
+                        else:
+                            rent_skipped.setdefault(cid_str, {})[tt] = msg
+                        continue
+                    tt_pages = _resolve_complex_pages(meta, tt, trade_types_cfg, policy)
+                    recs, err, used = fetch_naver_complex(
+                        complex_no,
+                        complex_id=int(cid),
+                        complex_name=meta.get("complex_name") or "?",
+                        policy=policy,
+                        lo=lo,
+                        hi=hi,
+                        sleep=sleep,
+                        trade_type=tt,
+                        max_pages=tt_pages,
+                    )
+                    requests_made += used
+                    if err:
+                        if tt == "sale":
+                            failures[cid_str] = err
+                        else:
+                            rent_failures.setdefault(cid_str, {})[tt] = err
+                        if _is_block_error(err):
+                            complex_blocked = True
+                            break  # 차단된 단지의 나머지 유형 요청 중단
+                    elif tt == "sale" and not recs:
+                        skipped[cid_str] = "매물 0건(응답 스키마/면적 필터 확인 필요) — 이전 데이터 유지"
+                    else:
+                        complex_ok = True
+                        collected_at = generated_at
+                        if tt == "sale":
+                            records_by_complex[cid_str] = recs
+                        else:
+                            rent_records_by_complex.setdefault(cid_str, {})[tt] = recs
+
+                if complex_blocked and not complex_ok:
+                    consecutive_blocks += 1
+                    if consecutive_blocks >= consecutive_block_abort:
+                        partial = True
+                        blocked_at = cid_str
+                        aborted = True
+                elif complex_ok:
+                    consecutive_blocks = 0
+
+            if records_by_complex or rent_records_by_complex:
                 source_label = SOURCE_LABEL["naver"]
 
-    # ── 파일 조립 ────────────────────────────────────────────────────────────
-    list_files: dict[str, dict] = {}
+    # ── 파일 조립 (매매: watch=true → list_<lawd>.json / watch=false → list_<lawd>_b.json) ──
+    list_files_a: dict[str, dict] = {}
+    list_files_b: dict[str, dict] = {}
+    rent_files: dict[str, dict] = {}
     index_complexes: dict[str, dict] = {}
 
+    has_expansion_by_lawd: dict[str, bool] = {lawd: False for lawd in lawd_codes}
+    for _cid, _meta in all_sources.items():
+        if _meta.get("watch", True) is False:
+            has_expansion_by_lawd[str(_meta.get("lawd_cd") or "41463")] = True
+
     # 수집 대상이 아닌 단지(단일 단지 실행 등)는 어제 파일 블록을 그대로 이어받는다.
+    prev_sale_payloads_a: dict[str, dict] = {}
+    prev_sale_payloads_b: dict[str, dict] = {}
+    prev_rent_payloads: dict[str, dict] = {}
     for lawd in lawd_codes:
-        prev_list_data = _load_json(Path(out_dir) / f"list_{lawd}.json")
-        if not isinstance(prev_list_data, dict) or not prev_list_data.get("available"):
-            continue
-        keep = {cid: b for cid, b in (prev_list_data.get("complexes") or {}).items() if cid not in sources}
-        if keep:
-            list_files[lawd] = {
-                "available": True,
-                "generated_at": generated_at,
-                "source": prev_list_data.get("source"),
-                "collected_at": prev_list_data.get("collected_at"),
-                "complexes": dict(keep),
-            }
-            for cid in keep:
-                if cid in prev_index:
-                    index_complexes[cid] = prev_index[cid]
+        prev_a = _load_json(Path(out_dir) / f"list_{lawd}.json")
+        if isinstance(prev_a, dict) and prev_a.get("available"):
+            prev_sale_payloads_a[lawd] = prev_a
+            keep = {cid: b for cid, b in (prev_a.get("complexes") or {}).items() if cid not in sources}
+            if keep:
+                list_files_a[lawd] = {
+                    "available": True,
+                    "generated_at": generated_at,
+                    "source": prev_a.get("source"),
+                    "collected_at": prev_a.get("collected_at"),
+                    "complexes": dict(keep),
+                }
+                for cid in keep:
+                    if cid in prev_index:
+                        index_complexes[cid] = dict(prev_index[cid])
+
+        prev_b = _load_json(Path(out_dir) / f"list_{lawd}_b.json")
+        if isinstance(prev_b, dict) and prev_b.get("available"):
+            prev_sale_payloads_b[lawd] = prev_b
+            keep_b = {cid: b for cid, b in (prev_b.get("complexes") or {}).items() if cid not in sources}
+            if keep_b:
+                list_files_b[lawd] = {
+                    "available": True,
+                    "generated_at": generated_at,
+                    "source": prev_b.get("source"),
+                    "collected_at": prev_b.get("collected_at"),
+                    "complexes": dict(keep_b),
+                }
+                for cid in keep_b:
+                    if cid in prev_index:
+                        index_complexes[cid] = dict(prev_index[cid])
+
+        prev_r = _load_json(Path(out_dir) / f"list_{lawd}_rent.json")
+        if isinstance(prev_r, dict) and prev_r.get("available"):
+            prev_rent_payloads[lawd] = prev_r
+            keep_r = {cid: b for cid, b in (prev_r.get("complexes") or {}).items() if cid not in sources}
+            if keep_r:
+                rent_files[lawd] = {
+                    "available": True,
+                    "generated_at": generated_at,
+                    "source": prev_r.get("source"),
+                    "collected_at": prev_r.get("collected_at"),
+                    "as_of": prev_r.get("as_of") or today,
+                    "unit_area": unit_area,
+                    "complexes": dict(keep_r),
+                }
+
+    # 유형별 성공/실패 집계 (9-6 로그 1줄 요약용)
+    type_summary = {tt: {"ok": 0, "fail": 0} for tt in active_trade_types}
 
     for cid, meta in sources.items():
         cid = str(cid)
         lawd = str(meta.get("lawd_cd") or "41463")
-        payload = _load_json(Path(out_dir) / f"list_{lawd}.json")
-        prev_list_block = ((payload.get("complexes") or {}).get(cid)
-                           if isinstance(payload, dict) and payload.get("available") else None)
+        is_watch = bool(meta.get("watch", True))
+        sale_file_name = f"list_{lawd}.json" if is_watch else f"list_{lawd}_b.json"
+        rent_file_name = f"list_{lawd}_rent.json"
+        sale_target_map = list_files_a if is_watch else list_files_b
+
+        prev_list_block = None
+        for src_p in (prev_sale_payloads_a.get(lawd), prev_sale_payloads_b.get(lawd)):
+            if src_p and cid in (src_p.get("complexes") or {}):
+                prev_list_block = src_p["complexes"][cid]
+                break
 
         if source == "none":
-            # 실패 경로 강제 재현: 이전 스냅샷을 쓰지 않는다.
+            if want_sale:
+                type_summary["sale"]["fail"] += 1
+            for rt in want_rent_types:
+                type_summary[rt]["fail"] += 1
             continue
 
-        records = records_by_complex.get(cid)
-        if records is None:
-            # 이 단지만 실패·스킵 → 어제 데이터 유지 + stale:true
-            # 단, 같은 날 이미 PC Playwright 등으로 수집된 최신 데이터(as_of == today)가 있으면 stale로 덮지 않는다.
+        # 1) 매매(sale) 조립
+        sale_idx_block: dict | None = None
+        if want_sale:
+            records = records_by_complex.get(cid)
+            if records is None:
+                type_summary["sale"]["fail"] += 1
+                if prev_list_block:
+                    reason = failures.get(cid) or skipped.get(cid) or "수집 실패"
+                    already_today = str(prev_list_block.get("as_of") or "")[:10] == today
+                    keep_stale = False if already_today else True
+                    bucket = sale_target_map.setdefault(lawd, {
+                        "available": True, "generated_at": generated_at,
+                        "source": prev_list_block.get("source") or "previous",
+                        "collected_at": prev_list_block.get("collected_at"),
+                        "complexes": {},
+                    })
+                    bucket["complexes"][cid] = (
+                        {**prev_list_block, "stale": False}
+                        if already_today
+                        else {**prev_list_block, "stale": True, "stale_reason": reason}
+                    )
+                    sale_idx_block = {
+                        **(prev_index.get(cid) or {}),
+                        "watch": is_watch,
+                        "listings_file": sale_file_name,
+                        "rent_listings_file": rent_file_name,
+                        "stale": keep_stale,
+                        **({} if already_today else {"stale_reason": reason}),
+                        "as_of": prev_list_block.get("as_of"),
+                        "generated_at": generated_at,
+                    }
+            else:
+                type_summary["sale"]["ok"] += 1
+                tx_rows = load_tx_rows(int(cid), db_path=db_path, out_dir=out_dir)
+                target = watch_targets.get(int(cid), {}).get("target_price")
+                merged, newly_removed = merge_complex(cid, records, prev_listings, today)
+                listed, indexed = build_complex_block(
+                    cid, meta, merged, newly_removed, prev_index.get(cid), tx_rows, ref_date,
+                    target_price=int(target) if target else None,
+                    lo=lo, hi=hi, unit_area=unit_area, today=today, stale=False,
+                    generated_at=generated_at, source_label=source_label or "manual_file",
+                    collected_at=collected_at,
+                )
+                indexed["watch"] = is_watch
+                indexed["listings_file"] = sale_file_name
+                indexed["rent_listings_file"] = rent_file_name
+                bucket = sale_target_map.setdefault(lawd, {
+                    "available": True, "generated_at": generated_at,
+                    "source": source_label or "manual_file", "collected_at": collected_at,
+                    "complexes": {},
+                })
+                bucket["complexes"][cid] = listed
+                sale_idx_block = indexed
+        elif prev_list_block or cid in prev_index:
+            # sale을 요청하지 않고 전월세만 수집한 경우 기존 매매 블록 유지
             if prev_list_block:
-                reason = failures.get(cid) or skipped.get(cid) or "수집 실패"
-                already_today = str(prev_list_block.get("as_of") or "")[:10] == today
-                keep_stale = False if already_today else True
-                bucket = list_files.setdefault(lawd, {
+                bucket = sale_target_map.setdefault(lawd, {
                     "available": True, "generated_at": generated_at,
                     "source": prev_list_block.get("source") or "previous",
                     "collected_at": prev_list_block.get("collected_at"),
                     "complexes": {},
                 })
-                bucket["complexes"][cid] = (
-                    {**prev_list_block, "stale": False}
-                    if already_today
-                    else {**prev_list_block, "stale": True, "stale_reason": reason}
-                )
-                index_complexes[cid] = {
-                    **(prev_index.get(cid) or {}),
-                    "stale": keep_stale,
-                    **({} if already_today else {"stale_reason": reason}),
-                    "as_of": prev_list_block.get("as_of"),
-                    "generated_at": generated_at,
+                bucket["complexes"][cid] = prev_list_block
+            if cid in prev_index:
+                sale_idx_block = {
+                    **prev_index[cid],
+                    "watch": is_watch,
+                    "listings_file": sale_file_name,
+                    "rent_listings_file": rent_file_name,
                 }
-            continue
 
-        tx_rows = load_tx_rows(int(cid), db_path=db_path, out_dir=out_dir)
-        target = watch_targets.get(int(cid), {}).get("target_price")
-        merged, newly_removed = merge_complex(cid, records, prev_listings, today)
-        listed, indexed = build_complex_block(
-            cid, meta, merged, newly_removed, prev_index.get(cid), tx_rows, ref_date,
-            target_price=int(target) if target else None,
-            lo=lo, hi=hi, unit_area=unit_area, today=today, stale=False,
-            generated_at=generated_at, source_label=source_label or "manual_file",
-            collected_at=collected_at,
-        )
-        bucket = list_files.setdefault(lawd, {
-            "available": True, "generated_at": generated_at,
-            "source": source_label or "manual_file", "collected_at": collected_at,
-            "complexes": {},
-        })
-        bucket["complexes"][cid] = listed
-        index_complexes[cid] = indexed
+        # 2) 전월세(jeonse / monthly) 조립 — 유형별 부분 실패 격리
+        prev_c_rent = prev_rent_by_complex.get(cid) or {}
+        prev_idx_rent = (prev_index.get(cid) or {}).get("rent") or {}
+        fresh_rent_map = rent_records_by_complex.get(cid) or {}
+        rent_file_complex: dict = {}
+        rent_idx_complex: dict = {}
 
-    available = any(b.get("complexes") for b in list_files.values())
+        for rt in RENT_TRADE_TYPES:
+            if rt in want_rent_types:
+                if rt in fresh_rent_map:
+                    type_summary[rt]["ok"] += 1
+                    r_merged, r_removed = merge_rent_complex(
+                        cid, rt, fresh_rent_map[rt], prev_c_rent.get(rt), today
+                    )
+                    f_sub, i_sub = build_rent_trade_block(
+                        rt, r_merged, r_removed, prev_idx_rent.get(rt), today=today, stale=False
+                    )
+                    rent_file_complex[rt] = f_sub
+                    rent_idx_complex[rt] = i_sub
+                else:
+                    type_summary[rt]["fail"] += 1
+                    prev_sub = prev_c_rent.get(rt)
+                    if isinstance(prev_sub, dict):
+                        r_reason = (
+                            (rent_failures.get(cid) or {}).get(rt)
+                            or (rent_skipped.get(cid) or {}).get(rt)
+                            or "수집 실패"
+                        )
+                        prev_as_of = str(prev_sub.get("as_of") or prev_c_rent.get("as_of") or "")[:10]
+                        already_today = prev_as_of == today
+                        keep_stale = False if already_today else True
+                        rent_file_complex[rt] = (
+                            {**prev_sub, "stale": False}
+                            if already_today
+                            else {**prev_sub, "stale": True, "stale_reason": r_reason}
+                        )
+                        prev_i_sub = prev_idx_rent.get(rt) if isinstance(prev_idx_rent.get(rt), dict) else None
+                        if prev_i_sub:
+                            rent_idx_complex[rt] = {
+                                **prev_i_sub,
+                                "stale": keep_stale,
+                                **({} if already_today else {"stale_reason": r_reason}),
+                                "as_of": prev_as_of or prev_i_sub.get("as_of"),
+                            }
+                        else:
+                            _, i_sub = build_rent_trade_block(
+                                rt,
+                                prev_sub.get("listings") or [],
+                                0,
+                                None,
+                                today=prev_as_of or today,
+                                stale=keep_stale,
+                                stale_reason=None if already_today else r_reason,
+                            )
+                            rent_idx_complex[rt] = i_sub
+            elif isinstance(prev_c_rent.get(rt), dict):
+                # 이 실행에서 요청하지 않은 전월세 유형은 기존 값 유지
+                rent_file_complex[rt] = prev_c_rent[rt]
+                if isinstance(prev_idx_rent.get(rt), dict):
+                    rent_idx_complex[rt] = prev_idx_rent[rt]
+
+        if rent_file_complex:
+            rbucket = rent_files.setdefault(lawd, {
+                "available": True,
+                "generated_at": generated_at,
+                "source": source_label or prev_c_rent.get("source") or "previous",
+                "collected_at": collected_at or prev_c_rent.get("collected_at"),
+                "as_of": today,
+                "unit_area": unit_area,
+                "complexes": {},
+            })
+            rbucket["complexes"][cid] = {
+                "complex_name": meta.get("complex_name"),
+                "naver_complex_no": meta.get("naver_complex_no"),
+                "unit_area": unit_area,
+                "as_of": today,
+                "source": source_label or prev_c_rent.get("source") or "previous",
+                "collected_at": collected_at or prev_c_rent.get("collected_at"),
+                **rent_file_complex,
+            }
+
+        # 3) listings_index.json 단지 엔트리 결합 (매매 + 호가 기준 전세가율·갭)
+        if sale_idx_block is None and rent_idx_complex:
+            # 매매 없이 전월세만 수집된 경우에도 인덱스 엔트리 생성 (단, 매매 표본 없음 → 비율/갭 None)
+            sale_idx_block = {
+                "complex_name": meta.get("complex_name"),
+                "unit_area": unit_area,
+                "count": 0,
+                "min_asking": None,
+                "median_asking": None,
+                "prev_min_asking": None,
+                "prev_count": None,
+                "new_count": 0,
+                "cut_count": 0,
+                "removed_count": 0,
+                "bargain_count": 0,
+                "tx_median_3m": None,
+                "tx_median_3m_count": 0,
+                "ask_gap_pct": None,
+                "watch": is_watch,
+                "listings_file": sale_file_name,
+                "rent_listings_file": rent_file_name,
+                "stale": True,
+                "as_of": today,
+                "source": source_label or "previous",
+                "collected_at": collected_at,
+                "generated_at": generated_at,
+            }
+
+        if sale_idx_block is not None:
+            if rent_idx_complex:
+                j_sub = rent_idx_complex.get("jeonse") or {}
+                ratio_ask, gap_ask, rent_basis = compute_asking_jeonse_metrics(
+                    sale_idx_block.get("count"),
+                    sale_idx_block.get("median_asking"),
+                    j_sub.get("count"),
+                    j_sub.get("median_deposit"),
+                    as_of=j_sub.get("as_of") or sale_idx_block.get("as_of") or today,
+                    source=source_label or sale_idx_block.get("source"),
+                )
+                sale_idx_block["rent"] = rent_idx_complex
+                sale_idx_block["jeonse_ratio_asking_pct"] = ratio_ask
+                sale_idx_block["gap_asking_manwon"] = gap_ask
+                sale_idx_block["rent_basis"] = rent_basis
+            index_complexes[cid] = sale_idx_block
+
+    sale_available = any(b.get("complexes") for b in list_files_a.values()) or any(
+        b.get("complexes") for b in list_files_b.values()
+    )
+    rent_available = any(b.get("complexes") for b in rent_files.values())
+    available = sale_available or rent_available
+
     reason = None
     if not available:
         bits = [f"{cid}: {msg}" for cid, msg in {**skipped, **failures}.items()]
         reason = "; ".join(bits) if bits else "수집된 매물 없음"
 
+    rent_reason = None
+    if not rent_available:
+        rbits = []
+        for cid, tmap in {**rent_skipped, **rent_failures}.items():
+            for rt, msg in (tmap or {}).items():
+                rbits.append(f"{cid}/{rt}: {msg}")
+        rent_reason = "; ".join(rbits[:6]) if rbits else (reason or "전월세 호가 미수집")
+
     index_payload = (
-        {
+        _enforce_index_file_cap({
             "available": True,
             "generated_at": generated_at,
             "source": source_label or "previous",
             "collected_at": collected_at,
             "ref_date": ref_date,
             "unit_area": unit_area,
+            "rent_available": rent_available,
             "complexes": index_complexes,
-        }
+        })
         if available else
         {"available": False, "reason": reason, "generated_at": generated_at, "ref_date": ref_date}
     )
 
     result = {
         "available": available,
+        "rent_available": rent_available,
         "source": source_label,
         "ref_date": ref_date,
+        "trade_types": active_trade_types,
         "counts": {cid: (index_complexes.get(cid) or {}).get("count") for cid in sources},
+        "rent_counts": {
+            cid: {
+                "jeonse": ((index_complexes.get(cid) or {}).get("rent") or {}).get("jeonse", {}).get("count"),
+                "monthly": ((index_complexes.get(cid) or {}).get("rent") or {}).get("monthly", {}).get("count"),
+            }
+            for cid in sources
+        },
+        "type_summary": type_summary,
         "failures": failures,
         "skipped": skipped,
+        "rent_failures": rent_failures,
+        "rent_skipped": rent_skipped,
         "requests": requests_made,
+        "partial": partial,
+        "blocked_at": blocked_at,
     }
 
     if dry_run:
@@ -938,17 +1790,42 @@ def run_collect(
     _write_json(Path(out_dir) / "listings_index.json", index_payload)
     written = ["listings_index.json"]
     for lawd in lawd_codes:
-        if lawd in list_files:
+        if lawd in list_files_a:
             _write_json(Path(out_dir) / f"list_{lawd}.json",
-                        {**list_files[lawd], "available": True})
+                        {**list_files_a[lawd], "available": True})
         else:
-            # 수집 실패·미지원이어도 파일은 남겨 UI가 '매물 정보 없음'을 바로 띄우게 한다.
             _write_json(Path(out_dir) / f"list_{lawd}.json", {
                 "available": False,
                 "reason": reason,
                 "generated_at": generated_at,
             })
         written.append(f"list_{lawd}.json")
+
+        if lawd in list_files_b:
+            _write_json(Path(out_dir) / f"list_{lawd}_b.json",
+                        {**list_files_b[lawd], "available": True})
+            written.append(f"list_{lawd}_b.json")
+        elif has_expansion_by_lawd.get(lawd):
+            _write_json(Path(out_dir) / f"list_{lawd}_b.json", {
+                "available": False,
+                "reason": reason,
+                "generated_at": generated_at,
+            })
+            written.append(f"list_{lawd}_b.json")
+
+        if want_rent_types:
+            if lawd in rent_files:
+                rent_payload = _enforce_rent_file_cap({**rent_files[lawd], "available": True})
+                _write_json(Path(out_dir) / f"list_{lawd}_rent.json", rent_payload)
+                written.append(f"list_{lawd}_rent.json")
+            elif source == "none" or (Path(out_dir) / f"list_{lawd}_rent.json").exists():
+                _write_json(Path(out_dir) / f"list_{lawd}_rent.json", {
+                    "available": False,
+                    "reason": rent_reason,
+                    "generated_at": generated_at,
+                })
+                written.append(f"list_{lawd}_rent.json")
+
     result["written"] = written
     return result
 
@@ -995,14 +1872,18 @@ def build_listing_alerts(
     prev_ts = existing_sent_at or {}
 
     for cid_str, idx_block in (li.get("complexes") or {}).items():
+        if isinstance(idx_block, dict) and idx_block.get("watch") is False:
+            # 확장 단지(watch=false)는 매물 급매 알림 소음 방지(작업 9-0)
+            continue
         try:
             cid_int = int(cid_str)
         except (TypeError, ValueError):
             continue
         lawd = complex_lawd_map.get(cid_int) or "41463"
-        if lawd not in list_cache:
-            list_cache[lawd] = _load_json(out_dir / f"list_{lawd}.json") or {}
-        block = ((list_cache[lawd].get("complexes") or {}).get(cid_str)) or {}
+        fname = (idx_block or {}).get("listings_file") or f"list_{lawd}.json"
+        if fname not in list_cache:
+            list_cache[fname] = _load_json(out_dir / fname) or {}
+        block = ((list_cache[fname].get("complexes") or {}).get(cid_str)) or {}
         target_price = targets_by_cid.get(cid_int)
         as_of = block.get("as_of") or (idx_block or {}).get("as_of")
 
@@ -1098,6 +1979,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="수집원 (playwright=로컬 Chromium 세션, none=수집 실패 경로 강제 재현)")
     parser.add_argument("--from-file", type=Path, default=None, help="수동 매물 JSON 경로 (--source manual)")
     parser.add_argument("--complex", type=str, default=None, help="단지 1개만 (예: 1040)")
+    parser.add_argument("--trade-types", type=str, default="sale,jeonse,monthly",
+                        help="수집할 거래 유형 쉼표 구분 (기본: sale,jeonse,monthly)")
     parser.add_argument("--db", type=Path, default=None,
                         help="실거래 중위가 계산용 SQLite DB (없으면 complex_tx/*.json 사용)")
     parser.add_argument("--dry-run", action="store_true", help="파일을 쓰지 않고 요약만 출력")
@@ -1111,6 +1994,7 @@ def main(argv: list[str] | None = None) -> int:
         only_complex=args.complex,
         db_path=args.db,
         dry_run=args.dry_run,
+        trade_types=args.trade_types,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if not result["available"]:

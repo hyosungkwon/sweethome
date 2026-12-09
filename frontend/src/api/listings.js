@@ -43,12 +43,18 @@ export async function getListingsIndex() {
   }
 }
 
-/** 단지 상세용 — list_<lawd>.json 의 해당 단지 블록. */
+/** 단지 상세용 — listings_index.json의 listings_file(list_<lawd>.json 또는 list_<lawd>_b.json)에서 해당 단지 매매 블록 로드. */
 export async function getComplexListings(complexId, lawdCd) {
   const cid = String(complexId)
   const lawd = String(lawdCd || '').slice(0, 5) || '41463'
   try {
-    const data = await fetchJson(`list_${lawd}.json`)
+    let targetFile = `list_${lawd}.json`
+    const idx = await getListingsIndex()
+    const idxEntry = idx?.complexes?.[cid]
+    if (idxEntry?.listings_file) {
+      targetFile = idxEntry.listings_file
+    }
+    const data = await fetchJson(targetFile)
     const block = data?.complexes?.[cid]
     if (!data || data.available !== true || !block) {
       return { available: false, reason: data?.reason || null, block: null }
@@ -61,6 +67,32 @@ export async function getComplexListings(complexId, lawdCd) {
     }
   } catch {
     return { available: false, reason: '매물 스냅샷 없음', block: null }
+  }
+}
+
+/** 단지 상세 전월세 호가용 — list_<lawd>_rent.json 의 해당 단지 블록 + listings_index 요약. */
+export async function getComplexRentListings(complexId, lawdCd) {
+  const cid = String(complexId)
+  const lawd = String(lawdCd || '').slice(0, 5) || '41463'
+  try {
+    const idx = await getListingsIndex()
+    const idxEntry = idx?.complexes?.[cid] || null
+    const targetFile = idxEntry?.rent_listings_file || `list_${lawd}_rent.json`
+    const data = await fetchJson(targetFile)
+    const block = data?.complexes?.[cid]
+    if (!data || data.available !== true || !block) {
+      return { available: false, reason: data?.reason || null, block: null, indexEntry: idxEntry }
+    }
+    return {
+      available: true,
+      block,
+      indexEntry: idxEntry,
+      source: data.source || block.source || null,
+      generated_at: data.generated_at || null,
+      as_of: data.as_of || block.as_of || null,
+    }
+  } catch {
+    return { available: false, reason: '전월세 호가 스냅샷 없음', block: null, indexEntry: null }
   }
 }
 

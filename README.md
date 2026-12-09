@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.22.0)
+## 주요 기능 (v1.23.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -16,7 +16,7 @@
 | **대시보드** | `/` | 전역 빠른 단지 검색, 데이터 신선도 배지, 저장된 내 조건 바로가기, 보유 현금·관심 단지·최대 매수 예산 요약, 추천 TOP 5, **최근 30일 급매 TOP 5**, 뉴스 하이라이트(`impact 4+`) |
 | **지역탐색 & 내 조건 맞춤 필터** | `/explorer` | 성남·용인 전체 단지 검색 + URL 쿼리 DSL(`?lawd=&area=&priceMax=&ltv=auto&discountMin=&builtAfter=&walkMax=`) · 구별 LTV 자동 최대가 · 조건 저장/공유, 시·구·동 계층 탐색 |
 | **단지 상세 · AI 예측 · 층별/전세 분석** | `/complex/:id` | 기흥역세권 6단지 메타 태그, **전세가율·갭 3-스탯 카드**, 평형별 실거래가 차트(해제 제외 · 직거래 토글 · 전세/예측 오버레이), **층수 구간별(저·중·고·로얄) 시세 및 같은 층 최근 5건**, 직전 3M 대비 할인율, 100점 종합 점수 |
-| **등록 매물(호가) 분석** | `/complex/:id` | 기흥역세권 6단지 **전용 84㎡ 매매 매물 호가**(네이버 부동산 → 수동 파일 폴백) 수집 · 매물 수/최저·중위 호가/실거래 3개월 중위 갭 4스탯 · 전일 대비(신규·하락·상승) · **같은 층 실거래 대비** · 결정적 템플릿 "호가 vs 실거래 분석 의견" · 대시보드 관심단지 `신규 N · 인하 M` 배지 · 텔레그램 `LISTING_BARGAIN`/`LISTING_PRICE_CUT`(하루 1통·최대 5건) |
+| **등록 매물(호가) 분석** | `/`, `/complex/:id` | 기흥역세권 6단지 **전용 84㎡ 매매·전세·월세 호가**(네이버 부동산 → 수동 파일 폴백) 동시 수집 · 매매 4스탯·전일 대비·결정적 의견 · **전월세 호가(`RentBoard`)·호가 기준 전세가율·갭**(실거래 전세와 분리) · 대시보드 **기흥구 전세가율 보드(`#district-jeonse-board`)** · 텔레그램 `LISTING_*` + 단지별 전세 요약 1줄 |
 | **즐겨찾기 & 서버리스 알림** | `/watchlist`, `/alerts` | 목표가 인라인 편집, 달성률 바, 4종 알림 조건, 정적 모드 `watch_targets.json` → `alerts.json` 자동 조건 충족 기록 |
 | **대출 · 예산 · 손익분기 계산기** | `/simulator`, `/calculator`, `/hold-vs-buy` | 2026-07-01 규제(기흥 등 투기과열 LTV 40%/유주택 0%) · 시가별 대출한도 캡(6/4/2억) · 수도권 스트레스 DSR(+3.0%p) 반영, 3단계 예산 역산, **매수 vs 월세 손익분기(금리×기간 민감도)** |
 | **매물(호실) 트래커** | `/deals` | 후보 동·호·층·향·호가·중개사·메모, 5종 체크리스트(등기부등본/전입세대/임대차/일조/하자) 진행률, 호가 변동 스파크라인, 층별 평균 대비 자동 비교, JSON 백업 통합 |
@@ -137,6 +137,12 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.23.0** (작업 9 전반부 9-1~9-4 — 기존 6단지 네이버 전세·월세 호가 동시 수집 · `list_<lawd>_rent.json`/`list_<lawd>_b.json` 계약 · 텔레그램 전세 요약 · `RentBoard` & `#district-jeonse-board` UI; 9-5 15단지 확장은 다음 작업으로 분리):
+  - **9-1 · 9-2 데이터 계약 & 동시 수집 파이프라인 (`config/listing_sources.json`, `backend/scripts/collect_listings.py`, `collect_listings_playwright.py`, `scripts/run_listings_pc.ps1`)**: `config/listing_sources.json` 스키마 v2(`trade_types` A1/B1/B2 · `request_policy` 연속 3단지 차단 중단 · `watch`/`pages`) 도입. Playwright 단일 세션에서 매매(A1) 진입 후 전세(B1)·월세(B2)를 순차 수집하고(401/403 시 해당 유형만 1회 재진입, 429/캡차 우회 금지), 매매(`asking_price`, `list_<lawd>.json`/`list_<lawd>_b.json`)와 전월세(`deposit`+`monthly_rent`, `list_<lawd>_rent.json`)를 별도 파일·필드로 완전 분리했습니다. 표본 3건 미만 시 `jeonse_ratio_asking_pct`/`gap_asking_manwon`은 `null`(추정 금지), 삭제 후 재등록 매물의 `listing_id` 중복 방지 수정, `run_listings_pc.ps1`에 `list_41463_rent.json`·`list_41463_b.json` 선택 스테이징을 반영했습니다.
+  - **9-3 텔레그램 전세 요약 1줄 (`backend/scripts/notify_alerts.py`)**: 기존 매물 알림 첫 줄 아래에 단지별 전세 호가·`전세가율(호가)`·`갭(호가)` 요약(최대 3단지 + `외 N단지`, 표본 3건 미만 시 `전세 호가 표본 부족(N건)`, `meta.total_rents == 0`이면 `(호가 기준)` 유지)을 추가했습니다(신규 알림 유형 미추가).
+  - **9-4 웹 UI (`frontend/src/api/listings.js`, `frontend/src/pages/ComplexDetail.jsx`, `frontend/src/pages/Dashboard.jsx`)**: `listings_index.json`의 `listings_file`/`rent_listings_file` 계약 연동, 단지 상세 `ListingBoard` 아래 `RentBoard`(전세/월세 토글·4스탯·호가 기준 각주·390px 2줄 카드형·실거래 전세 카드와 완전 분리) 신설, 대시보드 `#district-jeonse-board`(전세가율 낮은 순 · 기본 8행 + 더 보기 · `listings_index.json` 단일 로드) 추가.
+  - **테스트·검증 (`backend/tests/test_listings_rent.py`)**: 전월세 파싱·병합·월세 인하·표본 부족·부분 실패 격리·3연속 차단 중단·250KB 상한·텔레그램 요약·재등록 중복 방지 등 신규 16건 포함 `pytest` 82건 전건 통과, `npm run build` 성공, `npx impeccable detect`(정적·390×844·1280×800) 전 대상 exit 0 · 390px 넘침 0px 확인.
 
 - **v1.22.0** (작업 8 — `npx impeccable detect` 기반 UI 품질·접근성 · 모바일 표·차트 가독성 전면 개선):
   - **정적·브라우저 스캔 전 라우트 primary 0건 달성 (`index.css`, `App.jsx`, `Dashboard.jsx`, `ComplexDetail.jsx`, `Analysis.jsx`, `Simulator.jsx`, `CompareCost.jsx`, `Explorer.jsx`, `LivingCheckCard.jsx`, `ComplexCard.jsx`)**: `npx impeccable detect` 기준선(`frontend/src/` 3건 · 390px 5개 라우트 총 165건 · 1280px `/` 50건)의 `gray-on-color`·`low-contrast`·`undersized-ui-text`·`tiny-text`·`side-tab`·`nested-cards` 위반을 예외 추가 없이 전건 **0건(exit 0)**으로 해소했습니다.

@@ -422,6 +422,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true)
   const [selectedComplexId, setSelectedComplexId] = useState(null)
   const [showScoreInfo, setShowScoreInfo] = useState(false)
+  const [showAllJeonseBoard, setShowAllJeonseBoard] = useState(false)
 
   const profileParams = useMemo(() => ({
     annual_income: profile.annual_income || undefined,
@@ -679,8 +680,8 @@ export default function Dashboard() {
           )}
         </section>
 
-        {/* 섹션 1.2: 기흥역세권 6단지 현재 호가(84㎡) 요약 — listings_index.json 단일 소스 */}
-        {listingIndex?.available && Object.keys(listingIndex.complexes || {}).length > 0 && (
+        {/* 섹션 1.2: 기흥역세권 6단지 현재 호가(84㎡) 요약 — listings_index.json 단일 소스 (watch:true만) */}
+        {listingIndex?.available && Object.entries(listingIndex.complexes || {}).some(([, info]) => info?.watch !== false) && (
           <section>
             <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
               <div>
@@ -694,6 +695,7 @@ export default function Dashboard() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {Object.entries(listingIndex.complexes)
+                .filter(([, info]) => info?.watch !== false)
                 .sort(([, a], [, b]) => (a.ask_gap_pct ?? 999) - (b.ask_gap_pct ?? 999))
                 .map(([cidStr, info]) => {
                   const gap = info.ask_gap_pct
@@ -755,6 +757,158 @@ export default function Dashboard() {
             </div>
           </section>
         )}
+
+        {/* 섹션 1.3: 기흥구 전세가율(호가) 보드 — listings_index.json 단일 소스 (작업 9-4) */}
+        {listingIndex?.available && Object.keys(listingIndex.complexes || {}).length > 0 && (() => {
+          const allRows = Object.entries(listingIndex.complexes)
+            .map(([cidStr, info]) => {
+              const jMed = info?.rent?.jeonse?.median_deposit ?? info?.rent_summary?.jeonse_median ?? null
+              const jCnt = info?.rent?.jeonse?.count ?? info?.rent_summary?.jeonse_count ?? 0
+              return {
+                cid: Number(cidStr),
+                cidStr,
+                name: info.complex_name || `단지 ${cidStr}`,
+                watch: info.watch !== false,
+                saleMed: info.median_asking ?? null,
+                saleCnt: info.count ?? 0,
+                jeonseMed: jMed,
+                jeonseCnt: jCnt,
+                ratio: info.jeonse_ratio_asking_pct ?? null,
+                gap: info.gap_asking_manwon ?? null,
+                stale: Boolean(info.stale || info?.rent?.jeonse?.stale),
+              }
+            })
+            .sort((a, b) => (a.ratio ?? 999) - (b.ratio ?? 999) || (a.gap ?? 10 ** 9) - (b.gap ?? 10 ** 9))
+          const visibleRows = showAllJeonseBoard ? allRows : allRows.slice(0, 8)
+          const hasMore = allRows.length > 8
+
+          return (
+            <section id="district-jeonse-board">
+              <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+                <div>
+                  <h2 className="text-sm font-semibold text-gray-200">
+                    📊 기흥구 전세가율 보드 (84㎡ · 호가 기준)
+                  </h2>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    전세가율(호가) 낮은 순 · {allRows.length}개 단지 · 매매·전세 각 3건 이상 산출 (실거래 전세와 별개)
+                  </p>
+                </div>
+                {Number(collectStatus?.total_rents ?? 0) === 0 && (
+                  <span className="text-xs text-gray-400">실거래 전세 없음 — 호가 기준</span>
+                )}
+              </div>
+
+              <div className="card p-0 overflow-hidden">
+                {/* 데스크톱 표 */}
+                <div className="hidden sm:block overflow-x-auto">
+                  <table className="w-full text-xs tabular-nums">
+                    <thead>
+                      <tr className="text-gray-400 border-b border-gray-800">
+                        <th className="text-left py-2.5 px-4 font-medium">단지</th>
+                        <th className="text-right py-2.5 px-3 font-medium">매매 호가 중위</th>
+                        <th className="text-right py-2.5 px-3 font-medium">전세 호가 중위</th>
+                        <th className="text-right py-2.5 px-3 font-medium">전세가율(호가)</th>
+                        <th className="text-right py-2.5 px-4 font-medium">갭(호가)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-800/60">
+                      {visibleRows.map(row => (
+                        <tr
+                          key={row.cidStr}
+                          onClick={() => setSelectedComplexId(row.cid)}
+                          className="cursor-pointer hover:bg-gray-800/40 transition-colors"
+                        >
+                          <td className="py-2.5 px-4 text-gray-100 font-medium">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="truncate max-w-[200px]">{row.name}</span>
+                              {row.watch && (
+                                <span className="px-1.5 py-0.5 text-xs rounded bg-blue-900/40 border border-blue-800 text-blue-300">
+                                  역세권
+                                </span>
+                              )}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-right text-gray-200 whitespace-nowrap">
+                            {row.saleMed != null ? formatPrice(row.saleMed) : '—'}
+                            <span className="text-gray-400 ml-1">({row.saleCnt})</span>
+                          </td>
+                          <td className="py-2.5 px-3 text-right text-gray-200 whitespace-nowrap">
+                            {row.jeonseMed != null ? formatPrice(row.jeonseMed) : '—'}
+                            <span className="text-gray-400 ml-1">({row.jeonseCnt})</span>
+                          </td>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            {row.ratio != null ? (
+                              <span className="font-semibold text-emerald-400">{row.ratio}%</span>
+                            ) : (
+                              <span className="text-gray-400">— 표본 부족</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                            {row.gap != null ? (
+                              <span className="font-semibold text-orange-400">{formatPrice(row.gap)}</span>
+                            ) : (
+                              <span className="text-gray-400">— 표본 부족</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* 모바일 2줄 리스트 (가로 넘침 0 · 44px 터치 타깃) */}
+                <ul className="sm:hidden divide-y divide-gray-800/60">
+                  {visibleRows.map(row => (
+                    <li key={row.cidStr}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedComplexId(row.cid)}
+                        className="w-full text-left px-3.5 py-3 min-h-[44px] hover:bg-gray-800/40 active:bg-gray-800/60 transition-colors space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-gray-100 truncate min-w-0">
+                            {row.name}
+                          </span>
+                          <span className="text-xs font-semibold tabular-nums whitespace-nowrap flex-shrink-0">
+                            {row.ratio != null ? (
+                              <span className="text-emerald-400">{row.ratio}%</span>
+                            ) : (
+                              <span className="text-gray-400">— 표본 부족</span>
+                            )}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-xs text-gray-400 tabular-nums">
+                          <span className="truncate">
+                            매매 {row.saleMed != null ? formatPrice(row.saleMed) : '—'} · 전세 {row.jeonseMed != null ? formatPrice(row.jeonseMed) : '—'}
+                          </span>
+                          <span className="whitespace-nowrap flex-shrink-0">
+                            {row.gap != null ? (
+                              <span className="text-orange-400 font-medium">갭 {formatPrice(row.gap)}</span>
+                            ) : (
+                              <span>갭 —</span>
+                            )}
+                          </span>
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+
+                {hasMore && (
+                  <div className="border-t border-gray-800 p-2 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setShowAllJeonseBoard(v => !v)}
+                      className="min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-medium text-blue-400 hover:text-blue-300 transition-colors"
+                    >
+                      {showAllJeonseBoard ? '접기 ▲' : `더 보기 (${allRows.length - 8}개 단지) ▼`}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </section>
+          )
+        })()}
 
         {/* 섹션 1.5: 오늘의 급매 TOP 5 (B-2) */}
         <section>

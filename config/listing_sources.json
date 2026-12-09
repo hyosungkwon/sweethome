@@ -1,14 +1,33 @@
 {
-  "schema_version": 1,
-  "updated_at": "2026-12-04",
-  "purpose": "작업 5(A단계) — 기흥역세권 6개 단지 전용 84㎡ 매매 매물(호가) 수집 매핑. 이름 자동 매칭 금지, 단지별 수동 큐레이션.",
+  "schema_version": 2,
+  "updated_at": "2026-12-10",
+  "purpose": "작업 9 전반부(9-1~9-4) — 기흥역세권 6단지 전용 84㎡ 매매·전세·월세 매물(호가) 동시 수집 매핑. 이름 자동 매칭 금지, 단지별 수동 큐레이션.",
   "unit_area_label": "84",
   "area_min": 82.0,
   "area_max": 87.0,
+  "trade_types": {
+    "sale": {
+      "naver": "A1",
+      "label": "매매",
+      "default_pages": 2
+    },
+    "jeonse": {
+      "naver": "B1",
+      "label": "전세",
+      "default_pages": 1
+    },
+    "monthly": {
+      "naver": "B2",
+      "label": "월세",
+      "default_pages": 1
+    }
+  },
   "request_policy": {
     "max_pages_per_complex": 3,
-    "max_requests_total": 60,
+    "max_requests_total": 160,
+    "max_seconds_total": 900,
     "delay_seconds": 2.5,
+    "consecutive_block_abort": 3,
     "retries": 3,
     "retry_backoff_seconds": [
       5,
@@ -17,8 +36,7 @@
     ],
     "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
     "referer": "https://new.land.naver.com/",
-    "stop_on_tos_violation": true,
-    "max_seconds_total": 300
+    "stop_on_tos_violation": true
   },
   "sources": {
     "1040": {
@@ -28,6 +46,12 @@
       "naver_complex_no": "109893",
       "hogangnono_id": null,
       "enabled": true,
+      "watch": true,
+      "pages": {
+        "sale": 3,
+        "jeonse": 2,
+        "monthly": 2
+      },
       "curation": "mapped_2026-12-04",
       "note": "2026-12-04 매핑: 네이버 부동산 단지 링크(complexes/109893)를 단지 주소·세대수로 대조. 첫 수집 시 수집기가 응답 단지명을 설정과 비교한다.",
       "verification": "third_party_link(주소·세대수 대조) + 수집기 단지명 대조"
@@ -39,6 +63,12 @@
       "naver_complex_no": "110526",
       "hogangnono_id": null,
       "enabled": true,
+      "watch": true,
+      "pages": {
+        "sale": 3,
+        "jeonse": 2,
+        "monthly": 2
+      },
       "curation": "mapped_2026-12-04",
       "note": "2026-12-04 매핑: 네이버 부동산 단지 링크(complexes/110526)를 단지 주소·세대수로 대조. 첫 수집 시 수집기가 응답 단지명을 설정과 비교한다.",
       "verification": "third_party_link(주소·세대수 대조) + 수집기 단지명 대조"
@@ -50,6 +80,12 @@
       "naver_complex_no": "111334",
       "hogangnono_id": null,
       "enabled": true,
+      "watch": true,
+      "pages": {
+        "sale": 3,
+        "jeonse": 2,
+        "monthly": 2
+      },
       "curation": "mapped_2026-12-04",
       "note": "2026-12-04 매핑: 네이버 부동산 단지 링크(complexes/111334)를 단지 주소·세대수로 대조. 첫 수집 시 수집기가 응답 단지명을 설정과 비교한다.",
       "verification": "third_party_link(주소·세대수 대조) + 수집기 단지명 대조"
@@ -61,6 +97,12 @@
       "naver_complex_no": "109108",
       "hogangnono_id": null,
       "enabled": true,
+      "watch": true,
+      "pages": {
+        "sale": 3,
+        "jeonse": 2,
+        "monthly": 2
+      },
       "curation": "mapped_2026-12-04",
       "note": "2026-12-04 매핑: 네이버 부동산 단지 링크(complexes/109108)를 단지 주소·세대수로 대조. 첫 수집 시 수집기가 응답 단지명을 설정과 비교한다.",
       "verification": "third_party_link(주소·세대수 대조) + 수집기 단지명 대조"
@@ -72,6 +114,12 @@
       "naver_complex_no": "111385",
       "hogangnono_id": null,
       "enabled": true,
+      "watch": true,
+      "pages": {
+        "sale": 3,
+        "jeonse": 2,
+        "monthly": 2
+      },
       "curation": "mapped_2026-12-04",
       "note": "2026-12-04 매핑: 네이버 부동산 단지 링크(complexes/111385)를 단지 주소·세대수로 대조. 첫 수집 시 수집기가 응답 단지명을 설정과 비교한다.",
       "verification": "third_party_link(주소·세대수 대조) + 수집기 단지명 대조"
@@ -83,6 +131,12 @@
       "naver_complex_no": "109996",
       "hogangnono_id": null,
       "enabled": true,
+      "watch": true,
+      "pages": {
+        "sale": 3,
+        "jeonse": 2,
+        "monthly": 2
+      },
       "curation": "mapped_2026-12-04",
       "note": "2026-12-04 매핑: 네이버 부동산 단지 링크(complexes/109996)를 단지 주소·세대수로 대조. 첫 수집 시 수집기가 응답 단지명을 설정과 비교한다.",
       "verification": "third_party_link(주소·세대수 대조) + 수집기 단지명 대조"

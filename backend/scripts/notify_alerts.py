@@ -41,6 +41,8 @@ SUPPORTED_TYPES = {
 }
 LISTING_TYPES = {"LISTING_BARGAIN", "LISTING_PRICE_CUT"}
 MAX_LISTING_ITEMS = 5  # 매물 알림은 한 통에 최대 5건, 나머지는 요약 1줄 + 라이브 링크
+MAX_JEONSE_SUMMARY_COMPLEXES = 3  # 전세 요약은 최대 3단지, 나머지는 '외 N단지'
+RENT_MIN_SAMPLES = 3
 RETENTION_DAYS = 7
 SEED_WINDOW_HOURS = 24  # 상태 파일이 없을 때 alerts.json sent_at 기준 재발송 차단 창
 SEED_MIN_AGE_MINUTES = 30  # 이보다 최근에 만들어진 항목은 시드하지 않는다(방금 생성된 미발송 알림 보호)
@@ -313,10 +315,70 @@ def _split_generated_at(generated_at: str | None) -> tuple[str, str]:
     return (date_m.group(1) if date_m else ""), (time_m.group(1) if time_m else "")
 
 
+def format_jeonse_summary_lines(
+    complex_ids: list[int | str],
+    listings_index: dict | None,
+    meta: dict | None = None,
+    max_complexes: int = MAX_JEONSE_SUMMARY_COMPLEXES,
+) -> list[str]:
+    """매물 알림 첫 줄 아래에 붙이는 단지별 전세 호가 요약(작업 9-3).
+
+    - 최대 3단지, 나머지는 '· 외 N단지'.
+    - 전세 표본 3건 미만이면 '전세 호가 표본 부족(N건)'으로만 쓰고 0%·0원으로 채우지 않는다.
+    - 실거래 전세(meta.total_rents)가 0인 동안 '(호가 기준)' 표기를 유지한다.
+    """
+    if not isinstance(listings_index, dict) or not listings_index.get("available"):
+        return []
+    c_map = listings_index.get("complexes") or {}
+    total_rents = int((meta or {}).get("total_rents") or 0)
+    basis_tag = " (호가 기준)" if total_rents == 0 else ""
+
+    seen: set[str] = set()
+    entries: list[str] = []
+    for raw_cid in complex_ids:
+        cid = str(raw_cid)
+        if not cid or cid in seen:
+            continue
+        seen.add(cid)
+        idx = c_map.get(cid)
+        if not isinstance(idx, dict):
+            continue
+        rent = idx.get("rent")
+        if not isinstance(rent, dict):
+            continue
+        jeonse = rent.get("jeonse")
+        if not isinstance(jeonse, dict):
+            continue
+        cname = html.escape(str(idx.get("complex_name") or f"단지 {cid}"))
+        j_cnt = int(jeonse.get("count") or 0)
+        if j_cnt < RENT_MIN_SAMPLES:
+            entries.append(f"· {cname} 전세 호가 표본 부족({j_cnt}건){basis_tag}")
+            continue
+        dep = jeonse.get("min_deposit") or jeonse.get("median_deposit")
+        ratio = idx.get("jeonse_ratio_asking_pct")
+        gap = idx.get("gap_asking_manwon")
+        if ratio is not None and gap is not None:
+            entries.append(
+                f"· {cname} 전세 {format_target_eok(dep)} · 전세가율(호가) {round(float(ratio))}% · "
+                f"갭(호가) {format_target_eok(gap)}{basis_tag}"
+            )
+        else:
+            entries.append(f"· {cname} 전세 {format_target_eok(dep)} · 매매 호가 표본 부족{basis_tag}")
+
+    if not entries:
+        return []
+    out = entries[:max_complexes]
+    if len(entries) > max_complexes:
+        out.append(f"· 외 {len(entries) - max_complexes}단지")
+    return out
+
+
 def build_consolidated_message(
     items: list[dict],
     generated_at: str | None = None,
     live_url: str = DEFAULT_LIVE_URL,
+    listings_index: dict | None = None,
+    meta: dict | None = None,
 ) -> str:
     """신규 알림 항목을 1통의 텔레그램 HTML 요약 메시지로 통합한다.
 
@@ -411,6 +473,10 @@ def build_consolidated_message(
         day = (generated_at or "")[:10]
         lines.append("")
         lines.append(f"🏠 <b>[웹·07:00] 매물 신규·호가 변동{f' ({day})' if day else ''}</b>")
+        ordered_cids = [g.get("complex_id") for g in ordered if g.get("complex_id") is not None]
+        jeonse_lines = format_jeonse_summary_lines(ordered_cids, listings_index, meta=meta)
+        if jeonse_lines:
+            lines.extend(jeonse_lines)
         for g in shown:
             lines.append(format_listing_line(g, live_url=live_url))
         if len(ordered) > len(shown):
@@ -534,7 +600,29 @@ def run_notify(
             _write_step_summary(f"- 텔레그램 알림: 신규 미발송 0건 (전체 {len(items)}건 중 기발송/시드 {seeded}건)")
         return {"status": "no_new_alerts", "sent": 0, "total": len(items), "seeded": seeded}
 
-    msg = build_consolidated_message(unsent, generated_at=generated_at, live_url=live_url)
+    data_dir = alerts_path.parent
+    listings_index = None
+    meta_data = None
+    try:
+        li_path = data_dir / "listings_index.json"
+        if li_path.exists():
+            listings_index = json.loads(li_path.read_text(encoding="utf-8"))
+    except Exception:
+        listings_index = None
+    try:
+        meta_path = data_dir / "meta.json"
+        if meta_path.exists():
+            meta_data = json.loads(meta_path.read_text(encoding="utf-8"))
+    except Exception:
+        meta_data = None
+
+    msg = build_consolidated_message(
+        unsent,
+        generated_at=generated_at,
+        live_url=live_url,
+        listings_index=listings_index,
+        meta=meta_data,
+    )
 
     if dry_run:
         print(f"[Notify][DRY-RUN] 신규 {len(unsent)}건:\n{msg}")
