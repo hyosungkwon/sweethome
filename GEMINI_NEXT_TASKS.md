@@ -51,13 +51,16 @@
    - 네트워크: `RunOnlyIfNetworkAvailable`은 "연결됨"만 보고 실제 인터넷은 못 본다 → 실패 시 15분 뒤 재시도 1회를 추가한다.
 5. **3일 카운트는 성공한 날부터 다시 센다.** 12-07·12-08은 실패로 기록하고, 성공 3일 뒤에 6-4(B단계 확장 여부)를 사용자에게 묻는다.
 
-**수용 기준**
-- [ ] `git log --oneline -- frontend/public/data/listings_index.json`에 **PC가 만든 당일 커밋** 1건 이상
-- [ ] 그 커밋의 `listings_index.json`이 6단지 `stale:false` · `as_of`=당일 · `prev_*` 숫자
-- [ ] `logs/listings_pc.log`에 `=== 완료: origin/main 푸시 성공 ===`
-- [ ] 실패 원인 1줄(로그 인용)을 이 문서 §7-1에 적는다
+**수용 기준 & 2026-12-09 실측 완료 (`v1.21.3`, 커밋 `aba2b50` · 데이터 `afbef02`)**
+- [x] `git log --oneline -- frontend/public/data/listings_index.json`에 **PC가 만든 당일 커밋** 1건 이상 — `afbef02 chore(data): PC Playwright 네이버 호가 갱신 (2026-12-09 18:38 KST)`
+- [x] 그 커밋의 `listings_index.json`이 6단지 `stale:false` · `as_of`=당일(`2026-12-09`) · `prev_*` 숫자 — 6단지 전부 `stale:false`, `source: naver_land_browser`, `1040`(20/20, 97000/97000, bargain=7), `17`(20/20, 109000/112000, cut=2, bargain=5), `33`(7/7, 104000/104000), `37`(19/18, 98000/98000, cut=1, bargain=6), `96`(7/9, 117000/110000), `36`(11/10, 132000/130000), 총 84건·12요청·실패 0건
+- [x] `logs/listings_pc.log`에 `=== 완료: origin/main 푸시 성공 ===` 확인 (`[2026-12-09 18:38:16] === 완료: origin/main 푸시 성공 ===`)
+- [x] 실패 원인 1줄(로그 인용) 기록:
+  1. **24시간 메인 PC 미등록**: 24시간 메인 PC(`D:\Hyosung\sweethome`)에서 `schtasks /query /tn SweetHome_Daily_Listings_0705 /v /fo list` 조회 결과 `ERROR: The system cannot find the file specified. (EXIT=1)` · `logs/listings_pc.log NOT FOUND` — 기존 등록이 별도 PC(`E:\project\2027\sweethome`)에만 되어 있었고 24시간 메인 PC에는 작업 스케줄러와 Playwright Chromium이 미설치 상태였다.
+  2. **Windows PowerShell 5.1 `NativeCommandError` 치명 버그**: 수동 실행 시 `scripts/run_listings_pc.ps1:48`에서 `git : From https://github.com/hyosungkwon/sweethome` (`FullyQualifiedErrorId : NativeCommandError`)로 즉시 중단됨 — `$ErrorActionPreference = "Stop"` 상태에서 `git pull/push ... 2>&1`의 정상 stderr 출력을 예외로 처리하던 버그를 `Invoke-Native` 헬퍼로 수정(`aba2b50`).
+  - **24시간 메인 PC 등록 상태 (`schtasks /query /tn SweetHome_Daily_Listings_0705 /v /fo list`)**: `Next Run Time: 2026-12-10 오전 7:05:00`, `Logon Mode: Interactive only`(GCM DPAPI 호환), `Status: Ready`, `Last Result: 267011`(신규 등록 직후, 익일 첫 자동 실행 예정), `WakeToRun=True`, `RTCWAKE=0x00000001`(AC/DC 허용 확인), `RunOnlyIfNetworkAvailable=True`, `RestartCount=1 / RestartInterval=15m` 추가 완료. 3일 성공 카운트는 **2026-12-09 성공(Day 1)**부터 다시 센다(12-07·12-08은 실패 기록).
 
-### 7-2. [P1] 07:00 스케줄 지연을 화면·알림에 정직하게 표기
+### 7-2. [P1] 07:00 스케줄 지연을 화면·알림에 정직하게 표기 — **✅ 완료 (`v1.21.3`, `aba2b50`)**
 
 **왜** — GitHub 무료 티어 스케줄은 지연될 수 있고(12-08은 9시간), 그 사실이 화면에 없으면 "아침 7시 알림이 안 온다"고 사용자는 앱을 의심한다.
 
@@ -67,8 +70,8 @@
 3. PC 러너가 정상으로 돌면 지연이 사라지므로 **지연 표기는 자동으로 없어져야 한다**(고정 문구 금지).
 
 **수용 기준**
-- [ ] `exported_at`이 07:00~08:00 안이면 지연 표기 없음 · 60분 초과면 표기
-- [ ] 알림 본문에 실제 생성 시각이 보이고 같은 알림에 시각이 두 번 나오지 않는다
+- [x] `exported_at`이 07:00~08:00 안이면 지연 표기 없음 · 60분 초과면 표기 (`getScheduleDelayInfo` 구현 + `Dashboard.jsx` 배지 + CI JS 패리티 검증 추가, `export_static.py`/`collect_listings.py`/`update-snapshot.yml` KST 정합 보강)
+- [x] 알림 본문에 실제 생성 시각이 보이고 같은 알림에 시각이 두 번 나오지 않는다 (`notify_alerts.py` 첫 줄 `[웹·07:00] 생성 HH:MM ... (YYYY-MM-DD)` + `test_delayed_generated_time_shown_once_on_first_line` 통과 + `--dry-run` 실측 `생성 18:38` 1회 표기 확인)
 
 ---
 
