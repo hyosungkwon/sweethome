@@ -302,7 +302,31 @@ def _tx_dedup_key(f: dict) -> tuple:
     return (f["apt_name"], f["dong_code"], deal_date, price, floor, area_key(area))
 
 
-def save_transactions(db: Session, dong_code: str, raw_items: list[dict]) -> int:
+def is_legacy_korean_response(raw_items: list[dict] | None) -> bool:
+    """항목에 법정동코드가 없는 구형(한글 필드) 응답인지.
+
+    영문 필드(신규) 응답에는 항목마다 시군구·법정동 코드(sggCd·umdCd)가 있어 구 단위 1회
+    호출로도 동별 저장이 가능하다. 한글 필드(구형) 응답에는 없어서 호출한 동 코드로만
+    저장할 수 있으므로, 이때는 동별 호출 경로를 유지한다.
+
+    빈 응답(해당 월 거래 0건)은 형식을 판별할 수 없고 동별로 다시 불러도 결과가 같으므로
+    구형으로 보지 않는다(빈 응답 때문에 수집 방식이 바뀌지 않게).
+    """
+    return bool(raw_items) and "aptNm" not in raw_items[0]
+
+
+def save_transactions(
+    db: Session,
+    dong_code: str,
+    raw_items: list[dict],
+    counts_by_dong: dict[str, int] | None = None,
+) -> int:
+    """실거래 응답을 저장한다.
+
+    `counts_by_dong` 을 주면 저장한 신규 건수를 **항목의 법정동코드별**로 채워 준다.
+    구 단위 1회 응답(동 코드가 항목에 실린 응답)을 한 번에 저장하면서도 동별
+    CollectLog 건수를 남길 수 있게 하려는 것이다.
+    """
     saved = 0
     updated_meta = 0
     skipped_no_name = 0
@@ -476,6 +500,8 @@ def save_transactions(db: Session, dong_code: str, raw_items: list[dict]) -> int
             buyer_gbn=f["buyer_gbn"],
         ))
         saved += 1
+        if counts_by_dong is not None:
+            counts_by_dong[actual_code] = counts_by_dong.get(actual_code, 0) + 1
 
     print(
         f"[SAVE] 완료 → 신규={saved}, 중복={skipped_dup}(메타보강={updated_meta}), "
@@ -506,10 +532,33 @@ async def collect_dong(db: Session, dong_code: str, months: int = 3) -> int:
 
 # ─── 배치: 전체 동 자동 수집 (APScheduler 에서 호출) ─────────────────────────
 
-async def collect_all_dongs() -> None:
+def _group_regions_by_lawd(regions: list[Region]) -> dict[str, list[Region]]:
+    """Region 목록을 시군구(lawd_cd) 단위로 묶는다 — 국토부 API 조회 단위와 같다."""
+    groups: dict[str, list[Region]] = {}
+    for region in regions:
+        code = (region.dong_code or "").strip()
+        if len(code) < 5:
+            continue
+        groups.setdefault(code[:5], []).append(region)
+    return groups
+
+
+async def collect_all_dongs() -> dict:
+    """전체 동 실거래 자동 수집(APScheduler 매일 실행).
+
+    국토부 아파트매매 실거래 API는 **시군구(LAWD_CD) 단위** 응답을 준다. 예전에는 동마다
+    호출해 같은 응답을 동 수만큼(6개 구 86개 동 → 86회) 다시 받았다. 응답 항목에
+    법정동코드(sggCd·umdCd)가 실려 있어 구 단위 1회 호출로 저장이 가능하므로,
+    구 단위로 묶어 호출하고(6회) 동별 CollectLog 는 저장 결과를 동 코드로 나눠 남긴다.
+
+    한글 필드(구형) 응답처럼 항목에 동 코드가 없는 경우에만 동별 호출로 되돌아간다.
+    끝에 실제 호출 횟수를 담은 요약 dict 를 돌려준다(운영·테스트 확인용).
+    """
     from database import SessionLocal
+    from services.bjdong_codes import canonical_region_code
 
     db = SessionLocal()
+    summary = {"regions": 0, "lawd_codes": 0, "lawd_calls": 0, "dong_calls": 0, "errors": 0}
     try:
         regions = db.query(Region).all()
         today = date.today()
@@ -521,30 +570,68 @@ async def collect_all_dongs() -> None:
             f"{last_month_last.year}{str(last_month_last.month).zfill(2)}",
         ]
 
-        print(f"[Batch] 전체 수집 시작: {len(regions)}개 동, 대상월={yyyymms}")
+        groups = _group_regions_by_lawd(regions)
+        summary["regions"] = sum(len(v) for v in groups.values())
+        summary["lawd_codes"] = len(groups)
+        expected = len(groups) * len(yyyymms)
+        print(
+            f"[Batch] 전체 수집 시작: {summary['regions']}개 동 · {len(groups)}개 구, "
+            f"대상월={yyyymms}, 예상 호출≈{expected}회(구 단위)"
+        )
 
-        for region in regions:
-            dong_code = region.dong_code
-            total = 0
+        legacy_format = False  # 항목에 동 코드가 없는 구형 응답을 만나면 True
+        for lawd_cd, dong_regions in sorted(groups.items()):
+            per_dong: dict[str, int] = {}
             status = "ok"
             error_msg = None
             try:
                 for yyyymm in yyyymms:
-                    raw = await fetch_transactions(dong_code, yyyymm)
-                    total += save_transactions(db, dong_code, raw)
+                    counts: dict[str, int] = {}
+                    raw = [] if legacy_format else await fetch_transactions(lawd_cd, yyyymm)
+                    if legacy_format:
+                        # 구형(한글 필드) 응답: 항목에 동 코드가 없어 동별로 다시 조회한다.
+                        for region in dong_regions:
+                            dong_code = (region.dong_code or "").strip()
+                            raw_dong = await fetch_transactions(dong_code, yyyymm)
+                            save_transactions(db, dong_code, raw_dong, counts_by_dong=counts)
+                            summary["dong_calls"] += 1
+                    elif is_legacy_korean_response(raw):
+                        legacy_format = True
+                        for region in dong_regions:
+                            dong_code = (region.dong_code or "").strip()
+                            raw_dong = await fetch_transactions(dong_code, yyyymm)
+                            save_transactions(db, dong_code, raw_dong, counts_by_dong=counts)
+                            summary["dong_calls"] += 1
+                    else:
+                        # 구 응답 1회를 항목의 법정동코드별로 나눠 저장한다(빈 응답 포함).
+                        save_transactions(db, lawd_cd, raw, counts_by_dong=counts)
+                        summary["lawd_calls"] += 1
+                    for code, cnt in counts.items():
+                        # 리(里) 코드로 저장된 건은 소속 읍면 코드로 올려 동별 집계에 넣는다.
+                        canonical = canonical_region_code(code) or code
+                        per_dong[canonical] = per_dong.get(canonical, 0) + cnt
             except Exception as e:
                 status = "error"
                 error_msg = str(e)[:500]
-                print(f"[Batch] {dong_code} 오류: {e}")
+                summary["errors"] += 1
+                print(f"[Batch] {lawd_cd} 오류: {e}")
 
-            db.add(CollectLog(
-                dong_code=dong_code,
-                count=total,
-                status=status,
-                error_msg=error_msg,
-            ))
+            # CollectLog 는 기존과 같이 동(법정동코드 10자리) 단위로 남긴다.
+            for region in dong_regions:
+                dong_code = (region.dong_code or "").strip()
+                db.add(CollectLog(
+                    dong_code=dong_code,
+                    count=per_dong.get(dong_code, 0),
+                    status=status,
+                    error_msg=error_msg,
+                    source="batch",
+                ))
             db.commit()
 
-        print("[Batch] 전체 수집 완료")
+        print(
+            "[Batch] 전체 수집 완료 — "
+            f"API 호출 {summary['lawd_calls']}회(구 단위) + {summary['dong_calls']}회(동 단위)"
+        )
     finally:
         db.close()
+    return summary
