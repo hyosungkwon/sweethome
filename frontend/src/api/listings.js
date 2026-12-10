@@ -43,6 +43,19 @@ export async function getListingsIndex() {
   }
 }
 
+/** 대시보드 호가 변동 이력·전세가율 14일 스파크라인용 — listings_history.json (최대 60일). */
+export async function getListingsHistory() {
+  try {
+    const data = await fetchJson('listings_history.json')
+    if (!data || !Array.isArray(data.days)) {
+      return { schema: 1, days: [], summary: { latest: null, days: 0 } }
+    }
+    return data
+  } catch {
+    return { schema: 1, days: [], summary: { latest: null, days: 0 } }
+  }
+}
+
 /** 단지 상세용 — listings_index.json의 listings_file(list_<lawd>.json 또는 list_<lawd>_b.json)에서 해당 단지 매매 블록 로드. */
 export async function getComplexListings(complexId, lawdCd) {
   const cid = String(complexId)

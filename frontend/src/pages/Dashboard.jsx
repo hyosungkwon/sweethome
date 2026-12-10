@@ -5,7 +5,8 @@ import { useProfile } from '../context/ProfileContext'
 import ComplexDetailModal from '../components/ComplexDetailModal'
 import { formatPrice, getProfileMaxBudget, getRegionRule, NEWS_HIGHLIGHT_MIN_IMPACT, REGION_RULE_LIST } from '../constants/regionRules'
 import { SAVED_FILTER_KEY } from './Explorer'
-import { getListingsIndex, LISTING_SOURCE_LABEL } from '../api/listings'
+import { getListingsIndex, getListingsHistory, LISTING_SOURCE_LABEL } from '../api/listings'
+import { buildListingChangesSummary, formatCompactEok } from '../utils/listingChanges'
 import { getScheduleDelayInfo } from '../utils/marketAnalytics'
 
 // ─── 원형 점수 게이지 ──────────────────────────────────────────────────────────
@@ -418,6 +419,7 @@ export default function Dashboard() {
   const [news, setNews] = useState([])
   const [alerts, setAlerts] = useState([])
   const [listingIndex, setListingIndex] = useState({ available: false, complexes: {} })
+  const [listingHistory, setListingHistory] = useState({ schema: 1, days: [], summary: { latest: null, days: 0 } })
   const [collectStatus, setCollectStatus] = useState(null)
   const [loading, setLoading] = useState(true)
   const [selectedComplexId, setSelectedComplexId] = useState(null)
@@ -470,7 +472,15 @@ export default function Dashboard() {
     getListingsIndex()
       .then(setListingIndex)
       .catch(() => setListingIndex({ available: false, complexes: {} }))
+    getListingsHistory()
+      .then(setListingHistory)
+      .catch(() => setListingHistory({ schema: 1, days: [], summary: { latest: null, days: 0 } }))
   }, [])
+
+  const listingChanges = useMemo(
+    () => buildListingChangesSummary(listingHistory, listingIndex),
+    [listingHistory, listingIndex]
+  )
 
   const hasProfile = profile.annual_income > 0
   const maxBudget = useMemo(() => getProfileMaxBudget(profile), [profile])
@@ -757,6 +767,190 @@ export default function Dashboard() {
             </div>
           </section>
         )}
+
+        {/* 섹션 1.25: 최근 7일 호가 변동 · 전세가율 14일 추이 (#listing-changes-card, 작업 10-B) */}
+        <section id="listing-changes-card">
+          <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-gray-200">📉 최근 7일 호가 변동 · 전세가율 추이</h2>
+              <p className="text-xs text-gray-400 mt-0.5 tabular-nums">
+                {listingChanges.latestAsOf
+                  ? `기준 ${listingChanges.latestAsOf} · 이력 ${listingChanges.totalDays}일 누적 (24단지 · 84㎡)`
+                  : '호가 변동 이력 수집 대기 — 07:05 수집 후 자동 누적됩니다'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/screener')}
+              className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1 text-xs font-medium text-blue-300 hover:text-blue-200 bg-blue-900/20 border border-blue-800/80 rounded-lg transition-colors whitespace-nowrap"
+            >
+              스크리너에서 보기 →
+            </button>
+          </div>
+
+          <div className="card space-y-4">
+            {/* 4칸 요약: 신규 / 인하 / 소멸 / 재등장 (최근 7일 합계) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 tabular-nums">
+              {[
+                { key: 'new', label: '신규', value: listingChanges.totals7d.new, color: 'text-blue-300' },
+                { key: 'cut', label: '인하', value: listingChanges.totals7d.cut, color: 'text-emerald-300' },
+                { key: 'removed', label: '소멸', value: listingChanges.totals7d.removed, color: 'text-amber-300' },
+                { key: 'relisting', label: '재등장', value: listingChanges.totals7d.relisting, color: 'text-purple-300' },
+              ].map(cell => (
+                <div key={cell.key} className="bg-gray-800/50 rounded-lg px-3 py-2.5 min-w-0">
+                  <p className="text-xs text-gray-400">{cell.label}</p>
+                  <p className={`text-base font-bold mt-0.5 ${cell.value != null ? cell.color : 'text-gray-400'}`}>
+                    {cell.value != null ? `${cell.value.toLocaleString('ko-KR')}건` : '—'}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {/* 가장 큰 인하 3건 */}
+            <div className="border-t border-gray-800 pt-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold text-gray-200">가장 큰 인하 3건</h3>
+                <span className="text-xs text-gray-400">최근 7일 기준</span>
+              </div>
+              {listingChanges.topCuts.length === 0 ? (
+                <p className="text-xs text-gray-400 py-1">
+                  최근 7일 기록된 호가 인하 매물이 없습니다.
+                </p>
+              ) : (
+                <ul className="divide-y divide-gray-800/70">
+                  {listingChanges.topCuts.map((cut, i) => (
+                    <li key={`${cut.listing_id || cut.complex_id}-${i}`}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedComplexId(Number(cut.complex_id))}
+                        className="w-full min-h-[44px] py-2 text-left flex items-center justify-between gap-2 hover:bg-gray-800/40 rounded-lg px-1.5 transition-colors tabular-nums"
+                      >
+                        <span className="text-xs text-gray-100 truncate min-w-0">
+                          <span className="font-semibold">{cut.complex_name}</span>{' '}
+                          <span className="text-gray-400">{cut.area_label || '84'}㎡</span>
+                        </span>
+                        <span className="text-xs whitespace-nowrap flex-shrink-0">
+                          <span className="text-gray-300">
+                            {formatCompactEok(cut.prev_asking_price)} → {formatCompactEok(cut.asking_price)}
+                          </span>{' '}
+                          <span className="font-semibold text-emerald-300">
+                            (−{Math.abs(Number(cut.change_amount)).toLocaleString('ko-KR')}만)
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {/* 전세가율 14일 SVG 스파크라인 (관심 6단지 중 데이터 있는 곳만 · 외부 라이브러리 미사용) */}
+            <div className="border-t border-gray-800 pt-3 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h3 className="text-xs font-semibold text-gray-200">전세가율 14일 추이 (관심 6단지 · 호가 기준)</h3>
+                <span className="text-xs text-gray-400 tabular-nums">
+                  {listingChanges.sparkline.days.length >= 2
+                    ? `${listingChanges.sparkline.days[0].slice(5)} ~ ${listingChanges.sparkline.days[listingChanges.sparkline.days.length - 1].slice(5)}`
+                    : listingChanges.sparkline.days.length === 1
+                      ? `${listingChanges.sparkline.days[0]} (1일 누적)`
+                      : '데이터 없음'}
+                </span>
+              </div>
+
+              {listingChanges.sparkline.series.length === 0 ? (
+                <p className="text-xs text-gray-400 py-1">
+                  표본 충족(전세 3건 이상) 관심 단지 이력이 아직 없습니다.
+                </p>
+              ) : (() => {
+                const { days, series, yMin, yMax } = listingChanges.sparkline
+                const W = 320
+                const H = 88
+                const padX = 14
+                const padY = 10
+                const innerW = W - padX * 2
+                const innerH = H - padY * 2
+                const xOf = idx => (days.length <= 1 ? W / 2 : padX + (idx / (days.length - 1)) * innerW)
+                const yOf = val => padY + ((yMax - val) / (yMax - yMin)) * innerH
+
+                return (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <div className="flex flex-col justify-between h-20 text-xs text-gray-400 tabular-nums flex-shrink-0">
+                        <span>{yMax}%</span>
+                        <span>{yMin}%</span>
+                      </div>
+                      <div className="flex-1 min-w-0 bg-gray-950/60 rounded-lg px-2 py-1">
+                        <svg
+                          viewBox={`0 0 ${W} ${H}`}
+                          className="w-full h-20 block"
+                          role="img"
+                          aria-label="관심 6단지 전세가율 14일 추이 스파크라인"
+                        >
+                          <line x1={padX} y1={padY} x2={W - padX} y2={padY} stroke="#1f2937" strokeDasharray="3 3" />
+                          <line x1={padX} y1={H / 2} x2={W - padX} y2={H / 2} stroke="#1f2937" strokeDasharray="3 3" />
+                          <line x1={padX} y1={H - padY} x2={W - padX} y2={H - padY} stroke="#1f2937" strokeDasharray="3 3" />
+                          {series.map(s => {
+                            const coords = s.validPoints.map(pt => `${xOf(pt.dayIdx).toFixed(1)},${yOf(pt.value).toFixed(1)}`).join(' ')
+                            const last = s.validPoints[s.validPoints.length - 1]
+                            return (
+                              <g key={s.cidStr}>
+                                {s.validPoints.length >= 2 && (
+                                  <polyline
+                                    fill="none"
+                                    stroke={s.color}
+                                    strokeWidth="2"
+                                    strokeLinejoin="round"
+                                    strokeLinecap="round"
+                                    points={coords}
+                                  />
+                                )}
+                                <circle
+                                  cx={xOf(last.dayIdx)}
+                                  cy={yOf(last.value)}
+                                  r="3.5"
+                                  fill={s.color}
+                                />
+                              </g>
+                            )
+                          })}
+                        </svg>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-xs tabular-nums">
+                      {series.map(s => (
+                        <button
+                          key={s.cidStr}
+                          type="button"
+                          onClick={() => setSelectedComplexId(s.cid)}
+                          className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-1.5 py-1 rounded hover:bg-gray-800/60 text-gray-200 transition-colors"
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                            style={{ backgroundColor: s.color }}
+                          />
+                          <span className="truncate max-w-[130px]">{s.shortName}</span>
+                          <span className="font-semibold text-gray-100">{s.latestValue.toFixed(1)}%</span>
+                          {s.delta != null && (
+                            <span className={s.delta >= 0 ? 'text-emerald-300' : 'text-red-300'}>
+                              ({s.delta >= 0 ? '+' : ''}{s.delta.toFixed(1)}%p)
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+
+                    {days.length === 1 && (
+                      <p className="text-xs text-gray-400">
+                        이력 누적 1일 — 2일 이상 수집되면 추이선이 자동으로 연결됩니다.
+                      </p>
+                    )}
+                  </div>
+                )
+              })()}
+            </div>
+          </div>
+        </section>
 
         {/* 섹션 1.3: 기흥구 전세가율(호가) 보드 — listings_index.json 단일 소스 (작업 9-4) */}
         {listingIndex?.available && Object.keys(listingIndex.complexes || {}).length > 0 && (() => {
