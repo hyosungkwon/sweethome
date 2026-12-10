@@ -29,8 +29,9 @@ function fmtPct(v) {
 }
 
 function fmtPyeong(v) {
+  // price_per_pyeong 은 만원 단위(예: 3,777 = 3,777만원/평)다 — 원 단위로 착각해 나누지 않는다.
   if (v == null) return '-'
-  return `${(v / 10000).toFixed(0)}만원/평`
+  return `${Math.round(Number(v)).toLocaleString()}만원/평`
 }
 
 // 전용면적 → ㎡와 평을 함께(평형 비교는 평이 익숙하다).

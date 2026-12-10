@@ -995,8 +995,12 @@ export const staticApi = {
         m12: countSince(d12),
       }
       const latest_deal_date = latest ? (latest.deal_date || null) : null
+      // 경과일은 '오늘(KST)' 기준 — 데이터가 멈춘 기간도 그대로 드러나야 한다
+      // (refDate 는 최근 거래일 자신이라 그 기준으로 빼면 항상 0일이 된다).
+      const nowKst = new Date(Date.now() + (9 * 60 + new Date().getTimezoneOffset()) * 60000)
+      const todayKst = `${nowKst.getFullYear()}-${String(nowKst.getMonth() + 1).padStart(2, '0')}-${String(nowKst.getDate()).padStart(2, '0')}`
       const days_since_deal = latest_deal_date
-        ? Math.max(0, Math.round((new Date(refDate) - new Date(latest_deal_date)) / 86400000))
+        ? Math.max(0, Math.round((new Date(todayKst) - new Date(latest_deal_date)) / 86400000))
         : null
 
       out.push({
