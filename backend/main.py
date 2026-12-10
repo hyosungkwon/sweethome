@@ -10,6 +10,7 @@ from models import Base, Region, ensure_schema_migrations
 from routers import regions, prices, watchlist, simulator, news as news_router, predictions as pred_router, recommend as rec_router, test_api, admin as admin_router, district_compare as district_router, compare as compare_router
 from services.molit import collect_all_dongs
 from services.region_rules import SEED_REGIONS
+from services.region_seed import sync_regions
 
 load_dotenv()
 
@@ -237,27 +238,15 @@ def _run_migrations():
 def _seed_regions():
     db = SessionLocal()
     try:
-        # 과거 잘못 시드된 처인구 코드(4146510900~4146512100) 자동 정리
-        bad_cheoin = (
-            db.query(Region)
-            .filter(Region.sigungu == "처인구", Region.dong_code.like("41465%"))
-            .all()
-        )
-        if bad_cheoin:
-            for r in bad_cheoin:
-                db.delete(r)
-            db.commit()
-            print(f"[Seed] 잘못된 처인구 코드 {len(bad_cheoin)}건 정리 완료")
-
-        existing_codes = {code for (code,) in db.query(Region.dong_code).all()}
-        added = 0
-        for sido, sigungu, dong, dong_code in SEED_REGIONS:
-            if dong_code not in existing_codes:
-                db.add(Region(sido=sido, sigungu=sigungu, dong=dong, dong_code=dong_code))
-                added += 1
-        if added:
-            db.commit()
-            print(f"[Seed] {added}개 법정동 데이터 삽입 완료")
+        # 표준 법정동 코드표(services/bjdong_codes.py) 기준으로 정리·보정한다.
+        # 잘못된 시드(정자동=4113511000 등)와 없는 동(기흥동·흥덕동·하지석동)이 있던 DB도
+        # 기동할 때마다 표준 표에 맞춰지므로 지역탐색 동 매핑이 어긋나지 않는다.
+        result = sync_regions(db)
+        if result["removed"] or result["added"] or result["fixed"]:
+            print(
+                f"[Seed] 법정동 동기화 — 정리 {result['removed']}건 · 추가 {result['added']}건 "
+                f"· 보정 {result['fixed']}건"
+            )
     finally:
         db.close()
 

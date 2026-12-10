@@ -38,6 +38,7 @@ from sqlalchemy.orm import sessionmaker
 from models import Base, CollectLog, Complex, News, Prediction, Region, Rent, Transaction, UnitType, ensure_schema_migrations
 from scripts.export_static import export_static
 from services.region_rules import DEFAULT_BACKFILL_MONTHS, DISTRICT_LIST, SEED_REGIONS
+from services.region_seed import sync_regions
 
 CALL_DELAY = 0.7
 RETRY_WAIT = 20.0
@@ -88,11 +89,14 @@ def hydrate_db_from_snapshot(db, snapshot_dir: Path) -> None:
                 dong=r["dong"],
                 dong_code=code,
             ))
-    for sido, sigungu, dong, dong_code in SEED_REGIONS:
-        if dong_code not in seen_codes:
-            seen_codes.add(dong_code)
-            db.add(Region(sido=sido, sigungu=sigungu, dong=dong, dong_code=dong_code))
     db.commit()
+    # 스냅샷 regions.json에 남아 있는 잘못된 시드(정자동=4113511000 등)·없는 동을
+    # 표준 법정동 코드표 기준으로 정리하고 빠진 동을 채운다(멱등).
+    result = sync_regions(db)
+    print(
+        f"[Hydrate] 법정동 동기화 — 정리 {result['removed']}건 · 추가 {result['added']}건"
+        f" · 보정 {result['fixed']}건"
+    )
 
     # 2. Complexes & UnitTypes
     complex_lawd: dict[int, str] = {}

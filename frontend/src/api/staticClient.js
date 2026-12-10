@@ -468,8 +468,17 @@ export const staticApi = {
   },
   async getComplexesByDong(dongCode) {
     const complexes = await fetchJson('complexes.json')
+    const code = (dongCode || '').trim()
+    if (!code) return []
+    // 읍·면을 고르면 그 아래 리 단위 법정동코드(예: 4146125021 포곡읍 삼계리)로 저장된
+    // 단지도 포함한다. 동 단위 코드(4113510300)에는 같은 앞 8자리 리 코드가 없어 변화가 없다.
+    const parentPrefix = code.length === 10 && code.endsWith('00') ? code.slice(0, 8) : null
     return complexes
-      .filter(c => c.dong_code === dongCode)
+      .filter(c => {
+        const cCode = (c.dong_code || '').trim()
+        if (cCode === code) return true
+        return !!parentPrefix && cCode.slice(0, 8) === parentPrefix
+      })
       .sort((a, b) => (b.recent_price || 0) - (a.recent_price || 0))
   },
   async searchComplexes({ q = '', lawd_cd = '', max_price, limit = 60 } = {}) {

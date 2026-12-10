@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from typing import List
 from database import get_db
 from models import Region, Complex, Transaction, UnitType
@@ -104,11 +104,15 @@ def search_complexes(
 
 @router.get("/complexes/dong/{dong_code}", response_model=List[ComplexSummary])
 def get_complexes_by_dong(dong_code: str, db: Session = Depends(get_db)):
-    complexes = (
-        db.query(Complex)
-        .filter(Complex.dong_code == dong_code)
-        .all()
-    )
+    # 읍·면을 고르면 그 아래 리 단위 법정동코드로 저장된 단지(예: 처인구 포곡읍 삼계리
+    # 4146125021)도 함께 보여야 한다. 동 단위 코드(4113510300)는 리 코드가 없어 영향이 없다.
+    code = (dong_code or "").strip()
+    query = db.query(Complex)
+    if len(code) == 10 and code.endswith("00"):
+        query = query.filter(or_(Complex.dong_code == code, Complex.dong_code.like(f"{code[:8]}%")))
+    else:
+        query = query.filter(Complex.dong_code == code)
+    complexes = query.all()
 
     result = []
     for c in complexes:
