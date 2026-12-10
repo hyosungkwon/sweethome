@@ -8,6 +8,7 @@ import { SAVED_FILTER_KEY } from './Explorer'
 import { getListingsIndex, getListingsHistory, listingSourceLabel } from '../api/listings'
 import { buildListingChangesSummary, formatCompactEok } from '../utils/listingChanges'
 import { getScheduleDelayInfo } from '../utils/marketAnalytics'
+import DataSourceNote from '../components/DataSourceNote'
 
 // ─── 원형 점수 게이지 ──────────────────────────────────────────────────────────
 function ScoreGauge({ score, size = 68 }) {
@@ -542,6 +543,13 @@ export default function Dashboard() {
                     </>
                   )
                 })()}
+                {/* 데이터셋 출처·기준·다음 갱신·신고 지연을 공통 형식으로(P1) */}
+                <DataSourceNote
+                  dataset="sale"
+                  asOf={collectStatus.data_latest_deal_date}
+                  staleDays={collectStatus.data_stale_days ?? null}
+                  className="mt-1"
+                />
               </div>
             )}
           </div>

@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.25.0)
+## 주요 기능 (v1.26.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -138,6 +138,14 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.26.0** (수집 배치 구 단위 최적화 · P1/P2 보강):
+  - **수집 배치 172회 → 12회 (`backend/services/molit.py`)**: 국토부 API가 시군구 단위 응답을 주는데도 동마다 호출해 같은 응답을 86개 동만큼(월 2개월 기준 172회) 다시 받던 것을 구 단위 1회(6개 구 × 2개월 = 12회)로 줄였습니다. 응답 항목의 `sggCd`+`umdCd`로 동별 저장하고, `CollectLog`는 기존처럼 동(법정동코드 10자리) 단위로 건수를 나눠 남깁니다(리 코드는 소속 읍면으로 집계). 한글 필드(구형) 응답만 동별 호출로 폴백. 회귀 테스트 6건(`test_collect_batch.py`).
+  - **서비스워커 캐시 버스팅 (`frontend/public/sw.js`, `vite.config.js`, `main.jsx`)**: 캐시 이름에 빌드 식별자를 넣고(`stamp-service-worker` 플러그인이 `dist/sw.js`의 `__SW_BUILD__`를 커밋 해시/빌드 시각으로 치환), `sw.js` 등록은 `updateViaCache:'none'` + 새 워커 활성화 시 1회 새로고침 — 배포 후 옛 JS가 남는 시간을 줄였습니다.
+  - **비교 카드 평형·거래일·표본 병기 (`/side-compare`, `routers/compare.py`, `api/staticClient.js`)**: 현재가 아래에 마지막 거래일·경과일(45일 초과 시 '최근 거래 아님'), 전용면적 ㎡·평(평형이 다르면 ⚠️), 표본(3개월/전체) 행을 추가했습니다. 응답에 `latest_deal_date`·`days_since_deal`·`sample_counts` 필드 추가, 회귀 테스트 3건(`test_compare_fields.py`).
+  - **데이터 출처 표기 통일 (`components/DataSourceNote.jsx`, `utils/dataSource.js`)**: 데이터셋별 `출처 · 기준 · 다음 갱신 · 신고 지연`을 한 줄 형식으로 통일해 대시보드·수집현황·단지 상세(호가·전월세)에 적용, 기준일 경과에 따라 회색/노랑/빨강으로 구분.
+  - **예측 카드 표본 표시 (`ComplexDetail.jsx`)**: 예측 문구에서 표본 거래 건수·개월을 뽑아 `표본 128건 · 36개월`로 상시 표시.
+  - **모바일 가로 스크롤 힌트 (`index.css` `.h-scroll-hint`)**: 비교·구별 비교·총비용·손익분기·단지 상세 거래 표에 오른쪽 페이드 마스크 적용(640px 이상 해제).
 
 - **v1.25.0** (작업 10-B — 호가 변동 이력 + 알리미 고도화):
   - **이력 & 감지 (`collect_listings.py`, `collect_listings_playwright.py`)**: `frontend/public/data/listings_history.json`(schema 1) 신설 — `listings_index.json`을 쓴 직후 같은 실행에서 as_of별 24단지 매매·전세·월세 요약·급매 수·호가 전세가율을 append(같은 as_of 덮어쓰기, 최근 60일 유지, 값 없으면 `null`, 실패 시 수집 결과 유지 + 경고 1줄). 기존 `first_seen`/`last_seen`/`status`/`days_on_market`만으로 `relisting`(14일 이내 소멸 후 재등장) 판정, 알림 항목에 `relisting`·`days_on_market`·`jeonse_ratio_pct`/`_prev_pct`/`_delta_pct` 추가(기존 키 유지). 과거 호가 추정 채우기 없음.

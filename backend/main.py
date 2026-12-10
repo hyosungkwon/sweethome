@@ -14,7 +14,7 @@ from services.region_seed import sync_regions
 
 load_dotenv()
 
-app = FastAPI(title="SweetHome API", version="1.25.0")
+app = FastAPI(title="SweetHome API", version="1.26.0")
 
 app.add_middleware(
     CORSMiddleware,

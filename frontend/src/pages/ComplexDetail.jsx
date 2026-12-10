@@ -16,6 +16,7 @@ import {
   PolarAngleAxis,
 } from 'recharts'
 import { api } from '../api/client'
+import DataSourceNote from '../components/DataSourceNote'
 import { useProfile } from '../context/ProfileContext'
 import WatchlistModal from '../components/WatchlistModal'
 import LivingCheckCard from '../components/LivingCheckCard'
@@ -621,10 +622,12 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
                 </p>
               </div>
             </div>
-            <p className="text-xs text-gray-400 px-1">
-              출처: {rentMetrics.source || '국토부 아파트 전월세 실거래가(RTMSDataSvcAptRent)'}
-              {rentMetrics.as_of ? ` · ${rentMetrics.as_of} 기준` : ''}
-            </p>
+            <DataSourceNote
+              dataset="rent"
+              asOf={rentMetrics.as_of}
+              overrides={rentMetrics.source ? { source: rentMetrics.source } : undefined}
+              className="px-1"
+            />
           </div>
         ) : (
           <div className="px-3.5 py-2.5 rounded-xl bg-gray-900 border border-gray-800 flex items-center justify-between gap-2 text-xs text-gray-400">
@@ -799,7 +802,7 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
                 sameFloorRecent.length === 0 ? (
                   <p className="text-xs text-gray-400">선택한 {selectedFloor}층 거래가 없습니다.</p>
                 ) : (
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto h-scroll-hint">
                     <table className="w-full text-xs tabular-nums">
                       <thead>
                         <tr className="text-gray-400 border-b border-gray-800">
@@ -852,7 +855,7 @@ export function ComplexDetailContent({ complexId, onClose, isModal = false }) {
         {pageItems.length === 0 ? (
           <p className="text-sm text-gray-400 py-6 text-center">거래 데이터가 없습니다.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto h-scroll-hint">
             <table className="w-full text-sm tabular-nums">
               <thead>
                 <tr className="text-xs text-gray-400 border-b border-gray-800">
@@ -1177,9 +1180,10 @@ function ListingBoard({ complex }) {
         <p className="text-xs font-semibold text-indigo-300">호가 vs 실거래 분석 의견</p>
         <p className="text-xs text-gray-100 leading-relaxed">{block.complex_opinion || '의견 없음'}</p>
         <p className="text-xs text-gray-400 tabular-nums">
-          중위 표본 {txCount}건 · 기준일 {block.as_of || '-'} · {sourceLabel}
+          표본 {txCount}건 · {sourceLabel}
           {block.collected_at ? ` · 수집 ${block.collected_at}` : ''}
         </p>
+        <DataSourceNote dataset="listing" asOf={block.as_of} />
       </div>
 
       {all.length === 0 ? (
@@ -1799,6 +1803,15 @@ function PredictionSection({ prediction, predRunning, onRun, currentPrice }) {
   }
 
   const CONF_STARS = { 높음: '⭐⭐⭐', 보통: '⭐⭐', 낮음: '⭐' }
+  // 표본 건수·기간(P2) — reason 문구("... (128건 · 36개월 기준)")에서 뽑아 별도로 보여 준다.
+  const sample = (() => {
+    const m = String(prediction.reason || '').match(/(\d[\d,]*)\s*건(?:\s*[·,]?\s*(\d+)\s*개월)?/)
+    if (!m) return null
+    return { tx: Number(m[1].replace(/,/g, '')), months: m[2] ? Number(m[2]) : null }
+  })()
+  const sampleLabel = sample
+    ? `표본 ${sample.tx.toLocaleString()}건${sample.months ? ` · ${sample.months}개월` : ''}`
+    : null
   const targetLabel = prediction.pred_target_date
     ? prediction.pred_target_date.slice(0, 7).replace('-', '년 ') + '월'
     : '목표'
@@ -1810,8 +1823,9 @@ function PredictionSection({ prediction, predRunning, onRun, currentPrice }) {
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="text-sm font-semibold text-gray-300">AI 가격 예측</h2>
-          <p className="text-xs text-gray-600 mt-0.5">
+          <p className="text-xs text-gray-600 mt-0.5" title={prediction.reason || undefined}>
             Prophet 시계열 모델 · 신뢰도 {CONF_STARS[prediction.confidence] || ''}
+            {sampleLabel && ` · ${sampleLabel}`}
             {prediction.created_at && ` · ${prediction.created_at.slice(0, 10)} 기준`}
           </p>
         </div>
@@ -1874,7 +1888,7 @@ function PredictionSection({ prediction, predRunning, onRun, currentPrice }) {
 
       {/* 산출 방식·오차 범위·면책 상시 표시(P1) — 예측 수치를 확정 시세로 오해하지 않도록. */}
       <p className="text-xs text-gray-500 leading-relaxed mt-3 pt-3 border-t border-gray-800">
-        산출: Prophet 시계열(최근 36개월 실거래, 표본 12건+ 단지만) · 위 <span className="text-gray-400">상·하한</span>은
+        산출: Prophet 시계열(최근 36개월 실거래, {sampleLabel || '표본 12건+ 단지만'}) · 위 <span className="text-gray-400">상·하한</span>은
         신뢰구간으로 실제 거래가가 벗어날 수 있습니다. 예측은 과거 패턴의 연장이며 투자 권유가 아닙니다 —
         정책·금리·공급 변화로 오차가 커질 수 있습니다.
       </p>

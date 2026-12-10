@@ -985,6 +985,20 @@ export const staticApi = {
         ? (newsData.items || []).filter(n => (n.region || '').includes(rule.sigungu) && (n.published_at || '').slice(0, 10) >= newsCut).length
         : 0
 
+      // 표본 수(분모) 병기 — 평균·변동률이 몇 건으로 계산됐는지 백엔드와 같은 형식으로 내려 준다.
+      const countSince = (fromS) =>
+        txs.filter(t => (t.deal_date || '') >= fromS && (t.deal_date || '') <= refDate).length
+      const sample_counts = {
+        all: txs.length,
+        m3: countSince(d3),
+        m6: countSince(d6),
+        m12: countSince(d12),
+      }
+      const latest_deal_date = latest ? (latest.deal_date || null) : null
+      const days_since_deal = latest_deal_date
+        ? Math.max(0, Math.round((new Date(refDate) - new Date(latest_deal_date)) / 86400000))
+        : null
+
       out.push({
         complex_id: cid,
         unit_type_id: utid,
@@ -993,6 +1007,9 @@ export const staticApi = {
         exclusive_area: ut ? ut.exclusive_area : null,
         build_year: c.build_year,
         current_price,
+        latest_deal_date,
+        days_since_deal,
+        sample_counts,
         price_per_pyeong,
         from_peak,
         price_3m_change: refAvg && prev3 ? Number(((refAvg - prev3) / prev3 * 100).toFixed(1)) : null,

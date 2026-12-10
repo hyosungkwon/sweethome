@@ -465,7 +465,7 @@ export default function DistrictCompare() {
             </svg>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto h-scroll-hint">
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-gray-700 text-gray-500">

@@ -33,6 +33,22 @@ function fmtPyeong(v) {
   return `${(v / 10000).toFixed(0)}만원/평`
 }
 
+// 전용면적 → ㎡와 평을 함께(평형 비교는 평이 익숙하다).
+function areaLabel(area) {
+  if (!area) return '-'
+  const pyeong = (Number(area) / 3.3058).toFixed(1)
+  return `${Number(area).toFixed(1)}㎡ · ${pyeong}평`
+}
+
+// 마지막 거래일 경과 — 오래된 시세를 현재가로 오해하지 않도록.
+function dealAgeLabel(item) {
+  const days = item?.days_since_deal
+  if (days == null) return null
+  const date = item.latest_deal_date ? String(item.latest_deal_date).slice(5).replace('-', '.') : null
+  const text = `${date ? `${date} 거래` : '최근 거래'} · ${days}일 전${days > 45 ? ' (최근 거래 아님)' : ''}`
+  return { text, stale: days > 45 }
+}
+
 // ─── Small components ─────────────────────────────────────────────────────────
 
 function PctBadge({ v }) {
@@ -105,11 +121,14 @@ function winnerIndex(values, higherIsBetter = true) {
   return valid[0].i
 }
 
-function Cell({ children, highlight }) {
+function Cell({ children, highlight, title }) {
   return (
-    <td className={`py-2.5 px-3 text-center text-xs align-middle border-b border-gray-800/60 ${
-      highlight ? 'bg-green-900/20' : ''
-    }`}>
+    <td
+      className={`py-2.5 px-3 text-center text-xs align-middle border-b border-gray-800/60 ${
+        highlight ? 'bg-green-900/20' : ''
+      }`}
+      title={title || undefined}
+    >
       {children}
     </td>
   )
@@ -452,7 +471,7 @@ export default function ComplexCompare() {
 
           <p className="text-[11px] text-gray-500 sm:hidden">← 표를 좌우로 스크롤해 비교하세요 (항목명 고정)</p>
 
-          <div className="card overflow-x-auto p-0">
+          <div className="card overflow-x-auto h-scroll-hint p-0">
             <table className="w-full min-w-[460px]">
               <thead>
                 <tr className="border-b border-gray-700">
@@ -483,16 +502,59 @@ export default function ComplexCompare() {
                 <SectionHeader label="가격" />
 
                 <tr>
-                  <RowLabel label="현재가" />
+                  <RowLabel label="현재가" sub="마지막 실거래" />
                   {(() => {
                     const prices = items.map(i => i.current_price)
                     const w = winnerIndex(prices, false)
+                    return items.map((item, i) => {
+                      const age = dealAgeLabel(item)
+                      return (
+                        <Cell key={i} highlight={i === w} title={age?.text}>
+                          <span className="font-semibold text-gray-100">{fmt(item.current_price)}</span>
+                          {age && (
+                            <span className={`block text-[10px] ${age.stale ? 'text-yellow-500' : 'text-gray-600'}`}>
+                              {age.text}
+                            </span>
+                          )}
+                        </Cell>
+                      )
+                    })
+                  })()}
+                </tr>
+
+                <tr>
+                  <RowLabel label="전용면적" sub="평형" />
+                  {(() => {
+                    const areas = items.map(i => i.exclusive_area).filter(a => a != null)
+                    const differs = areas.length > 1 && Math.max(...areas) - Math.min(...areas) > 3
                     return items.map((item, i) => (
-                      <Cell key={i} highlight={i === w}>
-                        <span className="font-semibold text-gray-100">{fmt(item.current_price)}</span>
+                      <Cell
+                        key={i}
+                        title={differs ? '비교 항목의 평형이 달라 ㎡당 거래가 기준으로 보세요' : undefined}
+                      >
+                        <span className="text-gray-300">{areaLabel(item.exclusive_area)}</span>
+                        {differs && <span className="block text-[10px] text-yellow-500">⚠️ 평형 다름</span>}
                       </Cell>
                     ))
                   })()}
+                </tr>
+
+                <tr>
+                  <RowLabel label="표본" sub="3개월/전체" />
+                  {items.map((item, i) => {
+                    const sc = item.sample_counts || {}
+                    return (
+                      <Cell key={i} title="최근 3개월 거래 건수 / 수집된 전체 거래 건수(해제 제외)">
+                        <span className="text-gray-300">
+                          {sc.m3 != null ? `${sc.m3}건` : '-'}
+                          <span className="text-gray-600"> / {sc.all != null ? `${sc.all}건` : '-'}</span>
+                        </span>
+                        {sc.m3 != null && sc.m3 < 3 && (
+                          <span className="block text-[10px] text-yellow-500">표본 부족</span>
+                        )}
+                      </Cell>
+                    )
+                  })}
                 </tr>
 
                 <tr>
@@ -529,7 +591,7 @@ export default function ComplexCompare() {
                     const vals = items.map(i => i.price_3m_change)
                     const w = winnerIndex(vals, true)
                     return items.map((item, i) => (
-                      <Cell key={i} highlight={i === w}>
+                      <Cell key={i} highlight={i === w} title={`최근 3개월 표본 ${item.sample_counts?.m3 ?? '-'}건 기준(직전 3개월과 비교)`}>
                         <PctBadge v={item.price_3m_change} />
                       </Cell>
                     ))
@@ -542,7 +604,7 @@ export default function ComplexCompare() {
                     const vals = items.map(i => i.price_6m_change)
                     const w = winnerIndex(vals, true)
                     return items.map((item, i) => (
-                      <Cell key={i} highlight={i === w}>
+                      <Cell key={i} highlight={i === w} title={`최근 6개월 표본 ${item.sample_counts?.m6 ?? '-'}건 기준(직전 6개월과 비교)`}>
                         <PctBadge v={item.price_6m_change} />
                       </Cell>
                     ))
@@ -555,7 +617,7 @@ export default function ComplexCompare() {
                     const vals = items.map(i => i.price_1y_change)
                     const w = winnerIndex(vals, true)
                     return items.map((item, i) => (
-                      <Cell key={i} highlight={i === w}>
+                      <Cell key={i} highlight={i === w} title={`최근 12개월 표본 ${item.sample_counts?.m12 ?? '-'}건 기준`}>
                         <PctBadge v={item.price_1y_change} />
                       </Cell>
                     ))

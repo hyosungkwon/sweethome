@@ -526,7 +526,7 @@ export default function CompareCost() {
             출처: 국토부 공고 제2026-883호(LTV) · 지방세법 제11조(취득세) · 공인중개사법 시행규칙 별표1(중개보수)
           </span>
         </div>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto h-scroll-hint">
           <table className="w-full text-xs border-collapse min-w-[600px] tabular-nums">
             <thead>
               <tr className="border-b border-gray-800 bg-gray-900/80">

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { api } from '../api/client'
+import DataSourceNote from '../components/DataSourceNote'
 
 const DISTRICTS = [
   { lawd_cd: '41131', name: '성남 수정구' },
@@ -83,6 +84,13 @@ export default function Analysis() {
           <p className="text-sm text-gray-400 mt-0.5">
             6개구 {EXPECTED_MONTHS}개월(3년) 창 백필 진행률 · 완료 {completedMonths}개월 + 당월 수집 중 · Prophet 예측 가능 단지 확인
           </p>
+          {/* 데이터 출처·기준·다음 갱신·신고 지연을 다른 화면과 같은 형식으로(P1) */}
+          <DataSourceNote
+            dataset="sale"
+            asOf={status?.data_latest_deal_date || status?.last_run_at}
+            staleDays={status?.data_stale_days ?? null}
+            className="mt-1"
+          />
         </div>
         <button
           onClick={load}

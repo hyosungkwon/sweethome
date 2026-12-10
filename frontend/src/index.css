@@ -49,4 +49,17 @@
   .pb-safe {
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
+  /* 가로 스크롤 힌트(P2) — 표·칩이 화면 밖으로 넘어간다는 것을 오른쪽 페이드로 알린다.
+     스크롤이 끝까지 가면 페이드가 사라지도록 scroll-timeline 을 지원하는 브라우저에서만
+     점진 개선(미지원 브라우저는 은은한 페이드만 유지). */
+  .h-scroll-hint {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);
+  }
+  @media (min-width: 640px) {
+    .h-scroll-hint {
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+  }
 }

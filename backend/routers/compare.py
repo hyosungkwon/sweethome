@@ -151,6 +151,33 @@ def compare_units(
         prev12   = _avg_price(db, cid, utid, d15, d12)
         ref = cur_avg or current_price
 
+        # 표본 수(분모) 병기 — 평균·변동률이 몇 건으로 계산됐는지 밝힌다(작은 표본 오해 방지).
+        def _count_since(from_str: str) -> int:
+            qc = db.query(func.count(Transaction.id)).filter(
+                Transaction.complex_id == cid,
+                Transaction.deal_date >= from_str,
+                Transaction.deal_date <= today_str,
+                _not_canceled(),
+            )
+            if utid:
+                qc = qc.filter(Transaction.unit_type_id == utid)
+            return int(qc.scalar() or 0)
+
+        valid_all = [t for t in all_txs if not t.is_canceled]
+        sample_counts = {
+            "all": len(valid_all),
+            "m3": _count_since(d3),
+            "m6": _count_since(d6),
+            "m12": _count_since(d12),
+        }
+        latest_deal_date = latest.deal_date if all_txs else None
+        days_since_deal = None
+        if latest_deal_date:
+            try:
+                days_since_deal = max(0, (date.today() - date.fromisoformat(latest_deal_date[:10])).days)
+            except ValueError:
+                days_since_deal = None
+
         price_3m_change = round((ref - prev3)  / prev3  * 100, 1) if ref and prev3  else None
         price_6m_change = round((ref - prev6)  / prev6  * 100, 1) if ref and prev6  else None
         price_1y_change = round((ref - prev12) / prev12 * 100, 1) if ref and prev12 else None
@@ -202,6 +229,9 @@ def compare_units(
             "exclusive_area": ut.exclusive_area if ut else None,
             "build_year": c.build_year,
             "current_price": current_price,
+            "latest_deal_date": latest_deal_date,
+            "days_since_deal": days_since_deal,
+            "sample_counts": sample_counts,
             "price_per_pyeong": price_per_pyeong,
             "from_peak": from_peak,
             "price_3m_change": price_3m_change,

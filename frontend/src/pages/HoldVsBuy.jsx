@@ -254,7 +254,7 @@ export default function HoldVsBuy() {
           </label>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto h-scroll-hint">
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-gray-800 text-gray-500">
