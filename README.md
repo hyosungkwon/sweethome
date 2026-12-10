@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.24.0)
+## 주요 기능 (v1.25.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -16,7 +16,7 @@
 | **대시보드** | `/` | 전역 빠른 단지 검색, 데이터 신선도 배지, 저장된 내 조건 바로가기, 보유 현금·관심 단지·최대 매수 예산 요약, 추천 TOP 5, **최근 30일 급매 TOP 5**, 뉴스 하이라이트(`impact 4+`) |
 | **지역탐색 & 내 조건 맞춤 필터** | `/explorer` | 성남·용인 전체 단지 검색 + URL 쿼리 DSL(`?lawd=&area=&priceMax=&ltv=auto&discountMin=&builtAfter=&walkMax=`) · 구별 LTV 자동 최대가 · 조건 저장/공유, 시·구·동 계층 탐색 |
 | **단지 상세 · AI 예측 · 층별/전세 분석** | `/complex/:id` | 기흥역세권 6단지 메타 태그, **전세가율·갭 3-스탯 카드**, 평형별 실거래가 차트(해제 제외 · 직거래 토글 · 전세/예측 오버레이), **층수 구간별(저·중·고·로얄) 시세 및 같은 층 최근 5건**, 직전 3M 대비 할인율, 100점 종합 점수 |
-| **등록 매물(호가) 분석** | `/`, `/complex/:id` | 기흥역세권 6단지 + 기흥구 84㎡ 확장 18단지(총 24단지) **전용 84㎡ 매매·전세·월세 호가**(네이버 부동산 → 수동 파일 폴백) 동시 수집 · 매매 4스탯·전일 대비·결정적 의견 · **전월세 호가(`RentBoard`)·호가 기준 전세가율·갭**(실거래 전세와 분리) · 대시보드 **기흥구 전세가율 보드(`#district-jeonse-board`)** · 텔레그램 `LISTING_*` + 단지별 전세 요약 1줄 |
+| **등록 매물(호가) 분석** | `/`, `/complex/:id` | 기흥역세권 6단지 + 기흥구 84㎡ 확장 18단지(총 24단지) **전용 84㎡ 매매·전세·월세 호가**(네이버 부동산 → 수동 파일 폴백) 동시 수집 · 매매 4스탯·전일 대비·결정적 의견 · **전월세 호가(`RentBoard`)·호가 기준 전세가율·갭**(실거래 전세와 분리) · 대시보드 **기흥구 전세가율 보드(`#district-jeonse-board`)** · **호가 변동 이력(`listings_history.json`, 최근 60일) · 최근 7일 신규/인하/소멸/재등장 카드(`#listing-changes-card`) · 전세가율 14일 스파크라인** · 텔레그램 `LISTING_*`(인하 폭·재등장·등록일) + 단지별 전세 요약 1줄(전주 대비 전세가율 변화) |
 | **24단지 통합 스크리너** | `/screener` | 기흥구 24단지 84㎡ 매매·전세·월세 호가 단일 표 비교 — 상단 요약 3칸(대상 단지·전세가율 중위·갭 중위), 정렬 6종(갭·전세가율·매매·월세 수익률)·필터 5종(전체·관심·전세 표본 충족·급매·인하), 390px 2~3줄 카드/640px+ 비교 표, 표본 3건 미만 `—` + 사유 표기, UTF-8 BOM 12컬럼 CSV 내보내기 |
 | **즐겨찾기 & 서버리스 알림** | `/watchlist`, `/alerts` | 목표가 인라인 편집, 달성률 바, 4종 알림 조건, 정적 모드 `watch_targets.json` → `alerts.json` 자동 조건 충족 기록 |
 | **대출 · 예산 · 손익분기 계산기** | `/simulator`, `/calculator`, `/hold-vs-buy` | 2026-07-01 규제(기흥 등 투기과열 LTV 40%/유주택 0%) · 시가별 대출한도 캡(6/4/2억) · 수도권 스트레스 DSR(+3.0%p) 반영, 3단계 예산 역산, **매수 vs 월세 손익분기(금리×기간 민감도)** |
@@ -138,6 +138,12 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.25.0** (작업 10-B — 호가 변동 이력 + 알리미 고도화):
+  - **이력 & 감지 (`collect_listings.py`, `collect_listings_playwright.py`)**: `frontend/public/data/listings_history.json`(schema 1) 신설 — `listings_index.json`을 쓴 직후 같은 실행에서 as_of별 24단지 매매·전세·월세 요약·급매 수·호가 전세가율을 append(같은 as_of 덮어쓰기, 최근 60일 유지, 값 없으면 `null`, 실패 시 수집 결과 유지 + 경고 1줄). 기존 `first_seen`/`last_seen`/`status`/`days_on_market`만으로 `relisting`(14일 이내 소멸 후 재등장) 판정, 알림 항목에 `relisting`·`days_on_market`·`jeonse_ratio_pct`/`_prev_pct`/`_delta_pct` 추가(기존 키 유지). 과거 호가 추정 채우기 없음.
+  - **알림 문구 (`notify_alerts.py`)**: `LISTING_PRICE_CUT` 줄에 `▼1,500만 (-1.4%) · 재등장 · 등록 12일`(값 없는 조각 생략), 전세 요약 줄에 `전세가율 60.9% (전주 58.2%, +2.7%p)`(직전 점 없으면 괄호 생략). 새 알림 유형·토픽 없음, `listing_id + 가격` 중복 방지 유지.
+  - **대시보드 `#listing-changes-card` (`Dashboard.jsx`, `utils/listingChanges.js`, `api/listings.js`)**: 최근 7일 신규/인하/소멸/재등장 4칸, 가장 큰 인하 3건, 관심 단지 전세가율 14일 SVG 스파크라인(외부 라이브러리 없음), `스크리너에서 보기 →` 링크. 390px 넘침 0·44px 터치.
+  - **테스트 (`backend/tests/test_listings_history.py`)**: append/덮어쓰기/60일 절단, 월세 0건 `null`, 재등장 14일 경계(10일 True·20일 False), 전세가율 변화 `null`/+3.0, 알림 조각 3케이스 — 총 8건.
 
 - **v1.24.0** (작업 10-A — 기흥구 24단지 통합 스크리너 `/#/screener`):
   - **순수 데이터 변환 모듈 (`frontend/src/utils/screenerRows.js`)**: `listings_index.json` 단일 입력을 변환하는 `buildScreenerRows`·`sortRows`(6종)·`filterRows`(5종)·`toCsv`(UTF-8 BOM, 12컬럼) 순수 함수 구현. 전세/월세/실거래 표본 3건 미만은 0으로 채우지 않고 `null` + 사유 문구(`전세 호가 표본 부족(N건)`·`월세 호가 없음`·`실거래 3건 미만`), `gap_asking_manwon`·`jeonse_ratio_asking_pct` JSON 단일 소스 우선, 월세 수익률은 보증금 제외 연환산(`median_monthly_rent×12/median_asking×100`, 월세 3건 이상) 기준 적용.
