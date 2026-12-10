@@ -109,6 +109,17 @@ export async function getComplexRentListings(complexId, lawdCd) {
   }
 }
 
+/**
+ * 호가 출처 라벨(P1). `previous`(이전 수집분)는 collected_at이 비어 있어
+ * 언제 자료인지 알 수 없었다 → 기준일(ref_date/as_of)을 붙여 "이전 수집분 · 2026-12-08 기준"으로 표기한다.
+ */
+export function listingSourceLabel(source, { collectedAt = null, refDate = null } = {}) {
+  const base = LISTING_SOURCE_LABEL[source] || '등록 매물'
+  if (collectedAt) return base
+  const ref = String(refDate || '').slice(0, 10)
+  return ref ? `${base} · ${ref} 기준` : base
+}
+
 export const LISTING_SOURCE_LABEL = {
   naver_land: '네이버 부동산 매물',
   naver_land_browser: '네이버 부동산 매물 (PC 브라우저)',

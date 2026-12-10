@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
-import { getListingsIndex, LISTING_SOURCE_LABEL } from '../api/listings'
+import { getListingsIndex, listingSourceLabel } from '../api/listings'
 import { buildScreenerRows, filterRows, sortRows, toCsv } from '../utils/screenerRows'
 
 const SORT_OPTIONS = [
@@ -127,7 +127,7 @@ export default function Screener() {
             기흥구 24단지 통합 스크리너 (84㎡)
           </h1>
           <p className="text-xs sm:text-sm text-gray-400 mt-0.5">
-            매매·전세·월세 호가 기준 비교 · {LISTING_SOURCE_LABEL[summary.source] || '네이버 부동산 매물'}
+            매매·전세·월세 호가 기준 비교 · {listingSourceLabel(summary.source, { collectedAt: summary.collected_at, refDate: summary.ref_date })}
             {summary.collected_at ? ` · 수집 ${summary.collected_at}` : ''}
           </p>
         </div>

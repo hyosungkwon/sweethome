@@ -20,7 +20,7 @@ import { useProfile } from '../context/ProfileContext'
 import WatchlistModal from '../components/WatchlistModal'
 import LivingCheckCard from '../components/LivingCheckCard'
 import { attachTxDiscounts, computeFloorStats, getSameFloorRecent } from '../utils/marketAnalytics'
-import { getComplexListings, getComplexRentListings, LISTING_SOURCE_LABEL } from '../api/listings'
+import { getComplexListings, getComplexRentListings, listingSourceLabel } from '../api/listings'
 
 const SENTIMENT_STYLE = {
   호재: { badge: 'bg-green-900/40 border-green-700 text-green-300' },
@@ -1084,7 +1084,7 @@ function ListingBoard({ complex }) {
   const txMedian = block.tx_median_3m ?? null
   const txCount = block.tx_median_3m_count ?? 0
   const askGap = askMin != null && txMedian ? Math.round(((askMin - txMedian) / txMedian) * 1000) / 10 : null
-  const sourceLabel = LISTING_SOURCE_LABEL[block.source] || '등록 매물'
+  const sourceLabel = listingSourceLabel(block.source, { collectedAt: block.collected_at, refDate: block.as_of })
 
   return (
     <div className="card space-y-4">
@@ -1871,6 +1871,13 @@ function PredictionSection({ prediction, predRunning, onRun, currentPrice }) {
           })
         }
       </div>
+
+      {/* 산출 방식·오차 범위·면책 상시 표시(P1) — 예측 수치를 확정 시세로 오해하지 않도록. */}
+      <p className="text-xs text-gray-500 leading-relaxed mt-3 pt-3 border-t border-gray-800">
+        산출: Prophet 시계열(최근 36개월 실거래, 표본 12건+ 단지만) · 위 <span className="text-gray-400">상·하한</span>은
+        신뢰구간으로 실제 거래가가 벗어날 수 있습니다. 예측은 과거 패턴의 연장이며 투자 권유가 아닙니다 —
+        정책·금리·공급 변화로 오차가 커질 수 있습니다.
+      </p>
     </div>
   )
 }

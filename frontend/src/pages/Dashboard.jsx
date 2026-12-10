@@ -5,7 +5,7 @@ import { useProfile } from '../context/ProfileContext'
 import ComplexDetailModal from '../components/ComplexDetailModal'
 import { formatPrice, getProfileMaxBudget, getRegionRule, NEWS_HIGHLIGHT_MIN_IMPACT, REGION_RULE_LIST } from '../constants/regionRules'
 import { SAVED_FILTER_KEY } from './Explorer'
-import { getListingsIndex, getListingsHistory, LISTING_SOURCE_LABEL } from '../api/listings'
+import { getListingsIndex, getListingsHistory, listingSourceLabel } from '../api/listings'
 import { buildListingChangesSummary, formatCompactEok } from '../utils/listingChanges'
 import { getScheduleDelayInfo } from '../utils/marketAnalytics'
 
@@ -634,7 +634,12 @@ export default function Dashboard() {
         <section>
           <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-gray-200">추천 단지 TOP 5</h2>
+              <h2 className="text-sm font-semibold text-gray-200">
+                관심 단지 점수순
+                {topItems.length > 0 && (
+                  <span className="ml-1.5 text-xs font-normal text-gray-400">{topItems.length}개</span>
+                )}
+              </h2>
               <button
                 onClick={() => setShowScoreInfo(true)}
                 className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 -my-2 -mx-1 sm:my-0 sm:mx-0 flex items-center justify-center flex-shrink-0 group"
@@ -697,7 +702,7 @@ export default function Dashboard() {
               <div>
                 <h2 className="text-sm font-semibold text-gray-200">🏠 기흥역세권 6단지 현재 호가 (84㎡)</h2>
                 <p className="text-xs text-gray-400 mt-0.5">
-                  최저 호가 vs 실거래 3개월 중위가 · {LISTING_SOURCE_LABEL[listingIndex.source] || '네이버 부동산 매물'}
+                  최저 호가 vs 실거래 3개월 중위가 · {listingSourceLabel(listingIndex.source, { collectedAt: listingIndex.collected_at, refDate: listingIndex.ref_date })}
                   {listingIndex.collected_at ? ` · 수집 ${listingIndex.collected_at}` : ''}
                 </p>
               </div>

@@ -481,6 +481,17 @@ function AppShell() {
                 <Route path="/alerts" element={<AlertLog />} />
                 <Route path="/manual" element={<Manual />} />
               </Routes>
+
+              {/* 공통 면책(P1) — 점수·할인율·예측은 참고 지표이며 투자 권유가 아니다. */}
+              <footer className="mt-8 px-4 sm:px-6 pb-24 sm:pb-8 text-[11px] leading-relaxed text-gray-500 border-t border-gray-800/70 pt-4">
+                본 화면의 실거래·호가·점수·예측은 공개 데이터를 자동 수집·분석한 참고 자료로,
+                오류·누락·지연이 있을 수 있습니다. 표본이 적은 지표는 신뢰도가 낮고,
+                예측가는 과거 패턴의 연장일 뿐입니다. 매매·대출 판단의 책임은 이용자에게 있으며
+                이 화면은 투자 권유가 아닙니다.
+                <span className="block mt-1 text-gray-600">
+                  데이터: 국토교통부 실거래가 공개시스템 · 네이버 부동산 호가 · 네이버·구글 RSS 뉴스
+                </span>
+              </footer>
             </ErrorBoundary>
           </div>
         </div>
