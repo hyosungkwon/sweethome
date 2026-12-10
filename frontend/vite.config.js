@@ -21,7 +21,11 @@ function stampServiceWorker() {
         (process.env.GITHUB_SHA || '').slice(0, 7) ||
         new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)
       const source = fs.readFileSync(file, 'utf8')
-      fs.writeFileSync(file, source.split('__SW_BUILD__').join(buildId), 'utf8')
+      const stamped = source.split('__SW_BUILD__').join(buildId)
+      if (stamped === source) {
+        console.warn('[stamp-service-worker] sw.js 에 빌드 식별자 자리가 없어 캐시 버전을 바꾸지 못했습니다.')
+      }
+      fs.writeFileSync(file, stamped, 'utf8')
     },
   }
 }

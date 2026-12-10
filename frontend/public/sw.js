@@ -1,11 +1,11 @@
 // SweetHome lightweight PWA service worker (network-first so snapshots stay fresh)
 //
 // 캐시 이름에는 빌드 식별자가 들어간다. `frontend/vite.config.js` 의 stamp-service-worker
-// 플러그인이 빌드 산출물(dist/sw.js)의 __SW_BUILD__ 를 커밋 해시(없으면 빌드 시각)로
-// 치환하므로, 배포마다 activate 단계에서 옛 캐시가 지워지고 새 JS 가 내려온다.
-// (치환되지 않은 개발 빌드는 v1 로 동작한다.)
+// 플러그인이 빌드 산출물(dist/sw.js)의 아래 SW_BUILD 값(플레이스홀더)을 커밋 해시
+// (없으면 빌드 시각)로 치환하므로, 배포마다 activate 단계에서 옛 캐시가 지워지고
+// 새 JS 가 내려온다. 로컬 개발(vite dev)은 서비스워커를 등록하지 않는다.
 const SW_BUILD = '__SW_BUILD__'
-const CACHE_NAME = `sweethome-cache-${SW_BUILD === '__SW_BUILD__' ? 'v1' : SW_BUILD}`
+const CACHE_NAME = `sweethome-cache-${SW_BUILD}`
 
 self.addEventListener('install', (event) => {
   self.skipWaiting()
