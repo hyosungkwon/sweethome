@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api } from '../api/client'
+import { api, IS_STATIC_MODE } from '../api/client'
 import { APP_VERSION } from '../constants/appVersion'
 
 export default function Manual() {
@@ -221,7 +221,8 @@ export default function Manual() {
         </ul>
       </Section>
 
-      {/* 텔레그램 연동 테스트 */}
+      {/* 텔레그램 연동 테스트 — 로컬 API 모드에서만 노출(공개 페이지에는 서버가 없다) */}
+      {!IS_STATIC_MODE && (
       <Section title="📱 텔레그램 알림 연동 테스트">
         <TelegramTest />
         <div className="mt-4 space-y-3 text-xs text-gray-500">
@@ -260,8 +261,19 @@ export default function Manual() {
           </ol>
         </div>
       </Section>
+      )}
 
-      <p className="text-xs text-gray-600 pb-6">SweetHome v1.6.1 · 개인 사용 목적의 비상업용 도구입니다.</p>
+      {IS_STATIC_MODE && (
+        <Section title="📱 알림 설정 안내">
+          <p className="text-xs text-gray-400 leading-relaxed">
+            공개 페이지(정적 스냅샷)에서는 서버를 직접 실행하지 않으므로 테스트 발송 버튼을 제공하지 않습니다.
+            텔레그램 알림은 서버가 수집·정산을 마칠 때 자동으로 발송되며, 알림을 받으려면 봇 채팅방에서
+            <span className="text-gray-300"> /start</span> 를 한 번 보내 두면 됩니다.
+          </p>
+        </Section>
+      )}
+
+      <p className="text-xs text-gray-600 pb-6">SweetHome v{APP_VERSION} · 개인 사용 목적의 비상업용 도구입니다.</p>
     </div>
   )
 }

@@ -777,7 +777,9 @@ export default function Dashboard() {
         <section id="listing-changes-card">
           <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-gray-200">📉 최근 7일 호가 변동 · 전세가율 추이</h2>
+              <h2 className="text-sm font-semibold text-gray-200">
+                📉 {listingChanges.totalDays >= 7 ? '최근 7일' : '수집 시작 이후'} 호가 변동 · 전세가율 추이
+              </h2>
               <p className="text-xs text-gray-400 mt-0.5 tabular-nums">
                 {listingChanges.latestAsOf
                   ? `기준 ${listingChanges.latestAsOf} · 이력 ${listingChanges.totalDays}일 누적 (24단지 · 84㎡)`
@@ -797,13 +799,16 @@ export default function Dashboard() {
             {/* 4칸 요약: 신규 / 인하 / 소멸 / 재등장 (최근 7일 합계) */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 tabular-nums">
               {[
-                { key: 'new', label: '신규', value: listingChanges.totals7d.new, color: 'text-blue-300' },
+                { key: 'new', label: '신규', value: listingChanges.totals7d.new, color: 'text-blue-300', note: '최초 수집분 포함' },
                 { key: 'cut', label: '인하', value: listingChanges.totals7d.cut, color: 'text-emerald-300' },
                 { key: 'removed', label: '소멸', value: listingChanges.totals7d.removed, color: 'text-amber-300' },
                 { key: 'relisting', label: '재등장', value: listingChanges.totals7d.relisting, color: 'text-purple-300' },
               ].map(cell => (
                 <div key={cell.key} className="bg-gray-800/50 rounded-lg px-3 py-2.5 min-w-0">
-                  <p className="text-xs text-gray-400">{cell.label}</p>
+                  <p className="text-xs text-gray-400">
+                    {cell.label}
+                    {cell.note && <span className="ml-1 text-[10px] text-gray-500">({cell.note})</span>}
+                  </p>
                   <p className={`text-base font-bold mt-0.5 ${cell.value != null ? cell.color : 'text-gray-400'}`}>
                     {cell.value != null ? `${cell.value.toLocaleString('ko-KR')}건` : '—'}
                   </p>
@@ -815,11 +820,15 @@ export default function Dashboard() {
             <div className="border-t border-gray-800 pt-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-semibold text-gray-200">가장 큰 인하 3건</h3>
-                <span className="text-xs text-gray-400">최근 7일 기준</span>
+                <span className="text-xs text-gray-400">
+                  {listingChanges.totalDays >= 7 ? '최근 7일 기준' : `수집 시작 이후 ${listingChanges.totalDays}일 기준`}
+                </span>
               </div>
               {listingChanges.topCuts.length === 0 ? (
                 <p className="text-xs text-gray-400 py-1">
-                  최근 7일 기록된 호가 인하 매물이 없습니다.
+                  {listingChanges.totalDays >= 7
+                    ? '최근 7일 기록된 호가 인하 매물이 없습니다.'
+                    : `수집 시작(약 ${listingChanges.totalDays}일 전) 이후 기록된 호가 인하 매물이 없습니다.`}
                 </p>
               ) : (
                 <ul className="divide-y divide-gray-800/70">

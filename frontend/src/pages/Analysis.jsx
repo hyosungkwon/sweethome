@@ -45,6 +45,10 @@ export default function Analysis() {
   const [loading, setLoading] = useState(true)
   const [showTxStats, setShowTxStats] = useState(false)
 
+  // 기간 정의 통일(P2): 백필 목표는 36개월 창이고, '완료' 개월 수는 당월(진행 중)을 뺀 값이다.
+  // 화면마다 36/35가 섞여 보이던 것을 한 문장으로 설명한다.
+  const completedMonths = status?.districts?.[0]?.months_expected ?? EXPECTED_MONTHS - 1
+
   async function load() {
     setLoading(true)
     try {
@@ -77,7 +81,7 @@ export default function Analysis() {
         <div>
           <h1 className="text-xl font-bold text-gray-100">데이터 수집 현황</h1>
           <p className="text-sm text-gray-400 mt-0.5">
-            6개구 {EXPECTED_MONTHS}개월(3년) 백필 진행률 · Prophet 예측 가능 단지 확인
+            6개구 {EXPECTED_MONTHS}개월(3년) 창 백필 진행률 · 완료 {completedMonths}개월 + 당월 수집 중 · Prophet 예측 가능 단지 확인
           </p>
         </div>
         <button
