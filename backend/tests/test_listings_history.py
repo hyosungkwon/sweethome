@@ -106,7 +106,11 @@ def test_history_overwrite_same_day_and_cap_60_days_newest_first():
 
 
 def test_history_keeps_null_for_zero_monthly_and_real_snapshot_contract(tmp_path):
-    """월세 0건 단지는 median_monthly_rent=None(0 금지) + 실제 listings_history.json 계약 검증."""
+    """월세 0건 단지는 median_monthly_rent=None(0 금지) + 실제 listings_history.json 구조 계약 검증.
+
+    실제 데이터 값(예: 특정 단지의 월세 건수)은 수집 결과에 따라 매일 바뀌므로 값 자체를
+    단언하지 않고, "count == 0 → null · count > 0 → null 아닌 양수"라는 구조적 계약만 검증한다.
+    """
     idx = _sample_index("2026-12-10")
     # 0이 들어와도 count=0이면 null 강제
     idx["complexes"]["1040"]["rent"]["monthly"] = {"count": 0, "median_deposit": 0, "median_monthly_rent": 0}
@@ -114,13 +118,19 @@ def test_history_keeps_null_for_zero_monthly_and_real_snapshot_contract(tmp_path
 
     hist = append_listings_history(tmp_path)
     assert hist is not None
-    c1040 = hist["days"][0]["complexes"]["1040"]
+    day = hist["days"][0]["complexes"]
+    c1040 = day["1040"]
     assert c1040["monthly"]["count"] == 0
     assert c1040["monthly"]["median_deposit"] is None
     assert c1040["monthly"]["median_monthly_rent"] is None
-    assert hist["days"][0]["complexes"]["33"]["jeonse_ratio_asking_pct"] is None
+    # count > 0이면 null로 지우지 않고 실제 값을 유지 (33: 월세 2건)
+    c33 = day["33"]
+    assert c33["monthly"]["count"] == 2
+    assert c33["monthly"]["median_deposit"] == 25000
+    assert c33["monthly"]["median_monthly_rent"] == 240
+    assert c33["jeonse_ratio_asking_pct"] is None
 
-    # 실제 저장소 frontend/public/data/listings_history.json 스키마 계약 확인
+    # 실제 저장소 frontend/public/data/listings_history.json 구조 계약 확인
     repo_root = Path(__file__).resolve().parents[2]
     real_hist_path = repo_root / "frontend" / "public" / "data" / "listings_history.json"
     real_idx_path = repo_root / "frontend" / "public" / "data" / "listings_index.json"
@@ -131,10 +141,35 @@ def test_history_keeps_null_for_zero_monthly_and_real_snapshot_contract(tmp_path
     assert real_hist["summary"]["days"] >= 1
     latest_day = real_hist["days"][0]
     assert set(latest_day["complexes"].keys()) == set(real_idx["complexes"].keys())
-    assert len(latest_day["complexes"]) == 24
-    # 1040 월세 0건 → null
-    assert latest_day["complexes"]["1040"]["monthly"]["count"] == 0
-    assert latest_day["complexes"]["1040"]["monthly"]["median_monthly_rent"] is None
+    assert len(latest_day["complexes"]) >= 1
+
+    checked_with_samples = 0
+    for cid, c in latest_day["complexes"].items():
+        # (블록, 지표 키, 허용 하한) — 월세 보증금만 0원(보증금 없는 월세)이 가능하다.
+        for label, key, floor in (
+            ("sale", "median_asking", 1),
+            ("jeonse", "median_deposit", 1),
+            ("monthly", "median_deposit", 0),
+        ):
+            block = c[label]
+            assert isinstance(block.get("count"), int) and block["count"] >= 0, f"{cid} {label} count"
+            if block["count"] == 0:
+                assert block[key] is None, f"{cid} {label}: count 0인데 {key}={block[key]!r} (null이어야 함)"
+            else:
+                assert isinstance(block[key], (int, float)) and not isinstance(block[key], bool), f"{cid} {label}: {key}={block[key]!r}"
+                assert block[key] >= floor, f"{cid} {label}: count>0인데 {key}={block[key]!r}"
+                checked_with_samples += 1
+        m = c["monthly"]
+        if m["count"] == 0:
+            assert m["median_monthly_rent"] is None
+        else:
+            assert isinstance(m["median_monthly_rent"], (int, float)) and m["median_monthly_rent"] > 0
+            checked_with_samples += 1
+        ratio = c["jeonse_ratio_asking_pct"]
+        assert ratio is None or (isinstance(ratio, (int, float)) and not isinstance(ratio, bool))
+
+    # 표본이 있는 지표는 최소 한 번은 검증돼야 한다(전부 null로 비어 계약이 무력화되지 않도록)
+    assert checked_with_samples >= 1
 
 
 def test_relisting_14_day_boundary_and_merge_flag():
