@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { api } from '../api/client'
+import { useBackGuardModal } from '../hooks/useBackGuard'
 
 const ALERT_OPTIONS = [
   { key: 'BELOW_TARGET', label: '목표가 이하 거래', desc: '실거래가가 목표가 이하로 발생할 때' },
@@ -26,6 +27,7 @@ function formatPreview(manwon) {
 }
 
 export default function WatchlistModal({ complex, onClose, onSaved }) {
+  useBackGuardModal(true, onClose)
   const [unitTypeId, setUnitTypeId] = useState(null)
   const [priceInput, setPriceInput] = useState('')
   const [alertTypes, setAlertTypes] = useState(['BELOW_TARGET'])

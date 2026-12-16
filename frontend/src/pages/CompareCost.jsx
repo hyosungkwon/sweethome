@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { useProfile } from '../context/ProfileContext'
 import { calcTotalCostCompare, formatPrice } from '../constants/regionRules'
+import { useBackGuardModal } from '../hooks/useBackGuard'
 
 const STORAGE_KEY = 'sweethome_compare_cost_v1'
 
@@ -63,6 +64,7 @@ function fmtMan(v) {
 }
 
 function CandidatePickerModal({ onSelect, onClose }) {
+  useBackGuardModal(true, onClose)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState([])
   const [loading, setLoading] = useState(false)

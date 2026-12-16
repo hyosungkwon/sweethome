@@ -21,6 +21,7 @@ import CompareCost from './pages/CompareCost'
 import Deals from './pages/Deals'
 import Screener from './pages/Screener'
 import { APP_VERSION } from './constants/appVersion'
+import { useBackGuard, useBackGuardModal } from './hooks/useBackGuard'
 
 const NAV_ITEMS = [
   {
@@ -256,13 +257,14 @@ function Sidebar({ collectStatus }) {
 function MobileMoreSheet({ open, onClose, collectStatus }) {
   const location = useLocation()
   const navigate = useNavigate()
+  useBackGuardModal(open, onClose)
 
   if (!open) return null
 
   const moreItems = NAV_ITEMS.filter(item => MOBILE_MORE_PATHS.includes(item.to))
 
   function handleSelect(to) {
-    navigate(to)
+    navigate(to, { replace: true })
     onClose()
   }
 
@@ -408,6 +410,7 @@ function AppShell() {
   const [collectStatus, setCollectStatus] = useState(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const navigate = useNavigate()
+  const { toastVisible, toastMessage } = useBackGuard({ isHashRouter: IS_STATIC_MODE })
 
   useEffect(() => {
     api.getCollectStatus()
@@ -483,7 +486,7 @@ function AppShell() {
               </Routes>
 
               {/* 공통 면책(P1) — 점수·할인율·예측은 참고 지표이며 투자 권유가 아니다. */}
-              <footer className="mt-8 px-4 sm:px-6 pb-24 sm:pb-8 text-[11px] leading-relaxed text-gray-500 border-t border-gray-800/70 pt-4">
+              <footer className="mt-8 px-4 sm:px-6 pb-24 sm:pb-8 text-xs leading-relaxed text-gray-500 border-t border-gray-800/70 pt-4">
                 본 화면의 실거래·호가·점수·예측은 공개 데이터를 자동 수집·분석한 참고 자료로,
                 오류·누락·지연이 있을 수 있습니다. 표본이 적은 지표는 신뢰도가 낮고,
                 예측가는 과거 패턴의 연장일 뿐입니다. 매매·대출 판단의 책임은 이용자에게 있으며
@@ -504,6 +507,17 @@ function AppShell() {
         collectStatus={collectStatus}
       />
       {profileModalOpen && <ProfileModal onClose={closeProfileModal} />}
+      {toastVisible && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-0 bottom-[76px] lg:bottom-6 z-50 flex justify-center px-4 pointer-events-none"
+        >
+          <span className="bg-gray-800/95 text-gray-100 border border-gray-700/80 text-xs sm:text-sm font-medium px-4 py-2.5 rounded-full shadow-lg backdrop-blur-md">
+            {toastMessage}
+          </span>
+        </div>
+      )}
     </div>
   )
 }

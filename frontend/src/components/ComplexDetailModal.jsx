@@ -1,7 +1,9 @@
 import { useEffect } from 'react'
 import { ComplexDetailContent } from '../pages/ComplexDetail'
+import { useBackGuardModal } from '../hooks/useBackGuard'
 
 export default function ComplexDetailModal({ complexId, onClose }) {
+  useBackGuardModal(Boolean(complexId), onClose)
   useEffect(() => {
     function handleKey(e) {
       if (e.key === 'Escape') onClose()

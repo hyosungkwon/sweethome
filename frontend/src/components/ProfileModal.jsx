@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useProfile } from '../context/ProfileContext'
 import { IS_STATIC_MODE } from '../api/client'
 import { REGION_RULES, calcBudgetForRule, formatPrice } from '../constants/regionRules'
+import { useBackGuardModal } from '../hooks/useBackGuard'
 
 function UnitMoneyInput({ value, onChange, defaultUnit = 'eok', placeholder }) {
   const [unit, setUnit] = useState(defaultUnit) // 'eok' | 'man'
@@ -68,6 +69,7 @@ function UnitMoneyInput({ value, onChange, defaultUnit = 'eok', placeholder }) {
 }
 
 export default function ProfileModal({ onClose }) {
+  useBackGuardModal(true, onClose)
   const navigate = useNavigate()
   const { profile, updateProfile, exportSyncData, importSyncData } = useProfile()
   const [draft, setDraft] = useState({
@@ -442,8 +444,8 @@ export default function ProfileModal({ onClose }) {
                   <button
                     type="button"
                     onClick={() => {
+                      navigate('/explorer?ltv=auto&lawd=41463', { replace: true })
                       onClose()
-                      navigate('/explorer?ltv=auto&lawd=41463')
                     }}
                     className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg"
                   >

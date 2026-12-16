@@ -9,6 +9,7 @@ import { getListingsIndex, getListingsHistory, listingSourceLabel } from '../api
 import { buildListingChangesSummary, formatCompactEok } from '../utils/listingChanges'
 import { getScheduleDelayInfo } from '../utils/marketAnalytics'
 import DataSourceNote from '../components/DataSourceNote'
+import { useBackGuardModal } from '../hooks/useBackGuard'
 
 // ─── 원형 점수 게이지 ──────────────────────────────────────────────────────────
 function ScoreGauge({ score, size = 68 }) {
@@ -156,6 +157,7 @@ function QuickComplexSearch({ onSelect }) {
 
 // ─── 점수 기준 안내 모달 ────────────────────────────────────────────────────────
 function ScoreInfoModal({ onClose }) {
+  useBackGuardModal(true, onClose)
   const items = [
     {
       label: 'A. 가격 예측',
@@ -815,7 +817,7 @@ export default function Dashboard() {
                 <div key={cell.key} className="bg-gray-800/50 rounded-lg px-3 py-2.5 min-w-0">
                   <p className="text-xs text-gray-400">
                     {cell.label}
-                    {cell.note && <span className="ml-1 text-[10px] text-gray-500">({cell.note})</span>}
+                    {cell.note && <span className="ml-1 text-xs text-gray-400">({cell.note})</span>}
                   </p>
                   <p className={`text-base font-bold mt-0.5 ${cell.value != null ? cell.color : 'text-gray-400'}`}>
                     {cell.value != null ? `${cell.value.toLocaleString('ko-KR')}건` : '—'}

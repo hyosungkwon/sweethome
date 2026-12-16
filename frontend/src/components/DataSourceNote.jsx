@@ -27,7 +27,7 @@ export default function DataSourceNote({
           ? 'text-amber-400'
           : 'text-red-400'
   return (
-    <p className={`text-[11px] leading-snug ${tone} ${className}`} title={text}>
+    <p className={`text-xs leading-snug ${tone} ${className}`} title={text}>
       <span className="mr-1 opacity-80" aria-hidden="true">{icon}</span>
       {text}
     </p>

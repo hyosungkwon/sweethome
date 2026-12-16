@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.26.0)
+## 주요 기능 (v1.26.1)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -138,6 +138,9 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.26.1** (안드로이드 뒤로가기 네비게이션 가드):
+  - **히스토리 가드 & 단일 `popstate` 훅 (`frontend/src/hooks/useBackGuard.js`, `App.jsx`, 모달 6종)**: 앱 진입 시 가드 엔트리 1회 적재, 모달·바텀시트(`ProfileModal`·`MobileMoreSheet`·`ComplexDetailModal`·`WatchlistModal`·`ScoreInfoModal`·`CandidatePickerModal`) 열림 시 히스토리 1겹 적재로 뒤로가기 우선순위 `(1) 열린 모달 닫기 → (2) 하위 라우트/딥링크에서 홈 복귀 → (3) 홈 초기 상태에서 "한 번 더 누르면 나갑니다" 2초 토스트 후 재입력 시 이탈`을 구현했습니다. 250ms 디바운스·StrictMode/새로고침 중복 push 방지·`HashRouter`/`BrowserRouter` 공용 지원·하단 탭바 비가림 토스트(`pointer-events-none`) 적용.
 
 - **v1.26.0** (수집 배치 구 단위 최적화 · P1/P2 보강):
   - **수집 배치 172회 → 12회 (`backend/services/molit.py`)**: 국토부 API가 시군구 단위 응답을 주는데도 동마다 호출해 같은 응답을 86개 동만큼(월 2개월 기준 172회) 다시 받던 것을 구 단위 1회(6개 구 × 2개월 = 12회)로 줄였습니다. 응답 항목의 `sggCd`+`umdCd`로 동별 저장하고, `CollectLog`는 기존처럼 동(법정동코드 10자리) 단위로 건수를 나눠 남깁니다(리 코드는 소속 읍면으로 집계). 한글 필드(구형) 응답만 동별 호출로 폴백. 회귀 테스트 6건(`test_collect_batch.py`).
