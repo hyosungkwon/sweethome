@@ -66,6 +66,9 @@ UP_WORDS = (
 SEOUL_TOKENS = ("서울", "강남", "서초", "송파", "마포", "용산", "성동", "마용성", "강남3구", "한강벨트")
 JEONSE_TOKENS = ("전세", "전셋값", "월세", "전세가율", "임대차")
 
+# 서울 실거래 집계가 이 구 수 미만이면 흐름을 대표한다고 보지 않고 뉴스 방향을 쓴다.
+MIN_DISTRICTS_FOR_SIGNAL = 3
+
 
 # ─── 공통 유틸 ────────────────────────────────────────────────────────────────
 
@@ -306,11 +309,28 @@ def compute_seoul_leading(db: Session, seoul_data: dict | None, ref_date: date) 
     if seoul_data and seoul_data.get("available") and seoul_data.get("districts"):
         parsed = []
         total_cur = total_prev = 0
+        counted = 0
         weighted_price_cur: list[float] = []
         weighted_price_prev: list[float] = []
         for d in seoul_data["districts"]:
             cur = d.get("deal_count_3m") or 0
             prev = d.get("deal_count_prev_3m") or 0
+            # 최근·직전 3개월 중 한쪽이 비면 증감률이 -100%처럼 왜곡된다 → 합산에서 뺀다
+            complete = d.get("complete")
+            if complete is None:
+                complete = cur > 0 and prev > 0
+            if not complete:
+                parsed.append({
+                    "code": d.get("code"),
+                    "name": d.get("name"),
+                    "deal_count_3m": cur,
+                    "deal_count_prev_3m": prev,
+                    "volume_change_pct": None,
+                    "price_change_3m_pct": None,
+                    "complete": False,
+                })
+                continue
+            counted += 1
             total_cur += cur
             total_prev += prev
             if d.get("price_per_pyeong_3m"):
@@ -324,28 +344,40 @@ def compute_seoul_leading(db: Session, seoul_data: dict | None, ref_date: date) 
                 "deal_count_prev_3m": prev,
                 "volume_change_pct": d.get("volume_change_pct"),
                 "price_change_3m_pct": d.get("price_change_3m_pct"),
+                "complete": True,
             })
-        volume_change = _pct(total_cur, total_prev)
-        price_cur = round(median(weighted_price_cur), 0) if weighted_price_cur else None
-        price_prev = round(median(weighted_price_prev), 0) if weighted_price_prev else None
-        price_change = _pct(price_cur, price_prev)
-        score = _seoul_score(volume_change, price_change)
-        direction = _score_to_direction(score)
-        return {
-            "available": True,
-            "source": "molit",
-            "source_label": "서울 핵심 6개 구 실거래(국토부)",
-            "as_of": seoul_data.get("as_of"),
-            "collected_at": seoul_data.get("generated_at"),
-            "districts": parsed,
-            "deal_count_3m": total_cur,
-            "deal_count_prev_3m": total_prev,
-            "volume_change_pct": volume_change,
-            "price_change_3m_pct": price_change,
-            "direction": direction,
-            "score": score,
-            "note": _seoul_note(direction, volume_change, price_change),
-        }
+        if counted < MIN_DISTRICTS_FOR_SIGNAL:
+            stale_note = (
+                f"서울 실거래 집계가 {counted}/{len(SEOUL_CORE_DISTRICTS)}개 구뿐"
+                f"({seoul_data.get('generated_at') or '?'} 수집) → 뉴스 방향으로 대체"
+            )
+            seoul_data = None
+        else:
+            volume_change = _pct(total_cur, total_prev)
+            price_cur = round(median(weighted_price_cur), 0) if weighted_price_cur else None
+            price_prev = round(median(weighted_price_prev), 0) if weighted_price_prev else None
+            price_change = _pct(price_cur, price_prev)
+            score = _seoul_score(volume_change, price_change)
+            direction = _score_to_direction(score)
+            total_districts = len(SEOUL_CORE_DISTRICTS)
+            return {
+                "available": True,
+                "source": "molit",
+                "source_label": f"서울 핵심 {counted}개 구 실거래(국토부)",
+                "as_of": seoul_data.get("as_of"),
+                "collected_at": seoul_data.get("generated_at"),
+                "districts": parsed,
+                "districts_counted": counted,
+                "districts_total": total_districts,
+                "deal_count_3m": total_cur,
+                "deal_count_prev_3m": total_prev,
+                "volume_change_pct": volume_change,
+                "price_change_3m_pct": price_change,
+                "direction": direction,
+                "score": score,
+                "note": _seoul_note(direction, volume_change, price_change)
+                + (f" · {counted}/{total_districts}개 구" if counted < total_districts else ""),
+            }
 
     # ── 뉴스 대체 신호
     cutoff = ref_date - timedelta(days=21)

@@ -421,6 +421,7 @@ async def run_update(
     skip_listings: bool = False,
     seoul_months: int = 6,
     skip_seoul: bool = False,
+    seoul_max_districts: int = 2,
 ) -> None:
     existed = db_path.exists() and db_path.stat().st_size > 0
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -468,11 +469,12 @@ async def run_update(
         engine.dispose()
 
     # 서울 선행지표(강남3구·마용성) 집계 — market_pulse 의 「서울 선행」 신호가 읽는다.
+    # 6개 구를 매일 받으면 국토부 API 응답이 늦어 07:00 잡이 40분 넘게 걸렸다 → 오래된 구부터 하루 2개씩 회전.
     # API 키가 없거나 실패하면 파일을 남기지 않아 뉴스 대체 신호로 폴백한다(배포 계속).
     if not skip_seoul:
         try:
             from scripts.collect_seoul_leading import collect_seoul_leading
-            await collect_seoul_leading(out_dir, months=seoul_months)
+            await collect_seoul_leading(out_dir, months=seoul_months, max_districts=seoul_max_districts)
         except Exception as e:  # noqa: BLE001 — 부가 지표이므로 배포를 막지 않는다
             print(f"[SeoulLeading] 경고: 서울 선행지표 수집 실패 (계속 진행): {e}")
 
@@ -499,6 +501,7 @@ if __name__ == "__main__":
                         default="auto", help="등록 매물(호가) 수집원 (기본 auto: 수동 파일 → 네이버)")
     parser.add_argument("--skip-listings", action="store_true", help="등록 매물(호가) 수집 건너뛰기")
     parser.add_argument("--seoul-months", type=int, default=6, help="서울 선행지표 조회 개월 수 (기본 6, 0이면 건너뜀)")
+    parser.add_argument("--seoul-max-districts", type=int, default=2, help="하루에 갱신할 서울 구 수 (기본 2, 수동 전체는 6)")
     args = parser.parse_args()
 
     asyncio.run(
@@ -517,5 +520,6 @@ if __name__ == "__main__":
             skip_listings=args.skip_listings,
             seoul_months=args.seoul_months,
             skip_seoul=args.seoul_months <= 0,
+            seoul_max_districts=args.seoul_max_districts,
         )
     )

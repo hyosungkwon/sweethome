@@ -121,10 +121,13 @@ def test_seoul_leading_prefers_molit_aggregate(db, tmp_path):
         "districts": [
             {"code": "11680", "name": "강남구", "deal_count_3m": 300, "deal_count_prev_3m": 600,
              "volume_change_pct": -50.0, "price_per_pyeong_3m": 12000, "price_per_pyeong_prev": 12400,
-             "price_change_3m_pct": -3.2},
+             "price_change_3m_pct": -3.2, "complete": True},
             {"code": "11440", "name": "마포구", "deal_count_3m": 120, "deal_count_prev_3m": 200,
              "volume_change_pct": -40.0, "price_per_pyeong_3m": 8000, "price_per_pyeong_prev": 8000,
-             "price_change_3m_pct": 0.0},
+             "price_change_3m_pct": 0.0, "complete": True},
+            {"code": "11170", "name": "용산구", "deal_count_3m": 60, "deal_count_prev_3m": 100,
+             "volume_change_pct": -40.0, "price_per_pyeong_3m": 11000, "price_per_pyeong_prev": 11100,
+             "price_change_3m_pct": -0.9, "complete": True},
         ],
     }
     (tmp_path / "seoul_leading.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
@@ -132,8 +135,9 @@ def test_seoul_leading_prefers_molit_aggregate(db, tmp_path):
     seoul = compute_seoul_leading(db, payload, REF)
     assert seoul["available"] is True
     assert seoul["source"] == "molit"
-    assert seoul["deal_count_3m"] == 420
-    assert seoul["volume_change_pct"] == pytest.approx(-47.5)
+    assert seoul["districts_counted"] == 3
+    assert seoul["deal_count_3m"] == 480
+    assert seoul["volume_change_pct"] == pytest.approx(-46.7)
     assert seoul["direction"] == "하락"
     assert seoul["score"] < 0
 
@@ -259,3 +263,100 @@ def test_compute_market_pulse_empty_db_does_not_raise(db, tmp_path):
     assert pulse["signals"]["seoul_leading"]["available"] is False
     assert pulse["signals"]["jeonse"]["available"] is False
     assert pulse["verdict"]["level"] in {"관망(급매 대기)", "관망", "혼조", "매수 검토"}
+
+
+# ─── 서울 집계 파일: 부분 수집 제외 · 회전 선택 (v1.27.0 후속) ────────────────
+
+def test_seoul_leading_excludes_partial_district(db):
+    """한쪽 창이 0건인 구(부분 수집)는 합산에서 빠지고 -100% 같은 왜곡이 사라져야 한다."""
+    payload = {
+        "available": True,
+        "as_of": REF.isoformat(),
+        "generated_at": "2026-12-17 07:10",
+        "districts": [
+            {"code": "11680", "name": "강남구", "deal_count_3m": 300, "deal_count_prev_3m": 340,
+             "price_per_pyeong_3m": 12000, "price_per_pyeong_prev": 11800, "complete": True},
+            {"code": "11650", "name": "서초구", "deal_count_3m": 200, "deal_count_prev_3m": 250,
+             "price_per_pyeong_3m": 11500, "price_per_pyeong_prev": 11600, "complete": True},
+            {"code": "11200", "name": "성동구", "deal_count_3m": 150, "deal_count_prev_3m": 180,
+             "price_per_pyeong_3m": 9500, "price_per_pyeong_prev": 9500, "complete": True},
+            {"code": "11710", "name": "송파구", "deal_count_3m": 0, "deal_count_prev_3m": 174,
+             "volume_change_pct": -100.0, "complete": False},
+        ],
+    }
+    seoul = compute_seoul_leading(db, payload, REF)
+    assert seoul["source"] == "molit"
+    assert seoul["districts_counted"] == 3
+    assert seoul["deal_count_3m"] == 650
+    assert seoul["deal_count_prev_3m"] == 770
+    assert seoul["volume_change_pct"] == pytest.approx(-15.6)
+    assert "3/6개 구" in seoul["note"]
+    partial = next(d for d in seoul["districts"] if d["code"] == "11710")
+    assert partial["complete"] is False
+    assert partial["volume_change_pct"] is None
+
+
+def test_seoul_leading_all_partial_falls_back_to_news(db):
+    payload = {
+        "available": True,
+        "as_of": REF.isoformat(),
+        "generated_at": "2026-12-17 07:10",
+        "districts": [{"code": "11680", "name": "강남구", "deal_count_3m": 0, "deal_count_prev_3m": 0}],
+    }
+    db.add(News(title="서울 아파트값 하락 지속", url="https://news.example/p", region="서울시",
+                published_at=datetime(2026, 12, 16), sentiment="중립"))
+    db.commit()
+    seoul = compute_seoul_leading(db, payload, REF)
+    assert seoul["source"] == "news"
+    assert "0/6개 구" in seoul["note"]
+
+
+def test_pick_districts_prefers_missing_then_oldest():
+    from scripts.collect_seoul_leading import pick_districts
+
+    existing = {
+        "districts": [
+            {"code": "11680", "name": "강남구", "rows_collected": 700, "collected_at": "2026-12-16"},
+            {"code": "11650", "name": "서초구", "rows_collected": 500, "collected_at": "2026-12-10"},
+        ]
+    }
+    picked = pick_districts(existing, 2, REF)
+    # 데이터가 없는 구가 먼저 — 저장된 두 구(강남·서초)는 뒤로 밀린다
+    assert set(picked).isdisjoint({"11680", "11650"})
+
+    picked_all = pick_districts(existing, 6, REF)
+    assert len(picked_all) == 6
+    # 맨 뒤가 가장 오래된 구(12-10 서초), 그 앞이 12-16 강남
+    assert picked_all[-1] == "11650"
+    assert picked_all[-2] == "11680"
+
+    picked_all = pick_districts(None, 6, REF)
+    assert len(picked_all) == 6
+
+
+def test_summarize_district_marks_incomplete_month_set():
+    from scripts.collect_seoul_leading import summarize_district
+
+    rows = [("2026-11-10", 90000.0, 84.9), ("2026-12-01", 91000.0, 84.9)]
+    s = summarize_district("강남구", "11680", rows, REF, months_collected=4, months_expected=6)
+    assert s["complete"] is False
+    assert s["deal_count_3m"] == 2
+
+
+def test_seoul_leading_needs_three_districts_minimum(db):
+    """집계가 2개 구뿐이면 흐름을 대표하지 못한다 → 뉴스 방향으로 대체."""
+    payload = {
+        "available": True,
+        "as_of": REF.isoformat(),
+        "generated_at": "2026-12-17 07:10",
+        "districts": [
+            {"code": "11680", "name": "강남구", "deal_count_3m": 300, "deal_count_prev_3m": 340, "complete": True},
+            {"code": "11650", "name": "서초구", "deal_count_3m": 200, "deal_count_prev_3m": 210, "complete": True},
+        ],
+    }
+    db.add(News(title="서울 아파트값 하락", url="https://news.example/q", region="서울시",
+                published_at=datetime(2026, 12, 16), sentiment="중립"))
+    db.commit()
+    seoul = compute_seoul_leading(db, payload, REF)
+    assert seoul["source"] == "news"
+    assert "2/6개 구" in seoul["note"]
