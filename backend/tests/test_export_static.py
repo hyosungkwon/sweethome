@@ -40,6 +40,7 @@ def test_snapshot_files_and_schema():
         "bargains.json",
         "alerts.json",
         "complex_profiles.json",
+        "market_pulse.json",
     ]
     for name in required_files:
         p = DATA_DIR / name
@@ -51,6 +52,19 @@ def test_snapshot_files_and_schema():
     assert meta["region_rules"]["41463"]["ltv_no_home"] == 40
     assert meta["region_rules"]["41463"]["ltv_1home"] == 0
     assert meta["region_rules"]["41463"]["is_tohe"] is True
+
+    # v1.27.0 — 「서울 선행 · 기흥구 거래절벽 · 관망 신호」 스냅샷
+    pulse = json.loads((DATA_DIR / "market_pulse.json").read_text(encoding="utf-8"))
+    assert pulse["schema"] == 1
+    assert set(pulse["signals"]) == {"seoul_leading", "giheung_cliff", "jeonse"}
+    assert pulse["verdict"]["level"]
+    assert len(pulse["summary_lines"]) == 3
+    gp = pulse["signals"]["giheung_cliff"]
+    assert gp["district_code"] == "41463"
+    assert gp["deal_count_3m"] > 0 and gp["level"]
+    # meta.json 요약은 07:00 파이프라인이 매기는 값 — 아직 없는 예전 스냅샷이면 건너뛴다
+    if meta.get("market_pulse"):
+        assert meta["market_pulse"]["level"]
 
     tx_files = sorted(glob.glob(str(DATA_DIR / "tx_*.json")))
     assert len(tx_files) >= 6, f"expected >= 6 tx files, got {len(tx_files)}"

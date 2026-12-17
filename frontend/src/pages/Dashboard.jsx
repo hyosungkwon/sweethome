@@ -9,6 +9,7 @@ import { getListingsIndex, getListingsHistory, listingSourceLabel } from '../api
 import { buildListingChangesSummary, formatCompactEok } from '../utils/listingChanges'
 import { getScheduleDelayInfo } from '../utils/marketAnalytics'
 import DataSourceNote from '../components/DataSourceNote'
+import MarketPulseCard from '../components/MarketPulseCard'
 import { useBackGuardModal } from '../hooks/useBackGuard'
 
 // ─── 원형 점수 게이지 ──────────────────────────────────────────────────────────
@@ -639,6 +640,9 @@ export default function Dashboard() {
             onClick={() => navigate(hasProfile ? '/explorer?budget=1' : '/calculator')}
           />
         </div>
+
+        {/* 「서울 선행 · 기흥구 거래절벽 · 관망 신호」 (v1.27.0) */}
+        <MarketPulseCard />
 
         {/* 섹션 1: 추천 단지 TOP 5 */}
         <section>

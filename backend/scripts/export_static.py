@@ -33,6 +33,7 @@ from services.market_analytics import (
 )
 from services.molit import area_key
 from services.molit_rent import compute_rent_metrics
+from services.market_pulse import compute_market_pulse
 from services.region_rules import DEFAULT_BACKFILL_MONTHS, DISTRICT_LIST, REGION_RULES, SEED_REGIONS
 
 
@@ -655,6 +656,14 @@ def export_static(db_path: Path, out_dir: Path) -> None:
         except Exception as e:
             print(f"[Export] listings_index.json 경고: {e}")
 
+        # 「서울 선행 · 기흥구 거래절벽 · 전세 하방 · 관망 신호」 (v1.27.0)
+        # 대시보드 카드·07:20 텔레그램 브리핑이 같은 market_pulse.json 을 읽는다.
+        market_pulse = None
+        try:
+            market_pulse = compute_market_pulse(db, out_dir)
+        except Exception as e:  # noqa: BLE001 — 부가 지표이므로 스냅샷 생성을 막지 않는다
+            print(f"[MarketPulse] 경고: 시장 신호 계산 실패 (계속 진행): {e}")
+
         meta = {
             "exported_at": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
             "data_source": data_source,
@@ -683,6 +692,17 @@ def export_static(db_path: Path, out_dir: Path) -> None:
             "listings_source": listings_meta["source"],
             "listings_complex_count": listings_meta["complex_count"],
             "listings_bargain_count": listings_meta["bargain_count"],
+            "market_pulse": (
+                {
+                    "level": (market_pulse.get("verdict") or {}).get("level"),
+                    "headline": (market_pulse.get("verdict") or {}).get("headline"),
+                    "action": (market_pulse.get("verdict") or {}).get("action"),
+                    "as_of": market_pulse.get("as_of"),
+                    "summary_lines": market_pulse.get("summary_lines") or [],
+                }
+                if market_pulse
+                else None
+            ),
         }
 
         # 6. 서버리스 알림 평가 (12-3-F: watch_targets.json -> alerts.json)
@@ -852,6 +872,8 @@ def export_static(db_path: Path, out_dir: Path) -> None:
         # 파일 쓰기
         total_bytes = 0
         total_bytes += _write_json(out_dir / "meta.json", meta)
+        if market_pulse is not None:
+            total_bytes += _write_json(out_dir / "market_pulse.json", market_pulse)
         total_bytes += _write_json(out_dir / "regions.json", regions)
         total_bytes += _write_json(out_dir / "complexes.json", complexes_index)
         total_bytes += _write_json(out_dir / "latest.json", latest_index)

@@ -7,6 +7,7 @@ GitHub Actions 및 로컬에서 정적 스냅샷(frontend/public/data/*.json)을
    - 6개 구(성남 수정·중원·분당, 용인 처인·기흥·수지) 중 미수집 월(예: 용인 처인구 41461)을 최대 backfill_months만큼 자동 백필
    - 모든 구의 최근 recent_months(기본 2개월)를 재조회해 신규/지연 신고 실거래가 반영
 3. 네이버·구글 RSS 부동산 뉴스 수집(collect_news)
+3-1. 서울 핵심 6개 구 실거래 집계 → frontend/public/data/seoul_leading.json (v1.27.0 · market_pulse 서울 선행 신호)
 4. 등록 매물(호가) 수집 → frontend/public/data/listings_index.json · list_<lawd>.json (작업 5)
    - 실거래 적재 **뒤**, export_static **앞**에 실행한다(중위가 계산에 실거래가 필요하다).
    - 네이버 매물 수집이 막히면 수동 파일 → available:false 순으로 폴백하며 절대 파이프라인을 실패시키지 않는다.
@@ -418,6 +419,8 @@ async def run_update(
     rent_months: int = 0,
     listings_source: str = "auto",
     skip_listings: bool = False,
+    seoul_months: int = 6,
+    skip_seoul: bool = False,
 ) -> None:
     existed = db_path.exists() and db_path.stat().st_size > 0
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -464,6 +467,15 @@ async def run_update(
         db.close()
         engine.dispose()
 
+    # 서울 선행지표(강남3구·마용성) 집계 — market_pulse 의 「서울 선행」 신호가 읽는다.
+    # API 키가 없거나 실패하면 파일을 남기지 않아 뉴스 대체 신호로 폴백한다(배포 계속).
+    if not skip_seoul:
+        try:
+            from scripts.collect_seoul_leading import collect_seoul_leading
+            await collect_seoul_leading(out_dir, months=seoul_months)
+        except Exception as e:  # noqa: BLE001 — 부가 지표이므로 배포를 막지 않는다
+            print(f"[SeoulLeading] 경고: 서울 선행지표 수집 실패 (계속 진행): {e}")
+
     # 등록 매물(호가) 수집 — 실거래 적재 뒤, export 앞. 실패해도 배포는 계속된다.
     if not skip_listings:
         run_listings_step(db_path, out_dir, source=listings_source)
@@ -486,6 +498,7 @@ if __name__ == "__main__":
     parser.add_argument("--listings-source", choices=["auto", "naver", "hogangnono", "manual", "none"],
                         default="auto", help="등록 매물(호가) 수집원 (기본 auto: 수동 파일 → 네이버)")
     parser.add_argument("--skip-listings", action="store_true", help="등록 매물(호가) 수집 건너뛰기")
+    parser.add_argument("--seoul-months", type=int, default=6, help="서울 선행지표 조회 개월 수 (기본 6, 0이면 건너뜀)")
     args = parser.parse_args()
 
     asyncio.run(
@@ -502,5 +515,7 @@ if __name__ == "__main__":
             rent_months=args.rent_months,
             listings_source=args.listings_source,
             skip_listings=args.skip_listings,
+            seoul_months=args.seoul_months,
+            skip_seoul=args.seoul_months <= 0,
         )
     )

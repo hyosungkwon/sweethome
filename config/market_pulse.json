@@ -1,0 +1,9 @@
+{
+  "_comment": "market_pulse.json(서울 선행·기흥구 거래절벽·전세 하방·관망 신호)의 사용자 조정 값. 코드 수정 없이 여기만 고치면 된다.",
+  "district": "41463",
+  "district_name": "용인시 기흥구",
+  "target_price": 92000,
+  "target_price_note": "84㎡ 목표가(만원). NAS 브리핑 v4와 같은 9.2억 기준. 웹 watch_targets.json은 9.5억이라 통일 결정 전까지 이 파일은 브리핑 기준을 따른다.",
+  "deadline": "2026-12-26",
+  "deadline_note": "집주인 월세 연장·매수 판단 기한(효성님 지정). 이 날짜가 지나면 관망 신호 문구가 '기한 도래'로 바뀐다."
+}

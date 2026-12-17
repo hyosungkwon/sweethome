@@ -8,10 +8,11 @@
 
 ---
 
-## 주요 기능 (v1.26.1)
+## 주요 기능 (v1.27.0)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
+| **서울 선행 · 거래절벽 · 관망 신호** | `/` | 대시보드 상단 카드 — 서울 핵심 6개 구(강남·서초·송파·마포·용산·성동) 실거래 3개월 거래량·가격 흐름, 기흥구 거래량 증감(거래절벽 단계)·평당/84㎡ 변화, 전세 하방 변수(전월세 실거래 또는 전세 뉴스)를 매일 07:00 자동 계산해 `market_pulse.json`으로 배포 · 관망/급매 대기 판단과 12/26 기한 D-day 표시 |
 | **모바일 · PWA 지원** | 전 화면 | 모바일 하단 고정 탭바(5개) · 더보기 시트 · 풀스크린 상세 시트 · 라우트별 에러 바운더리 · 홈 화면 설치(`manifest.webmanifest` + `sw.js`) |
 | **대시보드** | `/` | 전역 빠른 단지 검색, 데이터 신선도 배지, 저장된 내 조건 바로가기, 보유 현금·관심 단지·최대 매수 예산 요약, 추천 TOP 5, **최근 30일 급매 TOP 5**, 뉴스 하이라이트(`impact 4+`) |
 | **지역탐색 & 내 조건 맞춤 필터** | `/explorer` | 성남·용인 전체 단지 검색 + URL 쿼리 DSL(`?lawd=&area=&priceMax=&ltv=auto&discountMin=&builtAfter=&walkMax=`) · 구별 LTV 자동 최대가 · 조건 저장/공유, 시·구·동 계층 탐색 |
@@ -138,6 +139,14 @@ sweethome/
 ---
 
 ## 변경 이력
+
+- **v1.27.0** (서울 선행 · 기흥구 거래절벽 · 전세 하방 · 관망 신호):
+  - **통합 지표(`backend/services/market_pulse.py`, `frontend/public/data/market_pulse.json`)**: 세 신호를 매일 07:00 스냅샷에서 계산해 `market_pulse.json`(schema 1)으로 내보냅니다. ① 서울 선행 — 서울 핵심 6개 구 최근 3개월 거래량·평당가 변화(1순위: `seoul_leading.json` 실거래 집계, 2순위: 서울·강남권 기사 21일 방향), ② 기흥구 거래절벽 — 구별 비교와 동일 구간(d3~오늘 / d6~d3)의 거래량 증감률과 평당·84㎡ 중위 변화로 `거래절벽/급감/둔화/보합/활발` 판정, ③ 전세 하방 — 전월세 실거래가 있으면 전세 보증금 중위·전세가율, 없으면 전세·월세 기사 방향. 판단은 거래량·가격·서울 방향을 가중해 `관망(급매 대기)/관망/혼조/매수 검토`로 내리고 `config/market_pulse.json`의 목표가(9.2억)·기한(2026-12-26)으로 D-day 문구를 만듭니다. 데이터·키가 없어도 예외 없이 `available:false`로 폴백.
+  - **서울 실거래 집계(`backend/scripts/collect_seoul_leading.py`, `update_snapshot.py`)**: 국토부 아파트매매 API로 강남·서초·송파·마포·용산·성동 6개 구의 최근 6개월을 조회해 구 단위 집계만 `seoul_leading.json`에 남깁니다(단지·거래는 DB 미적재). `--seoul-months 0`으로 끄고, `MOLIT_API_KEY`가 없으면 파일을 쓰지 않습니다.
+  - **뉴스 수집 확장(`services/news_analyzer.py`, `news_collector.py`)**: `강남3구·강남·서초·송파·마포·용산·성동·마용성·한강벨트·서울 아파트/집값/부동산`을 지역 토큰으로 추가(기존 성남·용인 표기가 우선)하고 수집 키워드에 `서울 아파트값·서울 전세·마용성 아파트`를 더했습니다. `서울경제` 같은 언론사 이름이 서울로 오인되지 않도록 구체 문구만 등록.
+  - **대시보드 카드(`components/MarketPulseCard.jsx`, `api/marketPulse.js`, `Dashboard.jsx`)**: 요약 바 아래에 「🧭 서울 선행 · 기흥구 거래절벽 · 관망 신호」 카드 — 세 신호 1열(모바일)/3열(sm+), 기흥구 최근 6개월 막대, 관망 판단·D-day, 출처·기준일, `구별 비교 →`. 스냅샷이 없으면 카드를 그리지 않습니다.
+  - **`meta.json` 요약(`market_pulse` 키)**: `level·headline·action·as_of·summary_lines`를 함께 남겨 07:20 NAS 브리핑과 외부 소비자가 같은 문장을 쓸 수 있게 했습니다.
+  - **테스트(`backend/tests/test_market_pulse.py`)**: 거래절벽 판정·표본 부족·해제 제외, 서울 집계 우선/뉴스 폴백, 전세 실거래·뉴스 폴백, D-day 문구·기한 경과, 빈 DB 폴백 — 11건 추가(총 158 passed).
 
 - **v1.26.1** (안드로이드 뒤로가기 네비게이션 가드):
   - **히스토리 가드 & 단일 `popstate` 훅 (`frontend/src/hooks/useBackGuard.js`, `App.jsx`, 모달 6종)**: 앱 진입 시 가드 엔트리 1회 적재, 모달·바텀시트(`ProfileModal`·`MobileMoreSheet`·`ComplexDetailModal`·`WatchlistModal`·`ScoreInfoModal`·`CandidatePickerModal`) 열림 시 히스토리 1겹 적재로 뒤로가기 우선순위 `(1) 열린 모달 닫기 → (2) 하위 라우트/딥링크에서 홈 복귀 → (3) 홈 초기 상태에서 "한 번 더 누르면 나갑니다" 2초 토스트 후 재입력 시 이탈`을 구현했습니다. 250ms 디바운스·StrictMode/새로고침 중복 push 방지·`HashRouter`/`BrowserRouter` 공용 지원·하단 탭바 비가림 토스트(`pointer-events-none`) 적용.
