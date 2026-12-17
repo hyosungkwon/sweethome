@@ -68,6 +68,8 @@ JEONSE_TOKENS = ("전세", "전셋값", "월세", "전세가율", "임대차")
 
 # 서울 실거래 집계가 이 구 수 미만이면 흐름을 대표한다고 보지 않고 뉴스 방향을 쓴다.
 MIN_DISTRICTS_FOR_SIGNAL = 3
+# 3개월에 이 폭을 넘는 평당가 변화는 시장이 아니라 표본(평형 믹스) 문제로 본다.
+PRICE_SANITY_PCT = 20.0
 
 
 # ─── 공통 유틸 ────────────────────────────────────────────────────────────────
@@ -333,9 +335,11 @@ def compute_seoul_leading(db: Session, seoul_data: dict | None, ref_date: date) 
             counted += 1
             total_cur += cur
             total_prev += prev
-            if d.get("price_per_pyeong_3m"):
+            price_chg = d.get("price_change_3m_pct")
+            if price_chg is not None and abs(float(price_chg)) > PRICE_SANITY_PCT:
+                price_chg = None  # 평형 믹스 차이로 생긴 이상치 → 가격은 판단 보류
+            if price_chg is not None and d.get("price_per_pyeong_3m") and d.get("price_per_pyeong_prev"):
                 weighted_price_cur.append(float(d["price_per_pyeong_3m"]))
-            if d.get("price_per_pyeong_prev"):
                 weighted_price_prev.append(float(d["price_per_pyeong_prev"]))
             parsed.append({
                 "code": d.get("code"),
@@ -343,7 +347,8 @@ def compute_seoul_leading(db: Session, seoul_data: dict | None, ref_date: date) 
                 "deal_count_3m": cur,
                 "deal_count_prev_3m": prev,
                 "volume_change_pct": d.get("volume_change_pct"),
-                "price_change_3m_pct": d.get("price_change_3m_pct"),
+                "price_change_3m_pct": price_chg,
+                "price_band": d.get("price_band"),
                 "complete": True,
             })
         if counted < MIN_DISTRICTS_FOR_SIGNAL:

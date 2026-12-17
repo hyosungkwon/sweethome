@@ -103,6 +103,19 @@ def _median_pyeong(rows: list[tuple[str, float, float]]) -> float | None:
     return round(median(vals), 0) if vals else None
 
 
+# 가격 변화는 "같은 평형"끼리 비접해야 왜곡이 없다(전용 60~85㎡ = 국민·84㎡ 중심).
+PRICE_BAND_M2 = (60.0, 85.0)
+PRICE_BAND_MIN_SAMPLES = 20
+
+
+def _median_pyeong_band(rows: list[tuple[str, float, float]]) -> float | None:
+    lo, hi = PRICE_BAND_M2
+    vals = [p / (a / PYEONG) for _d, p, a in rows if a > 0 and lo <= a <= hi]
+    if len(vals) < PRICE_BAND_MIN_SAMPLES:
+        return None
+    return round(median(vals), 0)
+
+
 def summarize_district(name: str, code: str, rows: list[tuple[str, float, float]], ref: date,
                        months_collected: int, months_expected: int) -> dict:
     d90 = (ref - timedelta(days=WINDOW_DAYS - 1)).isoformat()
@@ -112,8 +125,14 @@ def summarize_district(name: str, code: str, rows: list[tuple[str, float, float]
 
     cur = [r for r in rows if d90 <= r[0] <= today_str]
     prev = [r for r in rows if d180 <= r[0] <= d_prev_end]
-    ppp_cur = _median_pyeong(cur)
-    ppp_prev = _median_pyeong(prev)
+    # 같은 평형(60~85㎡) 표본이 충분하면 그것으로, 아니면 전체로 가격 변화를 본다.
+    ppp_cur = _median_pyeong_band(cur)
+    ppp_prev = _median_pyeong_band(prev)
+    band = f"{PRICE_BAND_M2[0]:.0f}~{PRICE_BAND_M2[1]:.0f}㎡"
+    if ppp_cur is None or ppp_prev is None:
+        ppp_cur = _median_pyeong(cur)
+        ppp_prev = _median_pyeong(prev)
+        band = "전체 평형"
     med_cur = round(median([p for _d, p, _a in cur]), 0) if cur else None
     complete = months_collected >= months_expected and bool(cur) and bool(prev)
     return {
@@ -124,6 +143,7 @@ def summarize_district(name: str, code: str, rows: list[tuple[str, float, float]
         "volume_change_pct": _pct(len(cur), len(prev)),
         "price_per_pyeong_3m": ppp_cur,
         "price_per_pyeong_prev": ppp_prev,
+        "price_band": band,
         "price_change_3m_pct": _pct(ppp_cur, ppp_prev),
         "median_price_3m": med_cur,
         "rows_collected": len(rows),

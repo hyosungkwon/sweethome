@@ -360,3 +360,48 @@ def test_seoul_leading_needs_three_districts_minimum(db):
     seoul = compute_seoul_leading(db, payload, REF)
     assert seoul["source"] == "news"
     assert "2/6개 구" in seoul["note"]
+
+
+def test_seoul_leading_drops_absurd_price_change():
+    """평형 믹스 때문에 3개월 -33% 같은 값이 오면 가격은 판단에서 빼고 거래량만 쓴다."""
+    from scripts.collect_seoul_leading import summarize_district
+
+    rows = []
+    # 최근 3개월: 84㎡ 위주(9억) + 큰 평형 소량 / 직전 3개월: 84㎡(9억)
+    for i in range(30):
+        rows.append(((REF - timedelta(days=10 + i % 60)).isoformat(), 90000.0, 84.9))
+    for i in range(30):
+        rows.append(((REF - timedelta(days=100 + i % 60)).isoformat(), 90000.0, 84.9))
+    s = summarize_district("서울구", "11680", rows, REF, months_collected=6, months_expected=6)
+    assert s["price_band"].endswith("㎡")
+    assert s["price_change_3m_pct"] == pytest.approx(0.0, abs=0.5)
+    assert s["complete"] is True
+
+    payload = {
+        "available": True,
+        "as_of": REF.isoformat(),
+        "generated_at": "2026-12-17 07:10",
+        "districts": [
+            {"code": "11680", "name": "강남구", "deal_count_3m": 300, "deal_count_prev_3m": 330,
+             "price_per_pyeong_3m": 13000, "price_per_pyeong_prev": 12900, "complete": True},
+            {"code": "11650", "name": "서초구", "deal_count_3m": 460, "deal_count_prev_3m": 310,
+             "price_per_pyeong_3m": 5400, "price_per_pyeong_prev": 8180,
+             "price_change_3m_pct": -33.7, "complete": True},
+            {"code": "11440", "name": "마포구", "deal_count_3m": 120, "deal_count_prev_3m": 200,
+             "price_per_pyeong_3m": 8000, "price_per_pyeong_prev": 8050,
+             "price_change_3m_pct": -0.6, "complete": True},
+        ],
+    }
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    db = sessionmaker(bind=engine)()
+    try:
+        seoul = compute_seoul_leading(db, payload, REF)
+        seocho = next(d for d in seoul["districts"] if d["code"] == "11650")
+        assert seocho["price_change_3m_pct"] is None
+        # 가격은 강남·마포 두 구만으로 계산 → -0.4% 수준(서초 -33%가 섞이지 않음)
+        assert abs(seoul["price_change_3m_pct"]) < 1.0
+        assert seoul["volume_change_pct"] == pytest.approx(4.8, abs=0.3)
+    finally:
+        db.close()
+        engine.dispose()

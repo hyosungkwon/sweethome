@@ -8,7 +8,7 @@
 
 ---
 
-## 주요 기능 (v1.27.0)
+## 주요 기능 (v1.27.1)
 
 | 기능 | 경로 | 설명 |
 |---|---|---|
@@ -146,7 +146,8 @@ sweethome/
   - **뉴스 수집 확장(`services/news_analyzer.py`, `news_collector.py`)**: `강남3구·강남·서초·송파·마포·용산·성동·마용성·한강벨트·서울 아파트/집값/부동산`을 지역 토큰으로 추가(기존 성남·용인 표기가 우선)하고 수집 키워드에 `서울 아파트값·서울 전세·마용성 아파트`를 더했습니다. `서울경제` 같은 언론사 이름이 서울로 오인되지 않도록 구체 문구만 등록.
   - **대시보드 카드(`components/MarketPulseCard.jsx`, `api/marketPulse.js`, `Dashboard.jsx`)**: 요약 바 아래에 「🧭 서울 선행 · 기흥구 거래절벽 · 관망 신호」 카드 — 세 신호 1열(모바일)/3열(sm+), 기흥구 최근 6개월 막대, 관망 판단·D-day, 출처·기준일, `구별 비교 →`. 스냅샷이 없으면 카드를 그리지 않습니다.
   - **`meta.json` 요약(`market_pulse` 키)**: `level·headline·action·as_of·summary_lines`를 함께 남겨 07:20 NAS 브리핑과 외부 소비자가 같은 문장을 쓸 수 있게 했습니다.
-  - **테스트(`backend/tests/test_market_pulse.py`)**: 거래절벽 판정·표본 부족·해제 제외, 서울 집계 우선/뉴스 폴백, 부분 수집 구 제외·3개 구 미만 가드, 전세 실거래·뉴스 폴백, D-day 문구·기한 경과, 빈 DB 폴백 — 17건 추가(총 164 passed).
+  - **시장 신호 보정(v1.27.1)**: 서울 가격 변화는 **전용 60~85㎡ 동일 평형** 표본으로 계산하고(표본 20건 미만이면 전체 평형), 3개월에 ±20%를 넘는 값은 평형 믹스 이상치로 보고 가격·판단에서 뺍니다(2026-12-17 서초 -33.7% 사례).
+  - **테스트(`backend/tests/test_market_pulse.py`)**: 거래절벽 판정·표본 부족·해제 제외, 서울 집계 우선/뉴스 폴백, 부분 수집 구 제외·3개 구 미만 가드, 전세 실거래·뉴스 폴백, D-day 문구·기한 경과, 빈 DB 폴백 — 18건 추가(총 165 passed).
 
 - **v1.26.1** (안드로이드 뒤로가기 네비게이션 가드):
   - **히스토리 가드 & 단일 `popstate` 훅 (`frontend/src/hooks/useBackGuard.js`, `App.jsx`, 모달 6종)**: 앱 진입 시 가드 엔트리 1회 적재, 모달·바텀시트(`ProfileModal`·`MobileMoreSheet`·`ComplexDetailModal`·`WatchlistModal`·`ScoreInfoModal`·`CandidatePickerModal`) 열림 시 히스토리 1겹 적재로 뒤로가기 우선순위 `(1) 열린 모달 닫기 → (2) 하위 라우트/딥링크에서 홈 복귀 → (3) 홈 초기 상태에서 "한 번 더 누르면 나갑니다" 2초 토스트 후 재입력 시 이탈`을 구현했습니다. 250ms 디바운스·StrictMode/새로고침 중복 push 방지·`HashRouter`/`BrowserRouter` 공용 지원·하단 탭바 비가림 토스트(`pointer-events-none`) 적용.
