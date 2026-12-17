@@ -352,10 +352,7 @@ def compute_seoul_leading(db: Session, seoul_data: dict | None, ref_date: date) 
                 "complete": True,
             })
         if counted < MIN_DISTRICTS_FOR_SIGNAL:
-            stale_note = (
-                f"서울 실거래 집계가 {counted}/{len(SEOUL_CORE_DISTRICTS)}개 구뿐"
-                f"({seoul_data.get('generated_at') or '?'} 수집) → 뉴스 방향으로 대체"
-            )
+            stale_note = f"서울 실거래 {counted}/{len(SEOUL_CORE_DISTRICTS)}개 구"
             seoul_data = None
         else:
             volume_change = _pct(total_cur, total_prev)
