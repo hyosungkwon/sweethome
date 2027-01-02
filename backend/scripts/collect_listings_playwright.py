@@ -1,10 +1,18 @@
 """Playwright(Chromium) 실제 브라우저 세션 기반 기흥역세권 6단지 84㎡ 네이버 호가 수집기.
 
 왜 Playwright인가:
-- GitHub Actions 데이터센터 IP 및 단순 urllib 요청은 ``new.land.naver.com`` 에서
+- GitHub Actions 데이터센터 IP 및 단순 urllib 요청은 네이버 부동산에서
   타임아웃 또는 ``HTTP 429`` 를 반환한다.
 - 24시간 운영되는 로컬 Windows PC에서 실제 Chromium 브라우저로 단지 페이지에 정상 진입해
   브라우저 세션(쿠키·SPA 헤더)으로 공개 매물 JSON을 수집한다.
+
+2026-12-23 호가 수집 중단 원인과 fin.land 전환:
+- 네이버가 ``new.land.naver.com`` 을 닫고 ``fin.land.naver.com`` 으로 옮겼다.
+  이제 새 사이트 SPA 안에서만 ``POST /front-api/v1/complex/article/list`` 가 열린다
+  (일반 HTTP 요청·옛 ``/api/articles/complex/{no}`` 는 404/타임아웃 또는 ``TypeError: Failed to fetch``).
+- 응답은 ``{isSuccess, detailCode, message, result:{list:[...], totalCount, hasNextPage, seed, lastInfo, nextPageToken?}}``
+  이고 항목은 ``representativeArticleInfo``(금액은 원 단위) + ``duplicatedArticleInfo.realtorCount`` 로 온다.
+  ``parse_fin_land_articles`` 가 기존 정규화 파이프라인(``normalize_record``)에 맞는 모양으로 변환한다.
 
 설계 원칙 (docs/listings-source.md 준수):
 - 로그인 쿠키·개인 세션을 쓰지 않는다(매 실행 깨끗한 임시 브라우저 컨텍스트).
@@ -27,6 +35,7 @@ import random
 import sys
 import time
 import urllib.parse
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -39,26 +48,38 @@ from scripts.collect_listings import (  # noqa: E402
     DEFAULT_CONFIG,
     DEFAULT_OUT,
     DEFAULT_TRADE_TYPES_CFG,
-    NAVER_ARTICLE_URL,
     _is_block_error,
     _load_json,
     _name_matches,
     _resolve_complex_pages,
     _write_json,
     append_listings_history,
-    parse_naver_articles,
+    normalize_record,
     parse_trade_types,
     run_collect,
     sync_listing_alerts,
 )
 
-NAVER_COMPLEX_PAGE_URL = "https://new.land.naver.com/complexes/{no}?a=APT&b={trade_code}&e=RETAIL"
+FIN_ORIGIN = "https://fin.land.naver.com"
+FIN_COMPLEX_PAGE_URL = "https://fin.land.naver.com/complexes/{no}"
+FIN_ARTICLE_LIST_PATH = "/front-api/v1/complex/article/list"
+FIN_ARTICLE_PAGE_SIZE = 30  # 사이트 요청 스키마 상한(size <= 30)
+FIN_ARTICLE_SORT = "PRICE_ASC"
 BLOCK_URL_TOKENS = ("nid.naver.com", "captcha", "block", "error/403", "error/429")
 
 
 def _is_blocked_url(url: str) -> bool:
-    low = (url or "").lower()
-    return any(tok in low for tok in BLOCK_URL_TOKENS)
+    """차단/인증 페이지 URL 판정 — 호스트·경로만 본다.
+
+    fin.land 지도 URL 의 ``layer=`` 는 base64 라 쿼리 전체를 검사하면 ``block`` 같은 글자에
+    우연히 걸릴 수 있어 쿼리·프래그먼트는 제외한다.
+    """
+    try:
+        parts = urllib.parse.urlsplit(url or "")
+    except ValueError:
+        return False
+    target = f"{parts.hostname or ''}{parts.path or ''}".lower()
+    return any(tok in target for tok in BLOCK_URL_TOKENS)
 
 
 def _detect_page_block(page) -> str | None:
@@ -73,6 +94,162 @@ def _detect_page_block(page) -> str | None:
     except Exception:
         pass
     return None
+
+
+# ── fin.land(front-api/v1) 요청·응답 변환 ─────────────────────────────────────
+FIN_ARTICLE_FETCH_JS = """async ({ path, body }) => {
+    try {
+        const r = await fetch(path, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'content-type': 'application/json', 'accept': 'application/json, text/plain, */*' },
+            body: JSON.stringify(body),
+        });
+        const text = await r.text();
+        let json = null;
+        try { json = JSON.parse(text); } catch {}
+        return { status: r.status, ok: r.ok, json };
+    } catch (e) {
+        return { status: 0, ok: false, error: String(e) };
+    }
+}"""
+
+
+def _fin_won_to_manwon(value) -> int | None:
+    """fin.land 금액(원) → 만원 정수. 0·음수·비숫자는 None."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        won = float(value)
+    except (TypeError, ValueError):
+        return None
+    if won <= 0:
+        return None
+    return int(round(won / 10_000))
+
+
+def build_fin_article_body(
+    cno_str: str | int,
+    trade_code: str,
+    *,
+    page_size: int = FIN_ARTICLE_PAGE_SIZE,
+    last_info=None,
+    seed: str | None = None,
+    page_token: str | None = None,
+) -> dict:
+    """fin.land ``/complex/article/list`` POST 본문(사이트 번들 요청 스키마 기준)."""
+    cno = str(cno_str)
+    body = {
+        "size": int(page_size),
+        "complexNumber": int(cno) if cno.isdigit() else cno,
+        "tradeTypes": [trade_code],
+        "pyeongTypes": [],
+        "dongNumbers": [],
+        "userChannelType": "PC",
+        "articleSortType": FIN_ARTICLE_SORT,
+        "lastInfo": list(last_info or []),
+    }
+    if seed:
+        body["seed"] = str(seed)
+    if page_token:
+        body["pageToken"] = str(page_token)
+    return body
+
+
+def fin_complex_name_from_items(items) -> str:
+    for it in items or []:
+        rep = it.get("representativeArticleInfo") if isinstance(it, dict) else None
+        if isinstance(rep, dict):
+            name = str(rep.get("complexName") or "").strip()
+            if name:
+                return name
+    return ""
+
+
+def fin_item_to_article(item: dict, trade_code: str = "") -> dict | None:
+    """fin.land 목록 항목(대표 매물 + 중복 묶음) → 옛 articleList 레코드와 같은 평면 dict.
+
+    새 API 는 같은 물건을 여러 중개사가 올린 것을 한 줄(representativeArticleInfo)로 묶고
+    중개사 수를 ``duplicatedArticleInfo.realtorCount`` 로 준다. 금액은 원 단위다.
+    """
+    if not isinstance(item, dict):
+        return None
+    rep = item.get("representativeArticleInfo")
+    if not isinstance(rep, dict):
+        return None
+    art_no = str(rep.get("articleNumber") or "").strip()
+    if not art_no:
+        return None
+    api_tt = str(rep.get("tradeType") or trade_code or "").strip().upper()
+    price = rep.get("priceInfo") if isinstance(rep.get("priceInfo"), dict) else {}
+    space = rep.get("spaceInfo") if isinstance(rep.get("spaceInfo"), dict) else {}
+    detail = rep.get("articleDetail") if isinstance(rep.get("articleDetail"), dict) else {}
+    verify = rep.get("verificationInfo") if isinstance(rep.get("verificationInfo"), dict) else {}
+    dup = item.get("duplicatedArticleInfo") if isinstance(item.get("duplicatedArticleInfo"), dict) else {}
+    realtor_count = dup.get("realtorCount")
+    art = {
+        "articleNo": art_no,
+        "buildingName": rep.get("dongName"),
+        "floorInfo": detail.get("floorInfo"),
+        "area2": space.get("exclusiveSpace"),
+        "tradeTypeCode": api_tt,
+        "articleConfirmYmd": verify.get("articleConfirmDate"),
+        "sameAddrCnt": realtor_count if realtor_count is not None else 1,
+    }
+    if api_tt == "A1":
+        art["asking_price"] = _fin_won_to_manwon(price.get("dealPrice"))
+    elif api_tt == "B1":
+        art["deposit"] = _fin_won_to_manwon(price.get("warrantyPrice")) or _fin_won_to_manwon(price.get("dealPrice"))
+    elif api_tt == "B2":
+        art["deposit"] = _fin_won_to_manwon(price.get("warrantyPrice"))
+        art["monthly_rent"] = _fin_won_to_manwon(price.get("rentPrice")) or 0
+    return art
+
+
+def parse_fin_land_articles(
+    result: dict,
+    *,
+    complex_id: int,
+    complex_name: str,
+    lo,
+    hi,
+    trade_type: str = "sale",
+    expected_trade_code: str | None = None,
+) -> list[dict]:
+    """fin.land article/list 응답의 ``result``({'list': [...]}) → 정규화 레코드."""
+    expected_code = str(
+        expected_trade_code or (DEFAULT_TRADE_TYPES_CFG.get(trade_type) or {}).get("naver") or ""
+    ).upper()
+    items = (result or {}).get("list") if isinstance(result, dict) else None
+    out: list[dict] = []
+    for item in items or []:
+        art = fin_item_to_article(item, expected_code)
+        if not art:
+            continue
+        api_tt = str(art.get("tradeTypeCode") or "").upper()
+        if expected_code and api_tt and api_tt != expected_code:
+            continue
+        rec = normalize_record(
+            art,
+            complex_id=complex_id,
+            complex_name=complex_name,
+            source="naver",
+            lo=lo,
+            hi=hi,
+            trade_type=trade_type,
+        )
+        if rec:
+            out.append(rec)
+    return out
+
+
+def _fin_article_request(page, body: dict) -> dict:
+    """fin.land 페이지 세션(쿠키 포함) 안에서 article/list 를 POST 호출한다."""
+    try:
+        res = page.evaluate(FIN_ARTICLE_FETCH_JS, {"path": FIN_ARTICLE_LIST_PATH, "body": body})
+    except Exception as e:
+        return {"status": 0, "ok": False, "error": f"{type(e).__name__}: {str(e)[:160]}"}
+    return res if isinstance(res, dict) else {"status": 0, "ok": False, "error": "응답 없음"}
 
 
 def _dedupe_records(records: list[dict]) -> list[dict]:
@@ -96,8 +273,6 @@ def _fetch_trade_type_pages(
     complex_name: str,
     trade_type: str,
     trade_code: str,
-    base_params: dict[str, str],
-    fetch_headers: dict[str, str],
     max_pages: int,
     delay: float,
     lo: float,
@@ -105,7 +280,7 @@ def _fetch_trade_type_pages(
     sleep=time.sleep,
     expected_naver_name: str = "",
 ) -> tuple[list[dict], str | None, int, int, bool]:
-    """현재 페이지 세션에서 특정 tradeType(A1/B1/B2) 매물을 max_pages까지 in-page fetch한다.
+    """fin.land ``/front-api/v1/complex/article/list``(POST)를 max_pages까지 in-page fetch한다.
 
     반환: (records, err, requests_made, last_http_status, saw_valid_schema)
     """
@@ -114,62 +289,86 @@ def _fetch_trade_type_pages(
     last_status = 0
     saw_valid_schema = False
     requests_made = 0
+    last_info: list = []
+    page_token: str | None = None
+    seed = str(uuid.uuid4())
+    seen_articles: set[str] = set()
 
     for pno in range(1, max_pages + 1):
-        params = {**base_params, "tradeType": trade_code, "page": str(pno)}
-        api_url = f"{NAVER_ARTICLE_URL.format(no=urllib.parse.quote(cno_str))}?{urllib.parse.urlencode(params)}"
-        requests_made += 1
-        res = page.evaluate(
-            """async ({ url, headers }) => {
-                try {
-                    const r = await fetch(url, {
-                        method: 'GET',
-                        credentials: 'include',
-                        headers,
-                    });
-                    const text = await r.text();
-                    let json = null;
-                    try { json = JSON.parse(text); } catch {}
-                    return { status: r.status, ok: r.ok, json };
-                } catch (e) {
-                    return { status: 0, ok: false, error: String(e) };
-                }
-            }""",
-            {"url": api_url, "headers": fetch_headers},
+        body = build_fin_article_body(
+            cno_str, trade_code, last_info=last_info, seed=seed, page_token=page_token
         )
+        requests_made += 1
+        res = _fin_article_request(page, body)
         status = int(res.get("status") or 0)
         last_status = status
         if status in (401, 403, 429):
             last_err = f"HTTP {status}"
             break
-        if not res.get("ok") or not isinstance(res.get("json"), dict):
-            last_err = res.get("error") or f"HTTP {status}"
+        envelope = res.get("json")
+        if not res.get("ok") or not isinstance(envelope, dict):
+            last_err = str(res.get("error") or f"HTTP {status}")
+            break
+        result = envelope.get("result")
+        if envelope.get("isSuccess") is False or not isinstance(result, dict):
+            detail = envelope.get("detailCode") or envelope.get("message") or "result 없음"
+            last_err = f"API 오류({detail})"
             break
 
-        payload = res["json"]
-        api_name = str(payload.get("complexName") or "").strip()
+        seed = str(result.get("seed") or seed)
+        items = result.get("list")
+        if isinstance(items, list):
+            saw_valid_schema = True
+
+        api_name = fin_complex_name_from_items(items)
         if api_name and not (
             _name_matches(api_name, complex_name)
             or (expected_naver_name and _name_matches(api_name, expected_naver_name))
         ):
             return [], f"단지명 불일치(응답 '{api_name}' ≠ 설정 '{complex_name}') — 매핑 확인 필요", requests_made, status, False
 
-        if isinstance(payload.get("articleList"), list):
-            saw_valid_schema = True
-        page_recs = parse_naver_articles(
-            payload,
-            complex_id=complex_id,
-            complex_name=complex_name,
-            lo=lo,
-            hi=hi,
-            trade_type=trade_type,
+        items = items or []
+        records.extend(
+            parse_fin_land_articles(
+                result,
+                complex_id=complex_id,
+                complex_name=complex_name,
+                lo=lo,
+                hi=hi,
+                trade_type=trade_type,
+                expected_trade_code=trade_code,
+            )
         )
-        records.extend(page_recs)
-        has_more = bool(payload.get("isMoreData")) or str(payload.get("moreDataYn") or "") == "Y"
-        if not has_more or not payload.get("articleList"):
+        raw_ids = [
+            str(((it or {}).get("representativeArticleInfo") or {}).get("articleNumber") or "")
+            for it in items
+            if isinstance(it, dict)
+        ]
+        fresh = [aid for aid in raw_ids if aid and aid not in seen_articles]
+        seen_articles.update(aid for aid in raw_ids if aid)
+
+        has_more = bool(result.get("hasNextPage"))
+        if not has_more or not items:
             last_err = None
             break
-        sleep(delay + random.uniform(0.3, 1.0))
+        next_token = str(result.get("nextPageToken") or "").strip()
+        next_last = result.get("lastInfo")
+        if not fresh:
+            # 커서가 없거나 같은 쪽을 되풀이 — 무한 루프 방지
+            last_err = None
+            break
+        if next_token:
+            page_token = next_token
+            if isinstance(next_last, list):
+                last_info = next_last
+        elif isinstance(next_last, list) and next_last:
+            page_token = None
+            last_info = next_last
+        else:
+            last_err = None
+            break
+        if pno < max_pages:
+            sleep(delay + random.uniform(0.3, 1.0))
 
     records = _dedupe_records(records)
     return records, last_err, requests_made, last_status, saw_valid_schema
@@ -191,11 +390,10 @@ def fetch_naver_complex_in_page(
 ) -> tuple[dict[str, list[dict]], dict[str, str], dict[str, str], int, bool]:
     """실제 Chromium 페이지 세션으로 단일 단지의 매매(A1)·전세(B1)·월세(B2) 84㎡ 매물을 수집한다.
 
-    세션 재사용(작업 9-2):
-    - 단지는 매매(A1) 페이지로 1회만 진입해 authorization·쿠키를 확보하고,
-      같은 페이지에서 tradeType만 A1→B1→B2로 바꿔 fetch한다.
-    - B1/B2가 401/403이면 그 단지만 해당 유형 페이지로 1회 진입해 재시도하고,
-      그래도 실패하면 그 유형만 실패(stale) 처리한다.
+    fin.land(2026-10 하반기 new.land 대체)는 SPA 안 fetch 로만 front-api 가 열린다:
+    - ``https://fin.land.naver.com/complexes/{no}`` 로 1회 진입해 쿠키(NNB 등)를 받고,
+      같은 페이지에서 거래 유형별로 ``POST /front-api/v1/complex/article/list`` 를 호출한다
+      (페이지당 30건, ``seed``·``lastInfo``/``pageToken`` 커서).
     """
     active_tts = parse_trade_types(trade_types)
     tcfg_all = {**DEFAULT_TRADE_TYPES_CFG, **(trade_types_cfg or {})}
@@ -203,53 +401,16 @@ def fetch_naver_complex_in_page(
     delay = float(policy.get("delay_seconds") or 2.5)
     cno_str = str(complex_no)
 
-    captured_auth: dict[str, str] = {}
-    captured_article_url: list[str] = []
-    intercepted_articles: list[dict] = []
-    intercepted_meta_name: list[str] = []
-    http_errors: list[int] = []
-
-    def on_request(req) -> None:
-        url = req.url or ""
-        if "/api/" not in url or "land.naver.com" not in url:
-            return
-        hdrs = req.headers or {}
-        auth = hdrs.get("authorization")
-        if auth:
-            captured_auth["authorization"] = auth
-        if f"/articles/complex/{cno_str}" in url and not captured_article_url:
-            captured_article_url.append(url)
+    api_responses: list[int] = []
 
     def on_response(resp) -> None:
         url = resp.url or ""
-        if "land.naver.com/api/" not in url:
-            return
-        if f"/articles/complex/{cno_str}" in url:
-            if resp.status in (403, 429):
-                http_errors.append(resp.status)
-                return
-            if resp.status == 200:
-                try:
-                    data = resp.json()
-                    if isinstance(data, dict):
-                        intercepted_articles.append(data)
-                        cname = str(data.get("complexName") or "").strip()
-                        if cname:
-                            intercepted_meta_name.append(cname)
-                except Exception:
-                    pass
-        elif f"/complexes/{cno_str}" in url and resp.status == 200:
+        if "land.naver.com/front-api/" in url:
             try:
-                data = resp.json()
-                if isinstance(data, dict):
-                    cd = data.get("complexDetail") if isinstance(data.get("complexDetail"), dict) else data
-                    cname = str((cd or {}).get("complexName") or "").strip()
-                    if cname:
-                        intercepted_meta_name.append(cname)
+                api_responses.append(int(resp.status or 0))
             except Exception:
-                pass
+                api_responses.append(0)
 
-    page.on("request", on_request)
     page.on("response", on_response)
 
     requests_made = 0
@@ -258,11 +419,10 @@ def fetch_naver_complex_in_page(
     skips_by_type: dict[str, str] = {}
     blocked = False
 
-    def _enter_page(tcode: str) -> str | None:
+    def _enter_page() -> str | None:
         nonlocal requests_made, blocked
-        http_errors.clear()
-        intercepted_articles.clear()
-        page_url = NAVER_COMPLEX_PAGE_URL.format(no=urllib.parse.quote(cno_str), trade_code=tcode)
+        api_responses.clear()
+        page_url = FIN_COMPLEX_PAGE_URL.format(no=urllib.parse.quote(cno_str))
         requests_made += 1
         try:
             resp = page.goto(page_url, wait_until="domcontentloaded", timeout=25000)
@@ -272,13 +432,12 @@ def fetch_naver_complex_in_page(
         except Exception as e:
             return f"페이지 로드 실패: {type(e).__name__}: {str(e)[:120]}"
 
-        for _ in range(12):
-            if http_errors:
-                blocked = True
-                return f"HTTP {http_errors[0]} (SPA API 차단)"
-            if intercepted_articles and captured_auth.get("authorization"):
+        # SPA 가 front-api 를 부르기 시작하면 세션 쿠키가 준비된 것(최대 8초 대기)
+        for _ in range(16):
+            if api_responses:
                 break
             page.wait_for_timeout(500)
+        page.wait_for_timeout(600)
 
         block_reason = _detect_page_block(page)
         if block_reason:
@@ -287,51 +446,17 @@ def fetch_naver_complex_in_page(
         return None
 
     try:
-        # 1) 최초 1회 진입(기본 A1, A1 미요청 시 첫 유형)
-        initial_code = (tcfg_all.get("sale") or {}).get("naver", "A1") if "sale" in active_tts else (
-            (tcfg_all.get(active_tts[0]) or {}).get("naver", "A1")
-        )
-        entry_err = _enter_page(initial_code)
+        entry_err = _enter_page()
         if entry_err:
             for tt in active_tts:
                 errs_by_type[tt] = entry_err
             return recs_by_type, errs_by_type, skips_by_type, requests_made, blocked
 
-        # 단지명 대조 (매핑 오류 방지 — 도로명 검증된 naver_complex_name이 있으면 함께 허용)
         expected_naver_name = str(meta.get("naver_complex_name") or "").strip()
-        for api_name in intercepted_meta_name:
-            if api_name and not (
-                _name_matches(api_name, complex_name)
-                or (expected_naver_name and _name_matches(api_name, expected_naver_name))
-            ):
-                msg = f"단지명 불일치(응답 '{api_name}' ≠ 설정 '{complex_name}') — 매핑 확인 필요"
-                for tt in active_tts:
-                    errs_by_type[tt] = msg
-                return recs_by_type, errs_by_type, skips_by_type, requests_made, False
 
-        base_params: dict[str, str] = {
-            "realEstateType": "APT",
-            "sameAddressGroup": "true",
-            "order": "prc",
-            "areaMin": "0",
-            "areaMax": "900000000",
-        }
-        if captured_article_url:
-            parsed = urllib.parse.urlparse(captured_article_url[0])
-            qs = urllib.parse.parse_qs(parsed.query)
-            for k, vals in qs.items():
-                if vals and k not in ("page", "sameAddressGroup", "areaMin", "areaMax", "tradeType", "order"):
-                    base_params[k] = vals[0]
-
-        initial_intercepted = list(intercepted_articles)
-
-        # 2) 같은 페이지 세션에서 A1 → B1 → B2 순차 fetch
         for tt_idx, tt in enumerate(active_tts):
             trade_code = (tcfg_all.get(tt) or DEFAULT_TRADE_TYPES_CFG[tt]).get("naver", "A1")
             tt_pages = _resolve_complex_pages(meta, tt, tcfg_all, policy)
-            fetch_headers: dict[str, str] = {"Accept": "application/json, text/plain, */*"}
-            if captured_auth.get("authorization"):
-                fetch_headers["authorization"] = captured_auth["authorization"]
 
             recs, err, used, status, saw_schema = _fetch_trade_type_pages(
                 page,
@@ -340,8 +465,6 @@ def fetch_naver_complex_in_page(
                 complex_name=complex_name,
                 trade_type=tt,
                 trade_code=trade_code,
-                base_params=base_params,
-                fetch_headers=fetch_headers,
                 max_pages=tt_pages,
                 delay=delay,
                 lo=lo,
@@ -351,23 +474,18 @@ def fetch_naver_complex_in_page(
             )
             requests_made += used
 
-            # B1/B2가 401/403이면 그 단지만 해당 유형 페이지로 1회 진입해 재시도(작업 9-2 #1)
-            if tt in ("jeonse", "monthly") and not recs and status in (401, 403):
+            # 401/403(세션 만료·일시 거절)이면 페이지를 다시 열어 쿠키를 새로 받고 1회만 재시도
+            if not recs and status in (401, 403):
                 sleep(delay)
-                re_err = _enter_page(trade_code)
+                re_err = _enter_page()
                 if not re_err:
-                    fetch_headers = {"Accept": "application/json, text/plain, */*"}
-                    if captured_auth.get("authorization"):
-                        fetch_headers["authorization"] = captured_auth["authorization"]
-                    recs, err, used2, status2, saw_schema2 = _fetch_trade_type_pages(
+                    recs, err, used2, status, saw_schema2 = _fetch_trade_type_pages(
                         page,
                         cno_str=cno_str,
                         complex_id=complex_id,
                         complex_name=complex_name,
                         trade_type=tt,
                         trade_code=trade_code,
-                        base_params=base_params,
-                        fetch_headers=fetch_headers,
                         max_pages=tt_pages,
                         delay=delay,
                         lo=lo,
@@ -377,45 +495,8 @@ def fetch_naver_complex_in_page(
                     )
                     requests_made += used2
                     saw_schema = saw_schema or saw_schema2
-                    status = status2
-                    if not recs and intercepted_articles:
-                        for pld in intercepted_articles:
-                            if isinstance(pld.get("articleList"), list):
-                                saw_schema = True
-                            recs.extend(
-                                parse_naver_articles(
-                                    pld,
-                                    complex_id=complex_id,
-                                    complex_name=complex_name,
-                                    lo=lo,
-                                    hi=hi,
-                                    trade_type=tt,
-                                )
-                            )
-                        recs = _dedupe_records(recs)
-                        if recs:
-                            err = None
                 else:
                     err = re_err
-
-            # 매매(또는 최초 진입 유형) in-page fetch가 막혔더라도 SPA 자연 로딩 200 응답이 있으면 활용
-            if not recs and trade_code == initial_code and initial_intercepted:
-                for pld in initial_intercepted:
-                    if isinstance(pld.get("articleList"), list):
-                        saw_schema = True
-                    recs.extend(
-                        parse_naver_articles(
-                            pld,
-                            complex_id=complex_id,
-                            complex_name=complex_name,
-                            lo=lo,
-                            hi=hi,
-                            trade_type=tt,
-                        )
-                    )
-                recs = _dedupe_records(recs)
-                if recs:
-                    err = None
 
             if err and not recs:
                 errs_by_type[tt] = err
@@ -439,7 +520,6 @@ def fetch_naver_complex_in_page(
         return recs_by_type, errs_by_type, skips_by_type, requests_made, blocked
     finally:
         try:
-            page.remove_listener("request", on_request)
             page.remove_listener("response", on_response)
         except Exception:
             pass
